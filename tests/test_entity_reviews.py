@@ -16,7 +16,7 @@ def account_id(engine):
         return connection.scalar(select(account.c.id).where(account.c.username == "writer"))
 
 
-def test_consistency_detects_new_entities_as_pending_reviews(novel, monkeypatch):
+def test_consistency_detects_and_auto_adds_new_entities(novel, monkeypatch):
     project, engine, client = novel["project"], novel["engine"], novel["client"]
     headers = novel["headers"]["writer"]
     novel["create"]("characters", project_id=project, name="林川", role="主角", summary="寻脉者")
@@ -49,8 +49,14 @@ def test_consistency_detects_new_entities_as_pending_reviews(novel, monkeypatch)
         headers=headers)
     assert response.status_code == 200, response.text
     reviews = client.get(f"/api/v1/writing/projects/{project}/entity-reviews", headers=headers).json()
-    assert {item["name"] for item in reviews["items"]} == {"灰潮商会", "顾临舟"}
-    assert all(item["status"] == "pending" for item in reviews["items"])
+    assert reviews["items"] == []
+    characters = client.get("/api/v1/characters", params={"project_id": project, "limit": 100},
+                            headers=headers).json()["items"]
+    assert any(row["name"] == "顾临舟" for row in characters)
+    factions = client.get("/api/v1/factions", params={"world_id": novel["world"]},
+                          headers=headers).json()["items"]
+    assert any(row["name"] == "灰潮商会" for row in factions)
+    assert response.json()["entity_auto_approved"] == 2
     foreshadows = client.get(f"/api/v1/writing/projects/{project}/foreshadows", headers=headers).json()
     assert foreshadows["total"] == 0
     misc = client.get(f"/api/v1/writing/projects/{project}/misc-notes", headers=headers).json()

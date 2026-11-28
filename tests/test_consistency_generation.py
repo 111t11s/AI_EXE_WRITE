@@ -413,6 +413,16 @@ def repair_result(data, response):
     return client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
 
 
+def test_task_report_is_available_in_approval_center(selection):
+    data = selection
+    _, report_data = completed_report(data)
+    response = data["client"].get("/api/v1/approvals", headers=data["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    issues = response.json()["consistency_issues"]
+    assert any(item["job_id"] == report_data["job_id"] for item in issues)
+    assert any(item["issue"]["title"] == report_data["issues"][0]["title"] for item in issues)
+
+
 def test_bulk_adoption_repairs_selected_issues_in_one_job(selection, monkeypatch):
     data = selection
     value = report(data).model_dump()

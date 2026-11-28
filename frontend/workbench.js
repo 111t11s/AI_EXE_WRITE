@@ -20,6 +20,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
   consistencyOutlineId: null, consistencyReport: null,
   entityReviews: null, entityReviewsLoading: false, entityCharacters: [], entityFactions: [],
+  approvals: null, approvalsLoading: false, approvalsBusy: false,
+  approvalSelection: new Set(), approvalTechniqueCategories: new Map(),
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   miscPage: null, miscType: 'all', miscLoading: false,
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
@@ -243,7 +245,7 @@ async function loadJobs(quiet = true) {
     }
     if (state.tasksError && state.screen === 'tasks') notify();
     state.tasksError = null;
-    if (completed) notify('任务完成，请去任务中心查看。', '', 3000);
+    if (completed) { notify('任务完成，请去任务中心查看。', '', 3000); void loadApprovals(); }
     renderJobSummary();
     if (changed && (state.screen === 'tasks' || (state.screen === 'progress' && consistencyProgress) ||
         (state.screen === 'project' && state.tab === 'consistency' && state.consistencyReport?.issues.some(issue => issue.repair_job_id)))) render();
@@ -273,6 +275,335 @@ function openTasks(category = state.taskCategory, projectId = state.taskProjectI
   state.screen = 'tasks';
   render();
   void loadJobs(false);
+}
+
+function updateApprovalCount() {
+  const total = state.approvals?.counts?.total || 0;
+  $('approval-count').textContent = String(total);
+  $('approval-count').setAttribute('aria-label', `${total} 项待审批`);
+}
+
+async function loadApprovals(quiet = true) {
+  if (!account || state.approvalsLoading) return;
+  state.approvalsLoading = true;
+  try {
+    state.approvals = await api('/approvals');
+    const validKeys = new Set([
+      ...(state.approvals.entity_reviews || []).map(item => approvalKey('entity', item.id)),
+      ...(state.approvals.technique_candidates || []).map(item => approvalKey('technique', item.id)),
+      ...(state.approvals.consistency_issues || []).map(item => approvalKey('consistency', item.id)),
+    ]);
+    state.approvalSelection = new Set([...state.approvalSelection].filter(key => validKeys.has(key)));
+    updateApprovalCount();
+    if (state.screen === 'approvals') render();
+  } catch (error) {
+    if (!quiet) notify(`审批列表读取失败：${error.message}`, 'error');
+    if (state.screen === 'approvals') {
+      state.approvals = {entity_reviews: [], technique_candidates: [], consistency_issues: [], counts: {total: 0}};
+      render();
+    }
+  } finally {
+    state.approvalsLoading = false;
+  }
+}
+
+function openApprovals() {
+  stopProgress();
+  state.screen = 'approvals';
+  state.taskMenuOpen = false;
+  state.approvalSelection = new Set();
+  state.approvalTechniqueCategories = new Map();
+  renderTaskMenu();
+  render();
+  void loadApprovals(false);
+}
+
+async function decideEntityApproval(item, action) {
+  try {
+    await post(`/writing/projects/${item.project_id}/entity-reviews/${item.id}/${action}`, {});
+    notify(action === 'approve' ? `已通过并写入档案：${item.name}` : `已忽略：${item.name}`);
+    state.entityReviews = null;
+    state.approvals = null;
+    await loadApprovals();
+  } catch (error) {
+    notify(`审批失败：${error.message}`, 'error');
+  }
+}
+
+function approvalKey(kind, id) {
+  return `${kind}:${id}`;
+}
+
+function approvalSelectionCount() {
+  return state.approvalSelection.size;
+}
+
+function selectedEntityApprovals() {
+  return (state.approvals?.entity_reviews || []).filter(item =>
+    state.approvalSelection.has(approvalKey('entity', item.id)));
+}
+
+function selectedTechniqueApprovals() {
+  return (state.approvals?.technique_candidates || []).filter(item =>
+    state.approvalSelection.has(approvalKey('technique', item.id)));
+}
+
+function selectedConsistencyApprovals() {
+  return (state.approvals?.consistency_issues || []).filter(item =>
+    state.approvalSelection.has(approvalKey('consistency', item.id)));
+}
+
+function toggleApprovalSelection(kind, id, checked) {
+  const key = approvalKey(kind, id);
+  if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+  render();
+}
+
+function selectApprovalGroup(items, kind, checked) {
+  for (const item of items) {
+    const key = approvalKey(kind, item.id);
+    if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+  }
+  render();
+}
+
+function selectAllApprovals(checked) {
+  const data = state.approvals || {};
+  for (const item of data.entity_reviews || []) {
+    const key = approvalKey('entity', item.id);
+    if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+  }
+  for (const item of data.technique_candidates || []) {
+    const key = approvalKey('technique', item.id);
+    if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+  }
+  for (const item of data.consistency_issues || []) {
+    const key = approvalKey('consistency', item.id);
+    if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+  }
+  render();
+}
+
+async function batchApprove(action) {
+  if (state.approvalsBusy) return;
+  const entities = selectedEntityApprovals();
+  const techniques = selectedTechniqueApprovals();
+  const consistency = selectedConsistencyApprovals();
+  if (!entities.length && !techniques.length && !consistency.length) return;
+  state.approvalsBusy = true;
+  render();
+  const requests = [
+    ...entities.map(item => post(
+      `/writing/projects/${item.project_id}/entity-reviews/${item.id}/${action}`, {})),
+    ...techniques.map(item => {
+      const category = state.approvalTechniqueCategories.get(item.id) || 'outline';
+      const suffix = action === 'approve' ? `?category=${encodeURIComponent(category)}` : '';
+      return post(`/novel-analysis/candidates/${item.id}/${action}${suffix}`, {});
+    }),
+    ...(action === 'reject' ? consistency.map(item => post(
+      `/approvals/consistency/${item.id}/status`, {status: 'rejected'})) : []),
+  ];
+  const results = await Promise.allSettled(requests);
+  let ok = results.filter(result => result.status === 'fulfilled').length;
+  let failed = results.length - ok;
+  if (action === 'approve' && consistency.length) {
+    const groups = new Map();
+    for (const item of consistency) {
+      const key = `${item.project_id}:${item.job_id}`;
+      if (!groups.has(key)) groups.set(key, {project_id: item.project_id, job_id: item.job_id, items: []});
+      groups.get(key).items.push(item);
+    }
+    for (const group of groups.values()) {
+      try {
+        const job = await post(
+          `/writing/projects/${group.project_id}/consistency/${group.job_id}/repairs/tasks`,
+          {issue_indexes: group.items.map(item => item.issue_index)});
+        recordJob(job);
+        for (const item of group.items) {
+          await post(`/approvals/consistency/${item.id}/status`, {status: 'approved'});
+        }
+        ok += group.items.length;
+      } catch (error) {
+        failed += group.items.length;
+      }
+    }
+  }
+  if (consistency.length && !requests.length && !entities.length && !techniques.length && action === 'approve' && !ok) {
+    failed = consistency.length;
+  }
+  state.approvalsBusy = false;
+  notify(`批量${action === 'approve' ? '通过' : '忽略'}：成功 ${ok} 项${failed ? `，失败 ${failed} 项` : ''}。`,
+    failed ? 'error' : 'info');
+  state.entityReviews = null;
+  state.approvals = null;
+  await loadApprovals();
+}
+
+async function decideConsistencyApproval(item, action) {
+  try {
+    if (action === 'reject') {
+      await post(`/approvals/consistency/${item.id}/status`, {status: 'rejected'});
+      notify('已忽略该修复意见。');
+    } else {
+      const job = await post(
+        `/writing/projects/${item.project_id}/consistency/${item.job_id}/issues/${item.issue_index}/repair/tasks`,
+        {suggestion: item.issue?.suggestion || ''});
+      recordJob(job);
+      await post(`/approvals/consistency/${item.id}/status`, {status: 'approved'});
+      notify('已采纳修复意见，修复任务已进入任务中心。');
+    }
+    state.approvals = null;
+    await loadApprovals();
+  } catch (error) {
+    notify(`审批失败：${error.message}`, 'error');
+  }
+}
+
+async function decideTechniqueApproval(item, action, category = 'outline') {
+  try {
+    const suffix = action === 'approve' ? `?category=${encodeURIComponent(category)}` : '';
+    await post(`/novel-analysis/candidates/${item.id}/${action}${suffix}`, {});
+    notify(action === 'approve' ? `已通过技法：${item.name}` : `已拒绝技法：${item.name}`);
+    state.analysisCandidates = [];
+    state.approvals = null;
+    await loadApprovals();
+  } catch (error) {
+    notify(`审批失败：${error.message}`, 'error');
+  }
+}
+
+function approvalEntityCard(item) {
+  const details = item.details || {};
+  const checked = state.approvalSelection.has(approvalKey('entity', item.id));
+  const check = element('input', {type: 'checkbox', checked,
+    'aria-label': `选择 ${item.name}`});
+  check.addEventListener('change', () => toggleApprovalSelection('entity', item.id, check.checked));
+  return element('article', {class: 'approval-item'},
+    element('div', {class: 'approval-item-head'},
+      check,
+      element('strong', {}, item.name),
+      pill(item.entity_type === 'character' ? '新角色' : '新势力'),
+      pill(item.project_title || '未命名小说'),
+      item.chapter_number ? pill(`第 ${item.chapter_number} 章`) : null),
+    details.summary ? prose(details.summary) : muted('正文识别到的新实体，暂无简介。'),
+    item.evidence?.length ? element('blockquote', {class: 'prose consistency-quote'}, item.evidence[0].quote) : null,
+    actions(button('通过并写入档案', () => decideEntityApproval(item, 'approve'), 'primary'),
+      button('忽略', () => decideEntityApproval(item, 'reject'), 'secondary')));
+}
+
+function approvalTechniqueCard(item) {
+  const checked = state.approvalSelection.has(approvalKey('technique', item.id));
+  const check = element('input', {type: 'checkbox', checked,
+    'aria-label': `选择技法 ${item.name}`});
+  check.addEventListener('change', () => toggleApprovalSelection('technique', item.id, check.checked));
+  const savedCategory = state.approvalTechniqueCategories.get(item.id) || 'outline';
+  const category = element('select', {'aria-label': `技法分类：${item.name}`}, [
+    element('option', {value: 'outline', selected: savedCategory === 'outline'}, '大纲技法'),
+    element('option', {value: 'worldbuilding', selected: savedCategory === 'worldbuilding'}, '世界观构造技法'),
+    element('option', {value: 'prose', selected: savedCategory === 'prose'}, '正文技法'),
+  ]);
+  category.addEventListener('change', () => {
+    state.approvalTechniqueCategories.set(item.id, category.value);
+  });
+  return element('article', {class: 'approval-item'},
+    element('div', {class: 'approval-item-head'},
+      check,
+      element('strong', {}, item.name),
+      pill(item.dimension_label || item.dimension || '新维度', true),
+      pill('待审核')),
+    item.summary ? prose(item.summary) : null,
+    item.mechanism ? muted(`机制：${item.mechanism}`) : null,
+    item.reuse ? muted(`复用：${item.reuse}`) : null,
+    item.evidence?.length ? element('blockquote', {class: 'prose consistency-quote'}, item.evidence[0].quote) : null,
+    element('div', {class: 'approval-actions'}, category,
+      button('通过', () => decideTechniqueApproval(item, 'approve', category.value), 'primary'),
+      button('拒绝', () => decideTechniqueApproval(item, 'reject'), 'secondary')));
+}
+
+function approvalConsistencyCard(item) {
+  const issue = item.issue || {};
+  const checked = state.approvalSelection.has(approvalKey('consistency', item.id));
+  const check = element('input', {type: 'checkbox', checked,
+    'aria-label': `选择修复意见：${issue.title || item.id}`});
+  check.addEventListener('change', () => toggleApprovalSelection('consistency', item.id, check.checked));
+  const categories = {plot: '剧情偏移', character: '人物偏移', world: '设定冲突', continuity: '章节衔接'};
+  return element('article', {class: 'approval-item'},
+    element('div', {class: 'approval-item-head'}, check,
+      element('strong', {}, issue.title || '一致性修复意见'),
+      pill(categories[issue.category] || '一致性问题'),
+      pill(issue.severity === 'major' ? '主要问题' : '细节建议', true),
+      item.chapter_numbers?.length ? pill(`第 ${item.chapter_numbers.join('、')} 章`) : null),
+    issue.explanation ? prose(`偏移说明：${issue.explanation}`) : null,
+    issue.suggestion ? prose(`修复建议：${issue.suggestion}`) : null,
+    issue.evidence?.length ? element('blockquote', {class: 'prose consistency-quote'}, issue.evidence[0].quote) : null,
+    actions(button('采纳并修复', () => decideConsistencyApproval(item, 'approve'), 'primary'),
+      button('忽略', () => decideConsistencyApproval(item, 'reject'), 'secondary')));
+}
+
+function approvalsView() {
+  const data = state.approvals;
+  if (!data) return stack(panel('审批中心', muted('正在读取待审批任务…')));
+  const entities = data.entity_reviews || [];
+  const consistency = data.consistency_issues || [];
+  const techniques = data.technique_candidates || [];
+  const books = new Map();
+  const bookGroup = item => {
+    const key = String(item.project_id || 'unknown');
+    if (!books.has(key)) books.set(key, {title: item.project_title || '未命名小说', entities: [], consistency: []});
+    return books.get(key);
+  };
+  for (const item of entities) bookGroup(item).entities.push(item);
+  for (const item of consistency) bookGroup(item).consistency.push(item);
+  const bookSections = [...books.values()].map(group => {
+    const all = [...group.entities, ...group.consistency];
+    const allSelected = all.every(item => state.approvalSelection.has(
+      approvalKey(group.entities.includes(item) ? 'entity' : 'consistency', item.id)));
+    const groupCheck = element('input', {type: 'checkbox', checked: allSelected,
+      'aria-label': `选择《${group.title}》全部待审批`});
+    groupCheck.addEventListener('change', () => {
+      for (const item of group.entities) {
+        const key = approvalKey('entity', item.id);
+        if (groupCheck.checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+      }
+      for (const item of group.consistency) {
+        const key = approvalKey('consistency', item.id);
+        if (groupCheck.checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
+      }
+      render();
+    });
+    return panel(
+      `书籍 · ${group.title}（${all.length}）`,
+      stack(
+        element('label', {class: 'approval-select-all'}, groupCheck, `选择本书全部（${all.length} 项）`),
+        muted('角色/势力通过后写入档案；一致性修复意见采纳后会直接开始修复任务。'),
+        ...group.entities.map(approvalEntityCard),
+        ...group.consistency.map(approvalConsistencyCard)));
+  });
+  const selectedCount = approvalSelectionCount();
+  const techAllSelected = techniques.length && techniques.every(item =>
+    state.approvalSelection.has(approvalKey('technique', item.id)));
+  const techCheck = element('input', {type: 'checkbox', checked: techAllSelected,
+    'aria-label': '选择全部通用技法待审批'});
+  techCheck.addEventListener('change', () =>
+    selectApprovalGroup(techniques, 'technique', techCheck.checked));
+  return element('div', {class: 'approval-center'}, stack(
+    panel('审批中心', stack(
+      muted('这里按书籍集中处理需要人工确认的任务：新角色/势力、一致性修复意见，以及不绑定单本书的技法维度。'),
+      actions(button('刷新审批', () => loadApprovals(false), 'secondary'),
+        button('全选', () => selectAllApprovals(true), 'secondary', !data.counts?.total),
+        button('清空选择', () => selectAllApprovals(false), 'secondary', !selectedCount),
+        button(`批量通过${selectedCount ? `（${selectedCount}）` : '所选'}`, () => batchApprove('approve'), 'primary',
+          !selectedCount || state.approvalsBusy),
+        button(`批量忽略${selectedCount ? `（${selectedCount}）` : '所选'}`, () => batchApprove('reject'), 'secondary',
+          !selectedCount || state.approvalsBusy)),
+      data.counts?.total ? muted(`当前共 ${data.counts.total} 项待审批，涉及 ${books.size} 本书。`) : null)),
+    ...bookSections,
+    !bookSections.length ? panel('书籍审批（0）', muted('暂无待审批的角色、势力或一致性修复意见。')) : null,
+    panel(`通用技法审批（${techniques.length}）`, techniques.length
+      ? stack(element('label', {class: 'approval-select-all'}, techCheck, `选择全部技法（${techniques.length} 项）`),
+        muted('技法拆解不绑定单本小说；通过后进入写作技法库，可用于后续大纲或正文参考。'),
+        ...techniques.map(approvalTechniqueCard))
+      : muted('暂无待审批的技法维度。'))));
 }
 
 function taskCenterView() {
@@ -503,6 +834,7 @@ $('generation-tasks').onclick = () => {
     renderTaskMenu();
   } else openTasks('all');
 };
+$('approval-center').onclick = openApprovals;
 $('back-to-tasks').onclick = () => openTasks();
 $('reconnect-progress').onclick = () => { if (progressId) void openProgress(progressId); };
 
@@ -739,6 +1071,8 @@ async function reviewCandidate(id, action, category = 'outline') {
     notify(action === 'approve' ? '已通过，技法已进入对应知识库分类，并成为后续拆解维度。' : '已拒绝该候选技法。');
     state.analysisLibrary = null;
     await loadAnalysisCandidates();
+    state.approvals = null;
+    void loadApprovals();
     render();
   } catch (error) {
     notify(`审核失败：${error.message}`, 'error');
@@ -1788,14 +2122,15 @@ function overview() {
 }
 
 function render() {
-  const taskScreen = state.screen === 'tasks';
+  const taskScreen = ['tasks', 'approvals'].includes(state.screen);
+  $('approval-center').setAttribute('aria-current', state.screen === 'approvals' ? 'page' : 'false');
   renderProjectNavigation();
   $('workspace').classList.toggle('task-workspace', taskScreen);
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
   topline.querySelector('span:first-child').textContent = state.screen === 'project' ?
-    (pageTitles[state.tab] || '创作空间') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'trash' ? '回收站' : '任务进度';
+    (pageTitles[state.tab] || '创作空间') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   topline.querySelector('.topline-note').textContent = state.screen === 'project' ?
     (state.project?.title || '从设定到正文') : '墨间 · 小说工作台';
   view.hidden = state.screen === 'progress';
@@ -1803,6 +2138,10 @@ function render() {
   renderJobSummary();
   if (state.screen === 'progress') {
     if (consistencyProgress) renderTaskResult(consistencyProgress.job, consistencyProgress.result);
+    return;
+  }
+  if (state.screen === 'approvals') {
+    view.replaceChildren(approvalsView());
     return;
   }
   if (state.screen === 'tasks') {
@@ -2034,7 +2373,7 @@ function entityReviewPanel(report) {
   if (!state.entityReviews.length) return null;
   const types = {character: '新角色', faction: '新势力'};
   return panel(`新角色/势力待审核（${state.entityReviews.length}）`, stack(
-    muted('一致性核对发现正文里出现了不在角色表/势力表中的专名。通过后会写入正式档案并关联势力、分卷；也可以选择现有角色/势力，重写本章修正称呼与关系。'),
+    muted('一致性核对发现的新角色/势力会自动写入正式档案；这里仅保留写入失败或缺少当前世界观的待审核记录。也可以选择现有角色/势力，重写本章修正称呼与关系。'),
     ...state.entityReviews.map(review => {
       const options = review.entity_type === 'character' ? state.entityCharacters : state.entityFactions;
       const select = element('select', {}, [
@@ -2153,6 +2492,8 @@ function consistencyReportView(report) {
         prose(report.summary),
         muted(`对照大纲 v${report.outline_version} · 读取时间：${new Date(report.checked_at).toLocaleString()}`),
         muted(`核对范围：${report.chapters.map(row => `第 ${row.chapter_number} 章 · ${row.title}`).join('、')}`),
+        report.entity_auto_approved ? muted(`本次已将 ${report.entity_auto_approved} 个正文新角色/势力自动写入档案。`) : null,
+        report.entity_pending ? muted(`仍有 ${report.entity_pending} 个新角色/势力需要人工确认。`) : null,
         report.reference_materials?.length ? details(['已读取的对照档案', report.reference_materials
           .map(row => `${kinds[row.kind] || '对照资料'} · ${row.label}`).join('\n')]) : null,
         report.limitations.length ? details(['核对范围与限制', report.limitations.join('\n')]) : null) : null,
@@ -3494,7 +3835,7 @@ async function enterAccount(user) {
   notify();
   clearInterval(jobsTimer);
   jobsTimer = setInterval(() => { void loadJobs(); }, 4000);
-  await Promise.all([loadLibrary(), loadJobs(), loadModels()]);
+  await Promise.all([loadLibrary(), loadJobs(), loadModels(), loadApprovals()]);
 }
 
 function setRegistrationMode(value) {

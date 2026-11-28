@@ -19,6 +19,7 @@ sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/world-template.s
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/foreshadow-planning.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/chapter-cast.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/foreshadow-chapters.sql
+sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/consistency-approvals.sql
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl start aitxt
 ```

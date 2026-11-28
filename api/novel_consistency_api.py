@@ -30,6 +30,7 @@ from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
 from db import foreshadows as foreshadow_db
 from db import misc_notes as misc_db
+from db import consistency_approvals as consistency_approval_db
 from core.app_logging import get_logger
 
 
@@ -275,7 +276,7 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
     return items, misc_notes
 
 
-async def discover_new_entities(engine, project_id, user, context, model=None) -> int:
+async def discover_new_entities(engine, project_id, user, context, model=None) -> dict:
     emit_generation_event("status", message="正在从正文中整理新角色、势力和杂记…")
     try:
         existing_misc = await run_in_threadpool(misc_db.titles, engine, project_id)
@@ -283,7 +284,9 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
                                 discovery_context(context, existing_misc),
                                 WritingInput(model=model))
         items, misc_notes = validate_discovery(report, context)
-        saved = await run_in_threadpool(review_db.save_reviews, engine, user.id, project_id, items) if items else 0
+        saved = await run_in_threadpool(review_db.save_reviews, engine, user.id, project_id, items) if items else []
+        auto_approved, pending = await run_in_threadpool(
+            auto_approve_pending, engine, user.id, project_id)
         chapters = {row["id"]: row for row in context["selected_chapters"]}
         outline_id = context["outline"]["id"]
 
@@ -302,14 +305,17 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
             misc_count += await run_in_threadpool(
                 misc_db.save_analysis_candidates, engine, project_id,
                 {"id": chapter["id"], "volume_id": chapter["volume_id"], "outline_id": outline_id}, group)
-        if saved:
-            emit_generation_event("status", message=f"发现 {saved} 个新角色/势力，已加入待审核。")
+        if auto_approved:
+            emit_generation_event("status", message=f"发现 {auto_approved} 个新角色/势力，已自动写入角色档案。")
+        if pending:
+            emit_generation_event("status", message=f"还有 {pending} 个新角色/势力需要人工确认。")
         if misc_count:
             emit_generation_event("status", message=f"已整理 {misc_count} 条杂记。")
-        return saved + misc_count
+        return {"saved": len(saved), "auto_approved": auto_approved,
+                "pending": pending, "misc": misc_count}
     except Exception:
         logger.exception("新角色/势力/杂记识别失败；一致性报告不受影响")
-        return 0
+        return {"saved": 0, "auto_approved": 0, "pending": 0, "misc": 0}
 
 
 @router.post("/projects/{project_id}/consistency", response_model=ConsistencyReceipt, summary="核对所选章节的一致性")
@@ -328,14 +334,16 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     report = await generate(agents.CONSISTENCY, context, payload)
     emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")
     report, references = validate_report(report, context)
-    await discover_new_entities(engine, project_id, user, context, payload.model)
+    entity_result = await discover_new_entities(engine, project_id, user, context, payload.model)
     values = report.model_dump()
     values["limitations"] = list(dict.fromkeys([*context["scope_notes"], *report.limitations]))
     return ConsistencyReceipt(**values, project_id=project_id, outline_id=payload.outline_id,
         outline_version=context["outline"]["version_no"], checked_at=checked_at,
         chapters=[dict(chapter_id=row["id"], chapter_number=row["chapter_number"], title=row["title"])
                   for row in context["selected_chapters"]], references=references, reference_materials=materials,
-        chapter_fingerprints={str(row["id"]): chapter_fingerprint(row) for row in context["selected_chapters"]})
+        chapter_fingerprints={str(row["id"]): chapter_fingerprint(row) for row in context["selected_chapters"]},
+        entity_auto_approved=entity_result.get("auto_approved", 0),
+        entity_pending=entity_result.get("pending", 0))
 
 
 @router.post("/projects/{project_id}/consistency/tasks", status_code=202, summary="后台核对所选章节的一致性")
@@ -346,6 +354,9 @@ async def start_consistency(project_id: RowId, payload: ConsistencyRequest, user
     async def operation():
         report = await check_consistency(project_id, payload, user, engine)
         report.job_id = job.id
+        await run_in_threadpool(
+            consistency_approval_db.save_issues, engine, user.id, project_id, job.id,
+            [issue.model_dump(mode="json") for issue in report.issues])
         return report
 
     job = generation_jobs.store.start(account_id=user.id, key=f"consistency:{project_id}:{signature}", kind="consistency",
@@ -422,6 +433,21 @@ def approve_entity(engine, project_id, review):
                 insert_row(connection, cast, volume_id=source["volume_id"], character_id=entity_id,
                            scenes=f"正文第 {source['chapter_number']} 章新登场：{review['name']}")
         return {"entity_id": int(entity_id), "entity_type": "character", "reused": False}
+
+
+def auto_approve_pending(engine, account_id: int, project_id: int) -> tuple[int, int]:
+    """把已通过证据校验的新角色/势力直接写入正式档案，保留审核记录。"""
+    reviews = review_db.list_reviews(engine, account_id, project_id, "pending")
+    approved = 0
+    for review in reviews:
+        try:
+            result = approve_entity(engine, project_id, review)
+            review_db.mark_review(engine, account_id, project_id, review["id"],
+                                  "approved", result["entity_id"])
+            approved += 1
+        except Exception:
+            logger.warning("自动写入新角色/势力失败，保留待审核：%s", review.get("name"), exc_info=True)
+    return approved, len(reviews) - approved
 
 
 @router.get("/projects/{project_id}/entity-reviews", summary="查询正文新角色/势力待审核记录")

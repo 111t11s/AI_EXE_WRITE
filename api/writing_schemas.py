@@ -419,6 +419,8 @@ class ConsistencyReceipt(ConsistencyReport):
     limitations: list[Detail] = Field(max_length=20)
     job_id: str | None = None
     chapter_fingerprints: dict[str, str] = Field(default_factory=dict)
+    entity_auto_approved: int = 0
+    entity_pending: int = 0
 
 
 class EntityEvidence(BaseModel):
