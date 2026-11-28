@@ -145,8 +145,8 @@ class NovelBlueprint(NovelModel):
     schema_version: Literal["1.0"] = "1.0"
     project: NovelProject
     world: WorldSetting
-    power_system: PowerSystem
-    cheat: CheatSystem
+    power_system: PowerSystem | None = None
+    cheat: CheatSystem | None = None
     factions: list[Faction] = Field(default_factory=list)
     characters: list[Character] = Field(default_factory=list)
     outline: NovelOutline

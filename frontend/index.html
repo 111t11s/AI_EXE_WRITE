@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=foreshadow-chain-20261128">
+  <link rel="stylesheet" href="/workbench.css?v=world-template-optional-20261128">
   <script src="/runtime-config.js?v=outline-skills-20261114"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=foreshadow-chain-20261128",
+      "/workbench.js": "/workbench.js?v=world-template-optional-20261128",
       "/api-client.js": "/api-client.js?v=character-progress-20261116",
       "/generation-stream.js": "/generation-stream.js?v=thinking-panel-20261125"
     }}
@@ -109,6 +109,7 @@
         <button class="button primary" type="button" data-template-mode="progressive">渐进式填写</button>
         <button class="button secondary" type="button" data-template-mode="text">整段文本拆解</button>
       </div>
+      <p class="muted">只填写适合本类型的元素：现实、都市、言情等题材可以留空超凡力量、使用条件、反制方式等；AI 会按题材补全或省略，不强行生成不需要的体系。</p>
       <div id="world-template-text-wrap" hidden>
         <label class="control">已构造完成的世界观文本<textarea id="world-template-text" rows="6" maxlength="30000" placeholder="把整段世界观设定粘贴到这里，AI 会先理解全文，再拆解到下方字段；拆解后仍可逐项修改。"></textarea></label>
         <div class="actions"><button class="button primary" type="button" id="world-template-analyze">AI 分析并拆解到字段</button><span class="muted" id="world-template-analyze-status"></span></div>

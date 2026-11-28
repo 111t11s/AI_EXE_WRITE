@@ -88,6 +88,24 @@ def test_start_novel_from_template_rejects_incomplete_template(novel):
                            headers=headers, json={"world_template": {"core_concept": "只有一项"}})
     assert response.status_code == 422
 
+def test_start_novel_from_partial_template_does_not_require_every_element(novel, monkeypatch):
+    client, headers = novel["client"], novel["headers"]["writer"]
+    calls = []
+
+    async def fake_confirm(self, state, theme, model, world_template, title):
+        calls.append(world_template)
+        return {}
+
+    monkeypatch.setattr(WorldbuildingAssistant, "confirm", fake_confirm)
+    response = client.post("/api/v1/novel-assistant/from-template/tasks", headers=headers,
+                           json={"world_template": {"core_concept": "一座会移动的城", "genre": "都市"}})
+    assert response.status_code == 202, response.text
+    import time
+    time.sleep(0.2)
+    assert calls[0]["core_concept"] == "一座会移动的城" and calls[0]["genre"] == "都市"
+    assert calls[0]["power_core"] == "" and calls[0]["countermeasures"] == ""
+
+
 def test_world_template_parse_runs_as_task(novel, monkeypatch):
     client, headers = novel["client"], novel["headers"]["writer"]
     monkeypatch.setattr(WorldbuildingAssistant, "parse_world_template",

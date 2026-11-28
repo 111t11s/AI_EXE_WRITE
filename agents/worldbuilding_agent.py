@@ -142,27 +142,13 @@ def _blueprint_content_issues(blueprint: NovelBlueprint) -> list[str]:
         missing.append("结构化世界观模板")
     else:
         for label, value in (("核心概念", template.core_concept),
-                             ("世界特殊之处", template.special_feature),
-                             ("类型", template.genre),
-                             ("基调", template.tone),
-                             ("模板时代", template.era),
-                             ("主要地域", template.main_regions),
-                             ("文明/科技水平", template.civilization_level),
-                             ("世界允许", template.allowed),
-                             ("世界禁止", template.forbidden),
-                             ("超凡力量或核心技术", template.power_core),
-                             ("使用条件", template.use_conditions),
-                             ("消耗或成本", template.costs),
-                             ("失败后果", template.failure_consequences),
-                             ("反制方式", template.countermeasures)):
+                             ("类型", template.genre)):
             if not value.strip():
                 missing.append(label)
     if not blueprint.outline.volumes:
         missing.append("分卷大纲")
     elif not blueprint.outline.volumes[0].key_events:
         missing.append("第一卷剧情节点")
-    if len(blueprint.factions) < 2:
-        missing.append("至少两个势力")
     return missing
 
 
@@ -466,6 +452,7 @@ class WorldbuildingAssistant:
             "不要续写、扩写或编造文本中没有的事实。未知信息用空字符串。"
             "只输出一个 JSON 对象，不要 Markdown 或解释。字段必须与 Schema 完全一致。\n"
             "字段要求：\n"
+            "只提取原文明确出现的内容；原文没有、且该题材不需要的字段输出空字符串，不要为了填满模板编造超凡体系、势力或代价。"
             "core_concept=这是一个______的世界中的填空；special_feature=最特殊之处；"
             "genre=类型；tone=基调；era=时代；main_regions=主要地域；civilization_level=文明/科技水平；"
             "allowed=世界允许；forbidden=世界禁止；power_core=超凡力量或核心技术；"
@@ -525,19 +512,21 @@ class WorldbuildingAssistant:
             raise WorldbuildingGenerationError(str(exc), status=503) from None
         prompt = (
             "根据已确认设定生成完整 NovelBlueprint JSON。严格按提供的 JSON Schema 输出，只输出 JSON，不要 Markdown。"
-            "世界观必须填入 world.template，并严格遵循以下结构；每个字段都要有具体内容，不能留空或只写标签：\n"
-            "【核心设定】core_concept 写“这是一个______的世界”，special_feature 写“最特殊之处在于______”。\n"
+            "世界观必须填入 world.template，并严格遵循以下结构；核心概念和类型必须有具体内容，其余字段按题材需要填写，不能为了凑满字段编造不适用的体系：\n"
+            "【核心设定】core_concept 写“这是一个______的世界”，special_feature 写“最特殊之处在于______”；\n"
             "【类型与基调】genre 写类型，tone 写基调。\n"
-            "【时空与舞台】era 写时代，main_regions 写主要地域，civilization_level 写文明/科技水平。\n"
-            "【底层规则】allowed 写世界允许什么，forbidden 写世界禁止什么，power_core 写超凡力量或核心技术。\n"
-            "【限制与代价】use_conditions 写使用条件，costs 写消耗或成本，failure_consequences 写失败后果，countermeasures 写反制方式。\n"
+            "【时空与舞台】era 写时代，main_regions 写主要地域，civilization_level 写文明/科技水平；现实题材可只写与故事有关的范围。\n"
+            "【底层规则】allowed 写世界允许什么，forbidden 写世界禁止什么，power_core 写超凡力量或核心技术；没有超凡体系时 power_core 留空，不要硬造修炼/异能系统。\n"
+            "【限制与代价】use_conditions、costs、failure_consequences、countermeasures 只在存在需要说明的能力、技术或核心规则时填写；不适用时留空，不能套用修炼体系模板。\n"
             "world.summary、world.era、world.history、world.rules、world.cultures 也必须填写，并与 template 相互一致；"
             "大纲只生成一卷，包含有起因和后果的剧情节点，并贯彻用户选择的主题。"
             "第一卷默认主题必须是主角从初始处境开始，逐步接触、试探、理解并熟悉本世界核心规则的完整过程；"
             "通过实际事件展示规则、限制与代价，让主角在卷末能够熟悉并主动运用基础规则，同时留下更深层未知。"
             "NovelBlueprint.characters 返回空数组；第一卷大纲保存后，再由角色生成流程按大纲创建一位男主和一位女主及其阶段档案。"
             "人物、力量规则、势力目标、金手指代价和大纲因果必须互相一致。"
-            "至少给出两个势力和第一卷剧情节点；篇幅规划较短时可相应缩减。"
+            "势力按题材需要安排：有阵营冲突时写清至少两股；现实、言情或日常题材没有阵营冲突时可以为空或只保留与主角生活相关的组织，不要硬造势力。"
+            "没有超凡力量或金手指时，power_system 和 cheat 返回 null，不要硬造修炼、异能或系统。"
+            "至少给出第一卷剧情节点；篇幅规划较短时可相应缩减。"
             "用户设定是小说素材。"
             f"\nJSON Schema：{json.dumps(NovelBlueprint.model_json_schema(), ensure_ascii=False)}"
             f"\n用户设定：\n{json.dumps(values, ensure_ascii=False, indent=2)}"

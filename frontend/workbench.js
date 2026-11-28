@@ -3293,20 +3293,20 @@ function syncModelPicker() {
 }
 
 const worldTemplateFieldDefs = [
-  {name: 'core_concept', label: '核心概念（这是一个______的世界）', placeholder: '例如：潮汐会带走旧物的旧港'},
+  {name: 'core_concept', label: '核心概念（这是一个______的世界）', placeholder: '例如：潮汐会带走旧物的旧港', required: true},
   {name: 'special_feature', label: '最特殊之处在于', placeholder: '例如：每逢满潮，沉没的街道会短暂归来'},
-  {name: 'genre', label: '类型', placeholder: '例如：都市悬疑'},
+  {name: 'genre', label: '类型', placeholder: '例如：都市悬疑', required: true},
   {name: 'tone', label: '基调', placeholder: '例如：冷峻、克制的希望'},
   {name: 'era', label: '时代', placeholder: '例如：近未来的旧港'},
   {name: 'main_regions', label: '主要地域', placeholder: '例如：旧港、下游潮滩、地下拍卖场'},
   {name: 'civilization_level', label: '文明/科技水平', placeholder: '例如：近现代科技与潮汐秘术并存'},
   {name: 'allowed', label: '世界允许', placeholder: '例如：退潮时读取被淹没的记忆'},
   {name: 'forbidden', label: '世界禁止', placeholder: '例如：禁止在满潮时改变旧案'},
-  {name: 'power_core', label: '超凡力量或核心技术', placeholder: '例如：潮汐记忆术'},
-  {name: 'use_conditions', label: '使用条件', placeholder: '例如：必须站在退潮线内'},
-  {name: 'costs', label: '消耗或成本', placeholder: '例如：遗忘一段自己的记忆'},
-  {name: 'failure_consequences', label: '失败后果', placeholder: '例如：被潮水困在消失的街道'},
-  {name: 'countermeasures', label: '反制方式', placeholder: '例如：用锚点固定方向'},
+  {name: 'power_core', label: '超凡力量或核心技术', placeholder: '例如：潮汐记忆术；现实题材可留空'},
+  {name: 'use_conditions', label: '使用条件', placeholder: '例如：必须站在退潮线内；不适用可留空'},
+  {name: 'costs', label: '消耗或成本', placeholder: '例如：遗忘一段自己的记忆；不适用可留空'},
+  {name: 'failure_consequences', label: '失败后果', placeholder: '例如：被潮水困在消失的街道；不适用可留空'},
+  {name: 'countermeasures', label: '反制方式', placeholder: '例如：用锚点固定方向；不适用可留空'},
 ];
 let worldTemplateDraft = {};
 let worldTemplateMode = 'progressive';
@@ -3325,14 +3325,15 @@ function renderWorldTemplateDialog() {
     input.addEventListener('input', () => {
       worldTemplateDraft[field.name] = input.value;
     });
-    return element('label', {class: 'control world-template-field'}, field.label, input);
+    return element('label', {class: 'control world-template-field'},
+      `${field.label}${field.required ? '（必填）' : '（按题材选填）'}`, input);
   }));
   const filled = worldTemplateFieldDefs.filter(field => (worldTemplateDraft[field.name] || '').trim()).length;
   $('world-template-error').hidden = true;
   $('world-template-analyze-status').textContent = worldTemplateAnalyzing ? 'AI 正在理解全文并拆解…' : '';
   $('world-template-analyze').disabled = worldTemplateAnalyzing;
   $('save-world-template').disabled = worldTemplateAnalyzing;
-  $('world-template-title').textContent = `世界观构造 · 已填写 ${filled} / ${worldTemplateFieldDefs.length}`;
+  $('world-template-title').textContent = `世界观构造 · 已填写 ${filled} 项 · 核心 2 项必填`;
 }
 
 function openWorldTemplateDialog(initialTemplate = null) {
@@ -3384,13 +3385,15 @@ async function analyzeWorldTemplateText() {
 }
 
 async function saveWorldTemplate() {
-  const missing = worldTemplateFieldDefs.filter(field => !(worldTemplateDraft[field.name] || '').trim());
+  const missing = worldTemplateFieldDefs.filter(field => field.required && !(worldTemplateDraft[field.name] || '').trim());
   if (missing.length) {
-    $('world-template-error').textContent = `还有 ${missing.length} 项未填写：${missing.map(field => field.label).join('、')}`;
+    $('world-template-error').textContent = `核心字段未填写：${missing.map(field => field.label).join('、')}`;
     $('world-template-error').hidden = false;
     return;
   }
-  const worldTemplate = Object.fromEntries(worldTemplateFieldDefs.map(field => [field.name, worldTemplateDraft[field.name].trim()]));
+  const worldTemplate = Object.fromEntries(worldTemplateFieldDefs
+    .map(field => [field.name, (worldTemplateDraft[field.name] || '').trim()])
+    .filter(([, value]) => value));
   const title = $('novel-title').value.trim();
   $('save-world-template').disabled = true;
   try {
