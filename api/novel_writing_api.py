@@ -595,12 +595,13 @@ async def apply_techniques(context: dict, payload: WritingInput, user: CurrentAc
 
 def validate_outline_foreshadows(artifact: OutlineDraft, payload: OutlineRequest) -> None:
     planned = artifact.volumes[0].foreshadows
-    if len(planned) < payload.min_foreshadows:
-        raise HTTPException(502, f"本卷至少需要 {payload.min_foreshadows} 条伏笔，模型只返回 {len(planned)} 条，结果未保存")
+    if payload.min_foreshadows and len(planned) != payload.min_foreshadows:
+        raise HTTPException(502, f"本卷需要 {payload.min_foreshadows} 条核心伏笔，模型返回 {len(planned)} 条，结果未保存")
+    if len(planned) > 3:
+        raise HTTPException(502, "一个大纲最多保留 3 条核心伏笔，避免每章一条")
     present = {foreshadow_db.normalize_category(item.category) for item in planned}
-    missing = [FORESHADOW_CATEGORY_LABELS[key] for key in payload.foreshadow_categories if key not in present]
-    if missing:
-        raise HTTPException(502, "模型没有生成本卷要求的伏笔类型：" + "、".join(missing) + "，结果未保存")
+    if payload.foreshadow_categories and not (set(payload.foreshadow_categories) & present):
+        raise HTTPException(502, "模型没有生成任何所选类型的伏笔，结果未保存")
 
 
 @router.post("/projects/{project_id}/outline", response_model=OutlineReceipt, status_code=201, summary="生成并保存单卷小说大纲")

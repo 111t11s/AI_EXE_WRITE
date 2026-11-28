@@ -1437,18 +1437,20 @@ function foreshadowView() {
     element('div', {class: 'story-main'}, element('strong', {}, item.title),
       element('div', {class: 'story-tags'}, pill(item.category_label), pill(item.status_label, item.status === 'consumed'),
         item.planted_outline_label ? pill(item.planted_outline_label) : null,
-        item.planted_chapter_label ? pill(item.planted_chapter_label) : null)),
+        item.planted_chapter_span_label ? pill(item.planted_chapter_span_label) :
+          item.planted_chapter_label ? pill(item.planted_chapter_label) : null)),
     element('div', {class: 'story-where'}, muted(`消费：${item.consumed_outline_label || '未消费'}${item.consumed_chapter_label ? ` · ${item.consumed_chapter_label}` : ''}`),
       muted(item.summary || '暂无摘要')),
     button('查看', () => storyDetail(item.title, stack(
       element('div', {class: 'story-tags'}, pill(item.category_label), pill(item.status_label),
         item.planted_outline_label ? pill(item.planted_outline_label) : null,
-        item.planted_chapter_label ? pill(item.planted_chapter_label) : null),
+        item.planted_chapter_span_label ? pill(item.planted_chapter_span_label) :
+          item.planted_chapter_label ? pill(item.planted_chapter_label) : null),
       prose(item.summary || '暂无摘要'), item.details ? prose(item.details) : null,
-      muted(`创建/预埋：${item.planted_outline_label || '未关联大纲'}${item.planted_chapter_label ? ` · ${item.planted_chapter_label}` : ''}`),
+      muted(`创建/预埋：${item.planted_outline_label || '未关联大纲'}${item.planted_chapter_span_label || item.planted_chapter_label ? ` · ${item.planted_chapter_span_label || item.planted_chapter_label}` : ''}`),
       muted(`消费：${item.consumed_outline_label || '未消费'}${item.consumed_chapter_label ? ` · ${item.consumed_chapter_label}` : ''}`)))))) : [];
   const list = rows.length ? element('div', {class: 'story-list'}, ...rows) :
-    empty('还没有伏笔', state.foreshadowLoading ? '正在读取…' : '可在大纲或章节规划时生成，也可以手工新增。');
+    empty('还没有伏笔', state.foreshadowLoading ? '正在读取…' : '可在大纲阶段规划核心伏笔，也可以手工新增。');
   return stack(
     element('section', {class: 'story-toolbar'},
       element('div', {class: 'story-toolbar-copy'}, element('strong', {}, '伏笔档案'),
@@ -2555,7 +2557,7 @@ function outlineDetail(volume, beats) {
     .map(key => foreshadowCategoryFallback[key] || key).join('、');
   const planningDetails = [
     ...(wordRange ? [['目标字数', wordRange]] : []),
-    ...(volume.min_foreshadows ? [['最低伏笔数量', `${volume.min_foreshadows} 条`]] : []),
+    ...(volume.min_foreshadows ? [['核心伏笔数量', `${volume.min_foreshadows} 条`]] : []),
     ...(foreshadowTypeLabels ? [['伏笔类型', foreshadowTypeLabels]] : []),
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
@@ -2777,13 +2779,18 @@ function outlineForeshadowSettingsPicker() {
   for (const [key, label] of Object.entries(foreshadowCategoryFallback)) {
     const check = element('input', {type: 'checkbox', value: key});
     check.addEventListener('change', () => {
+      if (check.checked && selected.size >= 3) {
+        check.checked = false;
+        notify('核心伏笔最多选择 3 种类型。', 'error');
+        return;
+      }
       if (check.checked) selected.add(key); else selected.delete(key);
     });
     list.append(element('label', {class: 'technique-choice'}, check, element('span', {}, label)));
   }
   return {
-    extra: element('fieldset', {class: 'technique-picker'}, element('legend', {}, '本卷伏笔类型（可多选）'),
-      muted('生成大纲时至少覆盖所选类型；后续章节规划会继续安排这些伏笔。'), list),
+    extra: element('fieldset', {class: 'technique-picker'}, element('legend', {}, '本卷核心伏笔类型（最多 3 种）'),
+      muted('类型只是方向；核心伏笔总数最多 3 条，宁少勿多。章节规划会把每条伏笔拆到多个章节合力埋下。'), list),
     ids: () => [...selected],
   };
 }
@@ -2803,7 +2810,7 @@ async function outlineDialog() {
     fields: [numberField('volume_number', '卷号', nextVolumeNumber, 1, 1000),
       numberField('target_word_min', '总体字数下限', 20000, 1000, 10000000),
       numberField('target_word_max', '总体字数上限', 30000, 1000, 10000000),
-      numberField('min_foreshadows', '最低伏笔数量', 3, 1, 30),
+      numberField('min_foreshadows', '核心伏笔数量（最多 3）', 3, 1, 3),
       volumeThemeField, plotProgressionField, noteField],
     useModel: true,
     extra: element('div', {}, element('p', {class: 'notice'}, '参考技法由 AI 根据本卷主题、剧情进展和伏笔要求自动选择，不需要手动勾选。'),
@@ -2943,7 +2950,7 @@ async function outlineRewriteDialog(outline) {
     submit: '重写并保存本卷', fields: [numberField('volume_number', '卷号', volumeNumber, 1, 1000),
       numberField('target_word_min', '总体字数下限', currentVolume?.target_word_min || 20000, 1000, 10000000),
       numberField('target_word_max', '总体字数上限', currentVolume?.target_word_max || 30000, 1000, 10000000),
-      numberField('min_foreshadows', '最低伏笔数量', currentVolume?.min_foreshadows || 3, 1, 30),
+      numberField('min_foreshadows', '核心伏笔数量（最多 3）', Math.min(3, currentVolume?.min_foreshadows || 3), 1, 3),
       volumeThemeField, plotProgressionField,
       {...noteField, label: '重写要求（可选）', placeholder: '例如：保留主线，加强本卷冲突，调整结尾伏笔'}],
     useModel: true,
@@ -3071,9 +3078,9 @@ async function planDialog(volume) {
   }
   const volumeForeshadowTypes = Array.isArray(volume.foreshadow_categories) ? volume.foreshadow_categories : [];
   const foreshadowRequirement = volume.min_foreshadows
-    ? `本卷至少安排 ${volume.min_foreshadows} 条伏笔${volumeForeshadowTypes.length ?
-      `（类型：${volumeForeshadowTypes.map(key => foreshadowCategoryFallback[key] || key).join('、')}）` : ''}；可新增，但必须落表。`
-    : '本卷未设置最低伏笔数量。';
+    ? `本卷有 ${volume.min_foreshadows} 条核心伏笔${volumeForeshadowTypes.length ?
+      `（类型：${volumeForeshadowTypes.map(key => foreshadowCategoryFallback[key] || key).join('、')}）` : ''}；每条伏笔应跨多个章节合力埋下，不必每章都有。`
+    : '本卷未设置核心伏笔。';
   const minWords = Number(volume.target_word_min) || 0;
   const maxWords = Number(volume.target_word_max) || 0;
   const minChapters = Math.max(1, Math.ceil(minWords / 3500) || 1);

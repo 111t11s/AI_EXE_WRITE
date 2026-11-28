@@ -58,8 +58,8 @@ class OutlineRequest(WritingInput):
     volume_number: int = Field(default=0, ge=0, le=1000)
     volume_theme: str = Field(default="", max_length=500)
     outline_theme: OutlineTheme = "development"
-    min_foreshadows: int = Field(default=0, ge=0, le=30)
-    foreshadow_categories: list[str] = Field(default_factory=list, max_length=10)
+    min_foreshadows: int = Field(default=0, ge=0, le=3)
+    foreshadow_categories: list[str] = Field(default_factory=list, max_length=3)
     target_word_min: int = Field(default=0, ge=0, le=10_000_000)
     target_word_max: int = Field(default=0, ge=0, le=10_000_000)
     plot_progression: str = Field(default="", max_length=4000)
@@ -208,6 +208,8 @@ class OutlineForeshadow(Generated):
     category: str = Field(default="other", max_length=32)
     summary: Detail
     details: str = Field(default="", max_length=4000)
+    payoff: str = Field(min_length=1, max_length=2000)
+    scope: str = Field(min_length=1, max_length=1000)
 
 
 class VolumeDraft(Generated):
@@ -218,7 +220,7 @@ class VolumeDraft(Generated):
     climax: Detail
     ending_hook: Detail
     beats: list[BeatDraft] = Field(min_length=1, max_length=10)
-    foreshadows: list[OutlineForeshadow] = Field(default_factory=list, max_length=30)
+    foreshadows: list[OutlineForeshadow] = Field(default_factory=list, max_length=3)
 
 
 class OutlineDraft(Generated):

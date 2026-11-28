@@ -5,6 +5,7 @@ from api.novel_tables import tables
 from api.writing_schemas import (BeatDraft, ChapterPlan, ChapterPlanDraft, OutlineDraft,
                                  OutlineForeshadow, VolumeDraft)
 from db.foreshadows import foreshadow
+from db.foreshadow_chapters import foreshadow_chapter
 from db.chapter_characters import chapter_character
 from db.accounts import utcnow
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -28,8 +29,10 @@ def foreshadow_artifact():
                              climax="公开证据", ending_hook="新的追兵",
                              beats=[BeatDraft(title="追查", summary="主角追查旧票")],
                              foreshadows=[
-                                 OutlineForeshadow(title="旧船票日期", category="event", summary="日期指向事故"),
-                                 OutlineForeshadow(title="顾临舟的姓氏", category="identity", summary="与旧案有关"),
+                                 OutlineForeshadow(title="旧船票日期", category="event", summary="日期指向事故",
+                                                   payoff="拍卖会揭示日期与旧案同日", scope="旧港地下拍卖会与盐帮"),
+                                 OutlineForeshadow(title="顾临舟的姓氏", category="identity", summary="与旧案有关",
+                                                   payoff="卷二揭示其家族与旧案的牵连", scope="顾氏家族与新地图"),
                              ])])
 
 
@@ -129,8 +132,9 @@ def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
     def fake_generate(role, context, profile=None):
         assert context["volume"]["min_foreshadows"] == 1
         assert context["foreshadows"][0]["id"] == foreshadow_id
-        return ChapterPlanDraft(chapters=[ChapterPlan(
-            title="旧票", summary="主角发现日期", foreshadow_ids=[foreshadow_id], new_foreshadows=[])])
+        return ChapterPlanDraft(chapters=[
+            ChapterPlan(title="旧票", summary="主角发现日期", foreshadow_ids=[foreshadow_id]),
+            ChapterPlan(title="旧票之二", summary="日期再次出现", foreshadow_ids=[foreshadow_id])])
 
     monkeypatch.setattr(agents, "generate", fake_generate)
     response = novel["client"].post(
@@ -140,7 +144,11 @@ def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
     assert response.json()["foreshadow_count"] == 1
     with novel["engine"].begin() as connection:
         row = connection.execute(select(foreshadow).where(foreshadow.c.id == foreshadow_id)).mappings().one()
-    assert row["status"] == "planted" and row["planted_chapter_id"] == response.json()["chapters"][0]["chapter_id"]
+        links = connection.execute(select(foreshadow_chapter.c.chapter_id).where(
+            foreshadow_chapter.c.foreshadow_id == foreshadow_id).order_by(
+            foreshadow_chapter.c.sort_order)).scalars().all()
+    assert row["status"] == "planted" and row["planted_chapter_id"] == response.json()["chapters"][-1]["chapter_id"]
+    assert links == [item["chapter_id"] for item in response.json()["chapters"]]
 
 
 def test_chapter_plan_rejects_missing_volume_foreshadows(novel, monkeypatch):

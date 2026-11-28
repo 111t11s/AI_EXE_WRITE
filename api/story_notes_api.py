@@ -12,6 +12,7 @@ from api.ownership import require_resource
 from api.writing_schemas import ForeshadowCreate, MiscNoteCreate
 from db import foreshadows as foreshadow_db
 from db import misc_notes as misc_db
+from db.foreshadow_chapters import foreshadow_chapter
 
 
 router = APIRouter(prefix="/writing", tags=["伏笔与杂记"])
@@ -40,7 +41,24 @@ def _labels(engine, project_id: int):
     return outlines, volumes, chapters
 
 
-def _foreshadow_item(item, outlines, volumes, chapters):
+def _foreshadow_spans(engine, project_id: int):
+    chapter = tables["novel_chapter"]
+    with transaction(engine) as connection:
+        rows = connection.execute(select(
+            foreshadow_chapter.c.foreshadow_id, chapter.c.chapter_number).join(
+            chapter, chapter.c.id == foreshadow_chapter.c.chapter_id).where(
+            chapter.c.project_id == project_id).order_by(
+            foreshadow_chapter.c.foreshadow_id, chapter.c.chapter_number)).mappings()
+        spans = {}
+        for row in rows:
+            spans.setdefault(int(row["foreshadow_id"]), []).append(int(row["chapter_number"]))
+        return spans
+
+
+def _foreshadow_item(item, outlines, volumes, chapters, spans=None):
+    numbers = (spans or {}).get(int(item["id"]), [])
+    span_label = (f"第 {numbers[0]}—{numbers[-1]} 章（跨章埋设）" if len(numbers) > 1
+                  else f"第 {numbers[0]} 章" if numbers else "")
     return {**item,
             "category_label": FORESHADOW_CATEGORIES.get(item["category"], item["category"]),
             "status_label": FORESHADOW_STATUSES.get(item["status"], item["status"]),
@@ -48,6 +66,7 @@ def _foreshadow_item(item, outlines, volumes, chapters):
             "planted_volume_label": (f"第 {volumes[item['planted_volume_id']][0]} 卷 · {volumes[item['planted_volume_id']][1]}"
                                      if item.get("planted_volume_id") in volumes else ""),
             "planted_chapter_label": f"第 {chapters[item['planted_chapter_id']]} 章" if item.get("planted_chapter_id") in chapters else "",
+            "planted_chapter_span_label": span_label,
             "consumed_outline_label": f"大纲 v{outlines[item['consumed_outline_id']]}" if item.get("consumed_outline_id") in outlines else "",
             "consumed_volume_label": (f"第 {volumes[item['consumed_volume_id']][0]} 卷 · {volumes[item['consumed_volume_id']][1]}"
                                       if item.get("consumed_volume_id") in volumes else ""),
@@ -69,7 +88,8 @@ async def list_foreshadows(project_id: RowId, user: CurrentAccount, engine: Data
         raise HTTPException(422, "伏笔状态不支持")
     result = await run_in_threadpool(foreshadow_db.list_page, engine, project_id, page, page_size, status, category)
     outlines, volumes, chapters = await run_in_threadpool(_labels, engine, project_id)
-    result["items"] = [_foreshadow_item(row, outlines, volumes, chapters) for row in result["items"]]
+    spans = await run_in_threadpool(_foreshadow_spans, engine, project_id)
+    result["items"] = [_foreshadow_item(row, outlines, volumes, chapters, spans) for row in result["items"]]
     result["categories"] = FORESHADOW_CATEGORIES
     result["statuses"] = FORESHADOW_STATUSES
     return result
@@ -90,7 +110,8 @@ async def get_foreshadow(project_id: RowId, foreshadow_id: int, user: CurrentAcc
     if item is None:
         raise HTTPException(404, "伏笔不存在")
     outlines, volumes, chapters = await run_in_threadpool(_labels, engine, project_id)
-    return _foreshadow_item(item, outlines, volumes, chapters)
+    spans = await run_in_threadpool(_foreshadow_spans, engine, project_id)
+    return _foreshadow_item(item, outlines, volumes, chapters, spans)
 
 
 @router.post("/projects/{project_id}/foreshadows", status_code=201, summary="手工新增伏笔")
@@ -101,7 +122,8 @@ async def create_foreshadow(project_id: RowId, payload: ForeshadowCreate,
         foreshadow_db.create, engine, project_id, {**payload.model_dump(), "source": "preset"})
     item = await run_in_threadpool(foreshadow_db.get, engine, project_id, foreshadow_id)
     outlines, volumes, chapters = await run_in_threadpool(_labels, engine, project_id)
-    return _foreshadow_item(item, outlines, volumes, chapters)
+    spans = await run_in_threadpool(_foreshadow_spans, engine, project_id)
+    return _foreshadow_item(item, outlines, volumes, chapters, spans)
 
 
 @router.get("/projects/{project_id}/misc-notes", summary="分页查询杂记")

@@ -13,6 +13,7 @@ from db.accounts import utcnow
 from db.foreshadows import foreshadow as foreshadow_table
 from db.foreshadows import normalize_category
 from db.chapter_characters import chapter_character
+from db.foreshadow_chapters import foreshadow_chapter
 from api.writing_schemas import CharacterReceipt
 from api.character_profiles import format_profile
 from api.character_progress import replace_progress
@@ -167,10 +168,15 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
                 insert_row(connection, beat, volume_id=volume_id, sort_order=order, **item.model_dump())
                 beat_count += 1
             for item in planned.foreshadows:
+                details = item.details
+                if item.scope:
+                    details = f"{details}\n【承载范围】{item.scope}" if details else f"【承载范围】{item.scope}"
+                if item.payoff:
+                    details = f"{details}\n【回填计划】{item.payoff}" if details else f"【回填计划】{item.payoff}"
                 insert_row(connection, foreshadow_table, project_id=project_id,
                            title=item.title.strip()[:200], category=normalize_category(item.category)[:32],
                            status="planned", source="outline", summary=item.summary[:4000],
-                           details=item.details[:20000], planted_outline_id=outline_id,
+                           details=details[:20000], planted_outline_id=outline_id,
                            planted_volume_id=volume_id)
                 foreshadow_count += 1
         return OutlineReceipt(project_id=project_id, outline_id=outline_id, version_no=version,
@@ -207,18 +213,21 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
             foreshadow_table.c.project_id == project_id,
             foreshadow_table.c.planted_volume_id == volume_id)).mappings()}
         assigned_ids = set()
-        new_count = 0
         for item in artifact.chapters:
             if any(int(character_id) not in cast_ids for character_id in item.character_ids):
                 raise HTTPException(502, "章节规划引用了不属于本卷角色戏份的角色")
+            if item.new_foreshadows:
+                raise HTTPException(502, "章节规划不再新增伏笔；请在分卷大纲阶段规划 1—3 条核心伏笔")
             for foreshadow_id in item.foreshadow_ids:
                 if int(foreshadow_id) not in foreshadows:
                     raise HTTPException(502, f"章节规划引用了不属于本卷的伏笔 {foreshadow_id}")
                 assigned_ids.add(int(foreshadow_id))
-            new_count += len(item.new_foreshadows)
         minimum = int(volume.get("min_foreshadows") or 0)
-        if minimum and len(assigned_ids) + new_count < minimum:
-            raise HTTPException(502, f"本卷至少需要安排 {minimum} 条伏笔，规划只安排 {len(assigned_ids) + new_count} 条，结果未保存")
+        missing = set(foreshadows) - assigned_ids
+        if missing:
+            raise HTTPException(502, "每条核心伏笔都必须在章节规划中安排埋设章节，不能只在大纲里列出")
+        if minimum and len(assigned_ids) < minimum:
+            raise HTTPException(502, f"本卷至少需要安排 {minimum} 条伏笔，规划只安排 {len(assigned_ids)} 条，结果未保存")
         taken = connection.scalar(select(chapter.c.id).where(
             chapter.c.project_id == project_id, chapter.c.chapter_number.between(start, start + len(artifact.chapters) - 1),
         ).limit(1))
@@ -227,7 +236,6 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
                 chapter.c.project_id == project_id))
             raise HTTPException(409, f"规划范围内已有章节，请选择未使用的章号；本项目下一个可用章号是 {int(highest or 0) + 1}")
         entries = []
-        saved_foreshadows = 0
         for number, item in enumerate(artifact.chapters, start):
             chapter_id = insert_row(
                 connection, chapter, project_id=project_id, volume_id=volume_id,
@@ -237,24 +245,16 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
             for character_id in dict.fromkeys(item.character_ids):
                 connection.execute(insert(chapter_character).values(
                     chapter_id=chapter_id, character_id=int(character_id)))
-            for foreshadow_id in item.foreshadow_ids:
+            for order, foreshadow_id in enumerate(dict.fromkeys(item.foreshadow_ids), 1):
+                connection.execute(insert(foreshadow_chapter).values(
+                    foreshadow_id=int(foreshadow_id), chapter_id=chapter_id, sort_order=order))
                 connection.execute(update(foreshadow_table).where(
                     foreshadow_table.c.id == int(foreshadow_id),
                     foreshadow_table.c.project_id == project_id,
                     foreshadow_table.c.planted_volume_id == volume_id,
                 ).values(planted_chapter_id=chapter_id, status="planted", updated_at=utcnow()))
-                saved_foreshadows += 1
-            for item_foreshadow in item.new_foreshadows:
-                insert_row(connection, foreshadow_table, project_id=project_id,
-                           title=item_foreshadow.title.strip()[:200],
-                           category=normalize_category(item_foreshadow.category)[:32],
-                           status="planted", source="chapter_plan",
-                           summary=item_foreshadow.summary[:4000], details=item_foreshadow.details[:20000],
-                           planted_outline_id=volume["outline_id"], planted_volume_id=volume_id,
-                           planted_chapter_id=chapter_id)
-                saved_foreshadows += 1
         return ChapterPlanReceipt(project_id=project_id, volume_id=volume_id, chapters=entries,
-                                  foreshadow_count=saved_foreshadows)
+                                  foreshadow_count=len(assigned_ids))
 
 
 def require_empty_plan(chapter):

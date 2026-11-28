@@ -55,7 +55,7 @@ def test_missing_skill_is_not_reported_as_loaded(monkeypatch, tmp_path):
 
 def test_skill_files_and_source_manifest_are_consistent():
     catalog = (skills.GENERAL, *skills.SPECIALISTS)
-    ids = {skill.id for skill in catalog}
+    ids = {path.parent.name for path in skills.SKILL_ROOT.glob("*/SKILL.md")}
     for skill in catalog:
         path = skills.SKILL_ROOT / skill.id / "SKILL.md"
         header = yaml.safe_load(path.read_text(encoding="utf-8").split("---", 2)[1])
@@ -78,8 +78,8 @@ def test_skill_files_and_source_manifest_are_consistent():
             else:
                 assert hashlib.sha256((root / duplicate).read_bytes()).hexdigest() == item["sha256"]
         unique.add(item["sha256"])
-    assert len(manifest["sources"]) == manifest["source_count"] == 29
-    assert len(unique) == manifest["unique_source_count"] == 27
+    assert len(manifest["sources"]) == manifest["source_count"] == 37
+    assert len(unique) == manifest["unique_source_count"] == 35
 
 
 def test_questionnaire_switches_skills_and_keeps_sessions_separate(monkeypatch):

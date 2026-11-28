@@ -1,8 +1,8 @@
 {
   "version": 2,
-  "source_count": 29,
-  "unique_source_count": 27,
-  "method": "人工阅读提炼。TXT 按 GB18030 解码，DOC 按 OLE Word piece table 提取正文，DOCX 提取 word/document.xml；未执行文档宏或读取外部链接。",
+  "source_count": 37,
+  "unique_source_count": 35,
+  "method": "人工阅读 PDF 与 DOCX 正文，按实际内容提炼决策方法；PDF 通过逐页文本提取后抽样核对目录、章节和关键段落，DOCX 读取 word/document.xml。重写为独立方法，不复制作品桥段、台词、清单或外部链接。",
   "scope": "项目运行时大纲技能。保留通用方法，类型适配建议在各技能中说明。",
   "source_retention": "原始资料由用户自行管理；本清单仅保留历史校验与溯源记录，运行时不加载原始资料。",
   "excluded": "原文个人信息、网址、完整范例、固定性别与后宫设定、成功保证、禁止第一人称等偏好；科幻等无专项资料的类型回退通用技能。",
@@ -241,6 +241,81 @@
         "outline-general"
       ],
       "distillation": "提炼开篇切入、悬念伏笔、冲突升级、人物行为化和结局回收；排除特定作品模仿和套路保证。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/1、女频小说一本通（1400页）.pdf",
+      "sha256": "f01d375336d8f58ad822d15fdbd1bd8dc8e237abd677f5d08052383da864bc1b",
+      "skills": [
+        "outline-romance",
+        "prose-writing",
+        "webnovel-basics"
+      ],
+      "distillation": "提炼女频剧情流/情感流的卖点、文案四步、CP 关系与阶段推进、情绪起伏和开篇承诺；排除固定梗、平台流量断言、性别刻板印象与作品桥段照搬。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/2、男频小说一本通（552页）.docx",
+      "sha256": "487e76459a679d2badaa8db2e40a4a466b0ea86adf44a39535272ea05be440d5",
+      "skills": [
+        "outline-general",
+        "webnovel-basics",
+        "opening-chapters"
+      ],
+      "distillation": "提炼市场定位型/人物经历型大纲、主线与期待感、开篇五章、爽点逻辑和章末钩子；排除固定章数、历史榜单数据、签约收益保证和单一题材套路。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/3、感情流写作技巧.pdf",
+      "sha256": "e08d5a844074bcf085b71bf0c3e36d502f8daa38a2da016299135143e7a9af50",
+      "skills": [
+        "outline-romance",
+        "prose-writing"
+      ],
+      "distillation": "提炼 CP 天然冲突与致命吸引、感情阶段、主动/被动行动、暧昧距离和情绪拉扯；排除狗血桥段清单、读者性别推断和露骨模板。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/4、写作技巧进阶版.docx",
+      "sha256": "bdb49a2ad458737c7f535655ecf57566519f6d27bbdc150d18720e69dd2376f7",
+      "skills": [
+        "prose-writing",
+        "opening-chapters",
+        "webnovel-basics"
+      ],
+      "distillation": "提炼画面感动能、情绪生理与行为表现、悬念/反差/反派/爽点/虐点的机制、灵感串联和事件密度；排除清单式套路照搬、固定字数比例和作品仿写。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/5、如何情绪拉扯.docx",
+      "sha256": "0bd7ca9e2c1cc45a4c96a587f55598e8ae9a9f0928239d0f41ab7ba3cdba70b5",
+      "skills": [
+        "prose-writing",
+        "outline-general"
+      ],
+      "distillation": "提炼情绪折线、相邻拐点相反、虚晃一枪、五折升级和压迫来源；排除机械折线模板与为虐而虐。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/6、爆款作品创作经验分享之《缚春情》-上.docx",
+      "sha256": "01d8079f9fb2eb7aa47689408541da1292a0596ccd7ef721c258e9ace514da36",
+      "skills": [
+        "outline-romance",
+        "webnovel-basics"
+      ],
+      "distillation": "提炼人设天然冲突、致命吸引、圆形人物、主角下行压力来源和 CP 双向性；排除成功保证、具体作品桥段和固定人设配方。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/7、爆款作品创作经验分享之《缚春情》-下.docx",
+      "sha256": "d404d486062bb2fe6f0a6f78db76b144d05fe4650b63c1bbcb128a371970a55f",
+      "skills": [
+        "webnovel-basics",
+        "novel-analysis"
+      ],
+      "distillation": "提炼阶段性大悬念、悬念交接、信息差、冰山留白、开篇共情和按功能拆书；排除具体作品秘密、台词复制和商业成绩推断。"
+    },
+    {
+      "path": "archived-source://写作技巧一本通/8、新人开文干货.docx",
+      "sha256": "6b922228a6bfd9f488b4e9db46053edfcda9a305dadfced287a52fa1e737b35c",
+      "skills": [
+        "outline-general",
+        "novel-analysis"
+      ],
+      "distillation": "提炼主线/副本/暗线的麻花辫结构、单元弧功能和拆文方法；排除对特定作品的模仿、固定副本长度和商业成功断言。"
     }
   ]
 }
