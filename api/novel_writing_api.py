@@ -28,7 +28,7 @@ from api.novel_writing_store import (save_characters, save_rewritten_draft, save
                                      save_continued_draft)
 from api.novel_tables import tables
 from api.database import transaction
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
 from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
@@ -321,6 +321,44 @@ def latest_outline_id(engine, project_id):
              summary="生成唯一的一位男主和一位女主")
 async def write_core_characters(project_id: RowId, payload: CoreCharacterRequest, user: CurrentAccount, engine: Database):
     return await create_characters(project_id, None, payload, user, engine)
+
+
+@router.post("/characters/{character_id}/regenerate", summary="按补充要求重新生成已有角色档案")
+async def regenerate_character(character_id: RowId, payload: WritingInput,
+                               user: CurrentAccount, engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_character", character_id, user.id)
+    async with novel_session() as session:
+        character = await read(session, "character", character_id)
+        context = await project_context(session, project_id)
+        context["target_character"] = excerpt(character, "id", "name", "role", "summary", "personality",
+                                               "background", "goal", "motivation", "weakness",
+                                               "character_arc", "abilities", limit=5000)
+    emit_generation_event("status", message="正在根据补充要求重写角色档案…")
+    artifact = await generate(agents.CHARACTER_REVISER, context, payload)
+    with transaction(engine) as connection:
+        saved = connection.execute(select(tables["novel_character"]).where(
+            tables["novel_character"].c.id == character_id)).mappings().one_or_none()
+        if saved is None or saved["project_id"] != project_id:
+            raise HTTPException(409, "角色已发生变化，请刷新后重试")
+        connection.execute(update(tables["novel_character"]).where(
+            tables["novel_character"].c.id == character_id).values(**artifact.model_dump()))
+    emit_generation_event("status", message="角色档案已重新保存。")
+    return {"character_id": character_id, "name": character["name"]}
+
+
+@router.post("/characters/{character_id}/regenerate/tasks", status_code=202, summary="后台重新生成已有角色档案")
+async def start_regenerate_character(character_id: RowId, payload: WritingInput,
+                                     user: CurrentAccount, engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_character", character_id, user.id)
+    async def operation():
+        return await regenerate_character(character_id, payload, user, engine)
+    job = generation_jobs.store.start(
+        account_id=user.id, key=f"character-regenerate:{character_id}:{uuid4().hex}",
+        kind="characters", title="重新生成角色档案", project_id=project_id,
+        resource_id=character_id,
+        request={"character_id": character_id, "instruction": payload.instruction, "model": payload.model},
+        operation=operation)
+    return job.summary()
 
 
 @router.post("/outlines/{outline_id}/characters/supporting", response_model=CharacterReceipt, status_code=201,

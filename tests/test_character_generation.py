@@ -15,7 +15,7 @@ from agents.llm_streaming import emit_generation_event
 from agents.mcp.server import create_server
 from api import generation_jobs, novel_writing_api as writing, novel_writing_store as store
 from api.database import get_database
-from api.writing_schemas import CharacterDraftList, ChapterDraft
+from api.writing_schemas import CharacterDraftList, ChapterDraft, CharacterRevision
 from core.identity import AUTH_TOKEN
 from main import app
 from test_writing_workflow import create_test_db
@@ -126,6 +126,32 @@ def test_two_stages_read_real_scoped_mcp_context_and_save(novel, monkeypatch):
     saved = rows(novel)
     assert len(saved) == 6 and len(contexts) == 2
     assert all(row["personality"] and row["character_arc"] and row["faction_id"] is None for row in saved)
+
+
+def test_existing_character_profile_can_be_regenerated(novel, monkeypatch):
+    character_id = novel["create"]("characters", project_id=novel["project"], name="沈青崖",
+                                   role="主角 · 寻脉者", summary="旧档案")
+
+    def fake_generate(role, context, payload):
+        assert role is agents.CHARACTER_REVISER
+        assert context["target_character"]["id"] == character_id
+        assert context["request"]["instruction"] == "强化他与主角的目标冲突"
+        return CharacterRevision(
+            summary="新档案：在渡口与主角争夺灵脉线索",
+            personality="克制、多疑", background="旧港渡户出身",
+            goal="夺回被宗门扣押的渡船", motivation="保护渡户",
+            weakness="不信任同行者", character_arc="从独行到共同守渡",
+            abilities="识潮，使用过度会失去一段记忆")
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = novel["client"].post(
+        f"/api/v1/writing/characters/{character_id}/regenerate",
+        json={"instruction": "强化他与主角的目标冲突"},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    saved = {row["id"]: row for row in rows(novel)}[character_id]
+    assert saved["summary"].startswith("新档案") and saved["name"] == "沈青崖"
+    assert saved["role"] == "主角 · 寻脉者" and saved["personality"] == "克制、多疑"
 
 
 def test_supporting_count_is_optional_and_decided_by_model(novel, monkeypatch):

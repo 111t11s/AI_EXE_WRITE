@@ -14,7 +14,7 @@ from agents.webnovel_skills import webnovel_skill_prompt
 from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport,
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
-                                 TechniqueSelection, EntityDiscoveryReport, WorldDraft)
+                                 TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision)
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -101,6 +101,16 @@ SUPPORTING_CHARACTERS = WritingRole(
     CharacterDraftList, STORY_TOOLS,
 )
 
+CHARACTER_REVISER = WritingRole(
+    "角色档案重写智能体",
+    "只重写 context.target_character 的档案文字，不新增角色、不改姓名、性别、身份层级、所属势力或既有关系。"
+    "必须保留角色在项目设定、世界观和大纲中的既有事实、专名、能力边界和已经发生的剧情结果；"
+    "根据 requirement 重写 summary、personality、background、goal、motivation、weakness、character_arc、abilities，"
+    "让修改后的目标、动机、弱点与成长弧线彼此一致，并继续服务 project 和 outline 的主线冲突。"
+    "如果要求与已确定事实冲突，以已确定事实为准，在文字中兼容处理，不凭空改写人物身份。"
+    "输出 CharacterRevision JSON。",
+    CharacterRevision, (),
+)
 CHARACTER_PROFILES = WritingRole(
     "角色阶段档案编辑",
     "根据已保存的大纲和分卷，为 selected_characters 中每一位已有角色补写本卷档案。"

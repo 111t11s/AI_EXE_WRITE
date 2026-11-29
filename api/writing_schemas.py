@@ -358,6 +358,17 @@ class CharacterFactionDraft(Generated):
     relationships: str = ""
 
 
+class CharacterRevision(Generated):
+    summary: Detail
+    personality: Detail
+    background: Detail
+    goal: Detail
+    motivation: Detail
+    weakness: Detail
+    character_arc: Detail
+    abilities: Detail
+
+
 class CharacterDraft(Generated):
     category: Literal["protagonist", "important", "supporting"]
     gender: Literal["男", "女"] | None = None

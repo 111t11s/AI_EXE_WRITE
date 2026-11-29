@@ -722,6 +722,14 @@ function renderTaskResult(job, result) {
         void openProject(job.project_id, {preserveView: true, tab: 'overview'});
       }, 'primary')))));
   }
+  else if (job.kind === 'characters' && result.character_id) {
+    content.push(panel('角色档案已保存', stack(
+      prose(`已按补充要求重新生成：${result.name || '角色'}`),
+      actions(button('打开角色档案', () => {
+        stopProgress();
+        void openProject(job.project_id, {preserveView: true, tab: 'characters'});
+      }, 'primary')))));
+  }
   else {
     let message = '生成结果已保存，可打开小说查看。';
     if (job.kind === 'worldbuilding') message = result.persistence?.error ? `生成完成但保存未完整：${result.persistence.error}` :
@@ -2902,7 +2910,9 @@ function characterDetailDialog(row) {
     ...(state.characterProfiles?.items || []).filter(profile => profile.character_id === row.id).map(profile =>
       stack(rule(), element('h3', {}, `第 ${profile.volume_number} 卷 · ${profile.volume_title}`),
         prose(profile.scenes), muted(profileProgress(profile.progress)))),
-    actions(mutationButton('新增关系', () => closeActionThen(() => characterRelationshipDialog(row.id)), 'secondary', state.busy || state.characters.length < 2),
+    actions(mutationButton('按要求重新生成档案', () => closeActionThen(() => characterRegenerateDialog(row)), 'secondary',
+        state.busy || state.worlds.length !== 1),
+      mutationButton('新增关系', () => closeActionThen(() => characterRelationshipDialog(row.id)), 'secondary', state.busy || state.characters.length < 2),
       mutationButton('设置势力', () => closeActionThen(() => characterFactionDialog(row)), 'secondary', state.busy || state.worlds.length !== 1),
       mutationButton('生成阶段档案', () => closeActionThen(() => characterProfileDialog(null, row.id)), 'secondary',
         state.busy || !outlineId || state.worlds.length !== 1)));
@@ -2920,6 +2930,7 @@ function characterView() {
     actions(!hasProtagonists ? mutationButton('生成男女主', coreCharacterDialog, 'primary', state.busy || state.worlds.length !== 1) : null,
       state.outlines.length ? version : null,
       mutationButton('根据大纲补充配角', () => supportingCharacterDialog(), 'secondary', state.busy || !state.outlines.length || state.worlds.length !== 1),
+      mutationButton('重新生成角色档案', characterRegeneratePicker, 'secondary', state.busy || !(state.characters || []).length),
       mutationButton('新增角色关系', () => characterRelationshipDialog(), 'secondary', state.busy || (state.characters || []).length < 2),
       mutationButton('新建势力', createFactionDialog, 'secondary', state.busy || state.worlds.length !== 1),
       button('刷新角色', loadCharacters, 'secondary', state.characterLoading)),
@@ -3457,6 +3468,29 @@ async function outlineRewriteDialog(outline) {
       foreshadow_categories: categoryPicker.ids(),
       consume_foreshadow_ids: foreshadow.consumeIds(), plant_foreshadow_ids: foreshadow.plantIds()}),
     taskPath: `/writing/outlines/${outline.id}/rewrite/tasks`});
+}
+
+function characterRegeneratePicker() {
+  const characters = state.characters || [];
+  if (!characters.length) { notify('当前还没有可重新生成的角色档案。', 'error'); return; }
+  overviewParameterDialog('按要求重新生成角色档案', stack(
+    muted('选择要重写的角色。姓名、性别、身份、势力和既有关系会保留，只重写档案内容。'),
+    element('div', {class: 'compact-select-grid'}, ...characters.map(row =>
+      element('button', {type: 'button', class: 'compact-card',
+        click: () => closeActionThen(() => characterRegenerateDialog(row))},
+        element('strong', {}, row.name), element('small', {}, row.role || '角色'))))));
+}
+
+function characterRegenerateDialog(row) {
+  openAction({
+    title: `重新生成角色档案 · ${row.name}`,
+    description: '保留姓名、性别、身份、势力和既有关系，按补充要求重写性格、背景、目标、动机、弱点、成长弧线和能力。生成后覆盖当前角色档案，并通过任务中心执行。',
+    submit: '后台重新生成',
+    fields: [{...noteField, label: '重新生成要求', required: true,
+      placeholder: '例如：让角色更克制，强化与主角的目标冲突，补全能力代价'}],
+    useModel: true,
+    taskPath: `/writing/characters/${row.id}/regenerate/tasks`,
+  });
 }
 
 function coreCharacterDialog() {
