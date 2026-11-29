@@ -83,6 +83,7 @@ async def start_novel_from_template(request: NovelFromTemplateRequest, user: Cur
     return generation_jobs.store.start(
         account_id=user.id, key=f"worldbuilding:template:{session_id}", kind="worldbuilding",
         title="按世界观模板生成小说", resource_id=session_id,
+        request={"world_template": request.world_template, "title": request.title, "model": request.model},
         operation=lambda: _assistant.confirm(state, "development", request.model, payload, request.title)).summary()
 
 

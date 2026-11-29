@@ -824,8 +824,41 @@ async function openProgress(id) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
     progressGeneration.fail(error.message);
     $('task-progress-description').textContent = '任务未完成或进度连接中断，请查看提示。';
+    $('task-progress-result').replaceChildren(failureRecoveryView(job, error.message));
     $('reconnect-progress').hidden = false;
     void loadJobs();
+  }
+}
+
+function failureRecoveryView(job, message) {
+  const actionsList = [];
+  if (job.kind === 'worldbuilding') {
+    actionsList.push(button('恢复填写并重试', () => resumeWorldbuilding(job.id), 'primary'));
+  }
+  return panel('任务未完成', stack(
+    muted(message || '生成过程异常，请核对保存结果后重试。'),
+    muted('失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。'),
+    actions(...actionsList)));
+}
+
+async function resumeWorldbuilding(jobId) {
+  try {
+    const detail = await api(`/generation-jobs/${jobId}`);
+    const saved = detail.request || {};
+    if (!saved.world_template) {
+      notify('该任务没有可恢复的世界观填写。', 'error');
+      return;
+    }
+    stopProgress();
+    if (saved.model) {
+      state.modelChoice = saved.model;
+      try { localStorage.setItem(modelStorageKey, saved.model); } catch { /* optional */ }
+    }
+    openWorldTemplateDialog(saved.world_template);
+    $('novel-title').value = saved.title || '';
+    notify('已恢复上次填写的世界观，请核对后重新生成。');
+  } catch (error) {
+    notify(`恢复填写失败：${error.message}`, 'error');
   }
 }
 

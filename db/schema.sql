@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS app_generation_job (
     text LONGTEXT NULL COMMENT '生成正文的实时快照',
     thinking LONGTEXT NULL COMMENT '模型思考内容快照',
     truncated BOOLEAN NOT NULL DEFAULT FALSE COMMENT '快照是否被截断',
+    request LONGTEXT NULL COMMENT '原始请求 JSON 文本，失败后用于恢复填写',
     result LONGTEXT NULL COMMENT '任务结果 JSON 文本',
     error LONGTEXT NULL COMMENT '失败原因 JSON 文本',
     event_sequence INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '事件序号',

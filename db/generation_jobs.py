@@ -27,6 +27,7 @@ generation_job = Table(
     Column("text", LONG_TYPE, nullable=True),
     Column("thinking", LONG_TYPE, nullable=True),
     Column("truncated", Boolean, nullable=False, default=False),
+    Column("request", LONG_TYPE, nullable=True),
     Column("result", LONG_TYPE, nullable=True),
     Column("error", LONG_TYPE, nullable=True),
     Column("event_sequence", Integer, nullable=False, default=0),
@@ -78,6 +79,7 @@ def snapshot(job) -> dict:
         "text": job.text or None,
         "thinking": job.thinking or None,
         "truncated": bool(job.truncated),
+        "request": _dump(getattr(job, "request", None)),
         "result": _dump(job.result),
         "error": _dump(job.error),
         "event_sequence": job.sequence,
@@ -122,6 +124,6 @@ def load_rows(engine) -> list[dict]:
         "title": row["title"], "project_id": row["project_id"],
         "resource_id": row["resource_id"], "status": row["status"], "message": row["message"],
         "text": row["text"] or "", "thinking": row["thinking"] or "", "truncated": bool(row["truncated"]),
-        "result": _load(row["result"]), "error": _load(row["error"]), "sequence": row["event_sequence"],
+        "request": _load(row["request"]), "result": _load(row["result"]), "error": _load(row["error"]), "sequence": row["event_sequence"],
         "created_at": _aware(row["created_at"]), "finished_at": _aware(row["finished_at"]),
     } for row in rows]

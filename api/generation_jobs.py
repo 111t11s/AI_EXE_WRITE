@@ -67,6 +67,7 @@ class GenerationJob:
     text: str = ""
     thinking: str = ""
     truncated: bool = False
+    request: dict | None = None
     result: dict | None = None
     error: dict | None = None
     sequence: int = 0
@@ -80,7 +81,8 @@ class GenerationJob:
 
     def detail(self):
         return {**self.summary(), "text": self.text, "thinking": self.thinking,
-                "truncated": self.truncated, "result": self.result, "error": self.error}
+                "truncated": self.truncated, "request": self.request,
+                "result": self.result, "error": self.error}
 
     def publish(self, event, data):
         if event in {"delta", "thinking"}:
@@ -141,7 +143,8 @@ class JobStore:
             title=row["title"], project_id=row["project_id"], resource_id=resource_id,
             status=row["status"], message=row["message"], created_at=row["created_at"],
             finished_at=row["finished_at"], text=row["text"], thinking=row["thinking"],
-            truncated=row["truncated"], result=row["result"], error=row["error"], sequence=row["sequence"],
+            truncated=row["truncated"], request=row.get("request"), result=row["result"], error=row["error"],
+            sequence=row["sequence"],
         )
 
     def _engine(self):
@@ -285,7 +288,7 @@ class JobStore:
         return len(removed_ids)
 
     def start(self, *, account_id: int, key: str, kind: str, title: str,
-              operation: Callable[[], Awaitable], project_id=None, resource_id=None):
+              operation: Callable[[], Awaitable], project_id=None, resource_id=None, request=None):
         active = [job for job in self.jobs.values() if job.account_id == account_id and job.status not in TERMINAL]
         for job in active:
             if job.key == key:
@@ -293,7 +296,7 @@ class JobStore:
         if len(active) >= 3:
             raise HTTPException(429, "已有3个任务正在生成，请等待其中一个完成后再发起")
         job = GenerationJob(id=uuid4().hex, account_id=account_id, key=key, kind=kind,
-                            title=title, project_id=project_id, resource_id=resource_id)
+                            title=title, project_id=project_id, resource_id=resource_id, request=request)
         self.jobs[job.id] = job
         initial = job_db.snapshot(job)
         self._persist(lambda engine: job_db.save_values(engine, initial))

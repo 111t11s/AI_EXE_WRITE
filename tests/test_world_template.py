@@ -78,6 +78,8 @@ def test_start_novel_from_template_creates_job(novel, monkeypatch):
     assert response.json()["kind"] == "worldbuilding"
     import time
     time.sleep(0.2)
+    detail = client.get(f"/api/v1/generation-jobs/{response.json()['id']}", headers=headers).json()
+    assert detail["request"]["world_template"]["core_concept"] == "潮汐城市"
     assert calls and calls[0][1]["core_concept"] == "潮汐城市"
     assert calls[0][0]["genre"] == "奇幻" and calls[0][0]["length"] == "1000000 字"
     assert calls[0][0]["first_volume_word_min"] == 50000
