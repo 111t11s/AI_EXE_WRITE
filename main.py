@@ -14,6 +14,7 @@ from core.config import get_settings
 from core.middleware import RequestLoggingMiddleware
 from core.static import FrontendFiles
 from db.connection import get_engine
+from db.migrate_expected_words import ensure as ensure_expected_words
 from api import generation_jobs
 from api.project_trash_api import purge_expired_projects
 
@@ -23,6 +24,11 @@ logger = get_logger("app")
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("服务启动：名称=%s，版本=%s", app.title, app.version)
+    try:
+        if await asyncio.to_thread(ensure_expected_words, get_engine()):
+            logger.info("启动迁移：已补充 novel_project.target_word_count")
+    except Exception as exc:
+        logger.warning("启动迁移 target_word_count 未完成：异常类型=%s", type(exc).__name__)
     cleanup = asyncio.create_task(_project_trash_cleanup())
     try:
         yield
