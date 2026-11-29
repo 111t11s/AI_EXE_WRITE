@@ -32,7 +32,7 @@ def test_world_template_is_persisted_and_returned(novel):
         "allowed": "低潮读取旧图", "forbidden": "满潮使用旧图",
         "power_core": "潮汐魔法", "use_conditions": "站在潮线内",
         "costs": "消耗记忆", "failure_consequences": "被困街道",
-        "countermeasures": "锚点固定",
+        "countermeasures": "锚点固定", "target_word_count": 500000,
     }
     response = client.post("/api/v1/worlds", headers=headers, json={
         "project_id": project, "version_no": 2, "title": "潮汐世界",
@@ -49,6 +49,7 @@ def test_world_template_is_persisted_and_returned(novel):
         value = json.loads(value)
     assert value["core_concept"] == "潮汐城市"
     assert value["countermeasures"] == "锚点固定"
+    assert value["target_word_count"] == 500000
 
 def _template():
     return {
