@@ -221,6 +221,26 @@ def _quote_in(content: str, quote: str) -> bool:
     return quote.strip() in content or re.sub(r"\s+", "", quote) in re.sub(r"\s+", "", content)
 
 
+def _misc_type(candidate) -> str:
+    """模型给出 custom 时，按明确的文本线索做保守归类，避免所有杂记堆在“其他”。"""
+    if candidate.note_type != "custom":
+        return candidate.note_type
+    text = f"{candidate.title} {candidate.summary}"
+    if any(word in text for word in ("交接", "开会", "会议", "决定", "出发", "遇袭", "战斗", "冲突",
+                                     "救援", "谈判", "分工", "口令", "名单", "仪式", "埋伏")):
+        return "event"
+    for note_type, words in (
+        ("beast", ("灵兽", "妖兽", "野兽", "狼", "狐", "蛇", "鸟", "鹰")),
+        ("technique", ("功法", "心法", "剑法", "刀法", "术法", "秘术", "阵法", "技能")),
+        ("item", ("木片", "船票", "令牌", "丹药", "法器", "遗物", "钥匙", "地图", "信件", "物品")),
+        ("passerby", ("路人", "商贩", "掌柜", "伙计", "行人", "陌生人")),
+        ("location", ("渡口", "矿区", "矿道", "城镇", "村庄", "山谷", "河湾", "大殿", "楼", "街")),
+    ):
+        if any(word in text for word in words):
+            return note_type
+    return "event"
+
+
 def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dict], list[dict]]:
     chapters = {row["id"]: row for row in context["selected_chapters"]}
     existing_characters = {row["name"].strip().casefold() for row in context["characters"]}
@@ -268,7 +288,7 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
         if not title or not evidence:
             continue
         misc_notes.append({
-            "title": title, "note_type": candidate.note_type, "summary": candidate.summary,
+            "title": title, "note_type": _misc_type(candidate), "summary": candidate.summary,
             "details": candidate.details, "evidence": evidence,
         })
 

@@ -22,6 +22,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   entityReviews: null, entityReviewsLoading: false, entityCharacters: [], entityFactions: [],
   approvals: null, approvalsLoading: false, approvalsBusy: false,
   approvalSelection: new Set(), approvalTechniqueCategories: new Map(),
+  projectStats: null,
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   miscPage: null, miscType: 'all', miscLoading: false,
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
@@ -1801,36 +1802,53 @@ function foreshadowView() {
 function miscView() {
   const page = state.miscPage;
   const types = page?.types || miscTypeFallback;
+  const typeCounts = page?.type_counts || {};
+  const allTypeCount = Object.values(typeCounts).reduce((sum, value) => sum + Number(value || 0), 0);
   const type = element('select', {change: event => {
     state.miscType = event.target.value;
     state.miscPage = null;
     void loadMisc(1);
-  }}, [element('option', {value: 'all'}, '全部分类'), ...Object.entries(types).map(([value, label]) =>
-    element('option', {value, selected: value === state.miscType}, label))]);
+  }}, [element('option', {value: 'all'}, `全部分类（${allTypeCount}）`),
+    ...Object.entries(types).map(([value, label]) => element('option', {value,
+      selected: value === state.miscType}, `${label}（${typeCounts[value] || 0}）`))]);
   const rows = page?.items?.length ? page.items.map(item => element('div', {class: 'story-row'},
     element('div', {class: 'story-main'}, element('strong', {}, item.title),
       element('div', {class: 'story-tags'}, pill(item.type_label),
         item.first_chapter_label ? pill(item.first_chapter_label) : null,
         item.last_chapter_label ? pill(item.last_chapter_label) : null)),
     element('div', {class: 'story-where'}, muted(item.summary || '暂无摘要')),
-    button('查看', () => storyDetail(item.title, stack(
-      element('div', {class: 'story-tags'}, pill(item.type_label),
-        item.first_chapter_label ? pill(item.first_chapter_label) : null,
-        item.last_chapter_label ? pill(item.last_chapter_label) : null),
-      prose(item.summary || '暂无摘要'), item.details ? prose(item.details) : null,
-      muted(`来源：${item.source === 'manual' ? '手工记录' : '正文分析'}`)))))) : [];
+    element('div', {class: 'story-row-actions'},
+      button('改分类', () => miscTypeDialog(item), 'secondary'),
+      button('查看', () => storyDetail(item.title, stack(
+        element('div', {class: 'story-tags'}, pill(item.type_label),
+          item.first_chapter_label ? pill(item.first_chapter_label) : null,
+          item.last_chapter_label ? pill(item.last_chapter_label) : null),
+        prose(item.summary || '暂无摘要'), item.details ? prose(item.details) : null,
+        muted(`来源：${item.source === 'manual' ? '手工记录' : '正文分析'}`))))))) : [];
   const list = rows.length ? element('div', {class: 'story-list'}, ...rows) :
     empty('还没有杂记', state.miscLoading ? '正在读取…' : '正文一致性核对会自动整理关键事件、物品、灵兽、路人和功法。');
   return stack(
     element('section', {class: 'story-toolbar'},
       element('div', {class: 'story-toolbar-copy'}, element('strong', {}, '杂记'),
-        muted('关键事件、物品、灵兽、路人与功法；长内容点开查看')),
+        muted('按关键事件、物品、灵兽、路人、功法、地点和其他分类；可按类型筛选。')),
       element('div', {class: 'story-toolbar-actions'},
-        element('label', {class: 'control'}, '分类', type),
+        element('label', {class: 'control'}, '分类筛选', type),
         button('新增杂记', miscCreateDialog, 'primary'),
         button('刷新', () => loadMisc(page?.page || 1), 'secondary', state.miscLoading)),
       page ? storyPaging(page, loadMisc) : null),
     list);
+}
+
+function miscTypeDialog(item) {
+  const projectId = state.project.id;
+  const types = state.miscPage?.types || miscTypeFallback;
+  openAction({title: '修改杂记分类', description: `把「${item.title}」归入更准确的类型。`,
+    submit: '保存分类', fields: [{name: 'note_type', label: '杂记类型', type: 'select',
+      value: item.note_type, choices: Object.entries(types).map(([value, label]) => ({value, label}))}],
+    send: data => api(`/writing/projects/${projectId}/misc-notes/${item.id}`,
+      {method: 'PATCH', data}),
+    success: () => '分类已更新。',
+    after: () => loadMisc(state.miscPage?.page || 1)});
 }
 
 function foreshadowCreateDialog() {
@@ -1954,7 +1972,7 @@ async function openProject(projectId, options = {}) {
   Object.assign(state, {project: state.projects.find((item) => item.id === projectId) ?? null, worlds: [], outlines: [],
     tab: preserveView ? (options.tab || 'overview') : 'overview', outline: null, volumes: null, volume: null, beats: null, page: null,
     chapter: null, chapterId: preserveView ? options.chapterId ?? null : null, chapterLoading: false, chapterListError: null, outlineError: null,
-    volumeError: null, projectLoading: true, projectError: null,
+    volumeError: null, projectLoading: true, projectError: null, projectStats: null,
     characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false, characterOutlineId: preserveView ? options.characterOutlineId ?? null : null,
     consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
     consistencyOutlineId: null, consistencyReport: null});
@@ -1962,12 +1980,13 @@ async function openProject(projectId, options = {}) {
   renderLibrary();
   render();
   try {
-    const [project, worlds, outlines] = await Promise.all([
+    const [project, worlds, outlines, projectStats] = await Promise.all([
       api(`/projects/${projectId}`), allRows('/worlds', {project_id: projectId, is_current: true}),
       allRows('/outlines', {project_id: projectId}),
+      api(`/writing/projects/${projectId}/stats`).catch(() => null),
     ]);
     if (!current('project', token)) return;
-    Object.assign(state, {project, worlds, outlines: outlines.reverse()});
+    Object.assign(state, {project, worlds, outlines: outlines.reverse(), projectStats});
     try { localStorage.setItem(`mojian-project-${account.id}`, String(projectId)); } catch { /* optional */ }
   } catch (error) {
     if (current('project', token)) state.projectError = error.message;
@@ -2088,6 +2107,8 @@ function worldTemplateView(world) {
   const section = (title, ...children) => element('section', {class: 'world-template-section'},
     element('h3', {}, title), ...children.filter(Boolean));
   return element('div', {class: 'world-template'},
+    tpl.target_word_count ? section('【全书预期】', line('全书预期字数', `${Number(tpl.target_word_count).toLocaleString()} 字`),
+      line('第一卷目标字数', `${Math.max(1, Math.round(Number(tpl.target_word_count) * .05)).toLocaleString()}—${Math.max(1, Math.round(Number(tpl.target_word_count) * .1)).toLocaleString()} 字`)) : null,
     section('【核心设定】', element('p', {},
       `这是一个${tpl.core_concept || '未知'}的世界，最特殊之处在于${tpl.special_feature || '尚未说明'}。`)),
     section('【类型与基调】', line('类型', tpl.genre), line('基调', tpl.tone)),
@@ -2114,8 +2135,20 @@ function overview() {
     element('div', {class: 'world-meta'}, world.era, pill(`世界观 v${world.version_no}`))) : null;
   const worldPanel = world ? panel(world.title, worldBody) :
     empty('尚无当前世界观', '生成大纲前需要一个当前世界观。也可以新建小说，通过问答建立世界观。');
-  return element('div', {class: 'layout'}, stack(worldPanel, panel('项目设定', details(['时代与背景', project.setting],
-    ['主角目标', project.protagonist_goal], ['篇幅规划', project.target_length]))),
+  const stats = state.projectStats;
+  const statCard = (label, value) => element('div', {class: 'stat-card'},
+    element('strong', {}, Number(value || 0).toLocaleString()), muted(label));
+  const statsPanel = stats ? panel('创作统计', element('div', {class: 'stat-grid'},
+    statCard('已创作正文总字数', stats.total_words),
+    statCard('已完成正文章节', stats.completed_chapters),
+    statCard('已创作分卷大纲', stats.outline_volumes),
+    statCard('全书预期字数', stats.target_word_count))) : null;
+  const projectSettings = panel('项目设定', details(
+    ['时代与背景', project.setting],
+    ['主角目标', project.protagonist_goal],
+    ['篇幅规划', project.target_length],
+    ['全书预期字数', project.target_word_count ? `${Number(project.target_word_count).toLocaleString()} 字` : '未设置']));
+  return element('div', {class: 'layout'}, stack(worldPanel, statsPanel, projectSettings),
   panel('创作路线', stack(element('ol', {class: 'steps'}, steps.map(([name, hint], index) => element('li', {},
     element('span', {class: 'step-number'}, String(index + 1)), element('div', {}, element('strong', {}, name), element('p', {}, hint))))),
   button(state.outlines.length ? '查看大纲 →' : '开始规划大纲 →', () => activate('outline'), 'primary', !world && !state.outlines.length))));
@@ -3634,6 +3667,7 @@ function syncModelPicker() {
 }
 
 const worldTemplateFieldDefs = [
+  {name: 'target_word_count', label: '全书预期字数（字）', placeholder: '例如：1000000', kind: 'number'},
   {name: 'core_concept', label: '核心概念（这是一个______的世界）', placeholder: '例如：潮汐会带走旧物的旧港', required: true},
   {name: 'special_feature', label: '最特殊之处在于', placeholder: '例如：每逢满潮，沉没的街道会短暂归来'},
   {name: 'genre', label: '类型', placeholder: '例如：都市悬疑', required: true},
@@ -3660,8 +3694,11 @@ function renderWorldTemplateDialog() {
   });
   $('world-template-text-wrap').hidden = worldTemplateMode !== 'text';
   $('world-template-fields').replaceChildren(...worldTemplateFieldDefs.map(field => {
-    const input = element('textarea', {rows: 2, maxlength: 1000, placeholder: field.placeholder,
-      disabled: worldTemplateAnalyzing});
+    const input = field.kind === 'number'
+      ? element('input', {type: 'number', min: 0, max: 100000000, step: 1000, placeholder: field.placeholder,
+        disabled: worldTemplateAnalyzing})
+      : element('textarea', {rows: 2, maxlength: 1000, placeholder: field.placeholder,
+        disabled: worldTemplateAnalyzing});
     input.value = worldTemplateDraft[field.name] || '';
     input.addEventListener('input', () => {
       worldTemplateDraft[field.name] = input.value;
@@ -3669,7 +3706,7 @@ function renderWorldTemplateDialog() {
     return element('label', {class: 'control world-template-field'},
       `${field.label}${field.required ? '（必填）' : '（按题材选填）'}`, input);
   }));
-  const filled = worldTemplateFieldDefs.filter(field => (worldTemplateDraft[field.name] || '').trim()).length;
+  const filled = worldTemplateFieldDefs.filter(field => String(worldTemplateDraft[field.name] ?? '').trim()).length;
   $('world-template-error').hidden = true;
   $('world-template-analyze-status').textContent = worldTemplateAnalyzing ? 'AI 正在理解全文并拆解…' : '';
   $('world-template-analyze').disabled = worldTemplateAnalyzing;
@@ -3733,8 +3770,9 @@ async function saveWorldTemplate() {
     return;
   }
   const worldTemplate = Object.fromEntries(worldTemplateFieldDefs
-    .map(field => [field.name, (worldTemplateDraft[field.name] || '').trim()])
-    .filter(([, value]) => value));
+    .map(field => [field.name, field.kind === 'number'
+      ? Number(worldTemplateDraft[field.name] || 0) : (worldTemplateDraft[field.name] || '').trim()])
+    .filter(([name, value]) => name === 'target_word_count' ? Number(value) > 0 : Boolean(value)));
   const title = $('novel-title').value.trim();
   $('save-world-template').disabled = true;
   try {

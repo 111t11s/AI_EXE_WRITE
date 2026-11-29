@@ -503,6 +503,12 @@ class MiscNoteCreate(BaseModel):
     details: str = Field(default="", max_length=20000)
 
 
+class MiscNoteUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    note_type: MiscNoteType
+
+
 EntityDiscoveryReport.model_rebuild()
 
 

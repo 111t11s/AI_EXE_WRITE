@@ -53,11 +53,22 @@ def list_page(engine, project_id: int, page: int = 1, page_size: int = 8, note_t
         clauses.append(misc_note.c.note_type == note_type)
     with engine.begin() as connection:
         total = connection.scalar(select(func.count()).select_from(misc_note).where(*clauses)) or 0
+        counts = {row["note_type"]: row["count"] for row in connection.execute(
+            select(misc_note.c.note_type, func.count().label("count")).where(
+                misc_note.c.project_id == project_id).group_by(misc_note.c.note_type)).mappings()}
         rows = connection.execute(select(misc_note).where(*clauses).order_by(
             misc_note.c.updated_at.desc(), misc_note.c.id.desc()
         ).limit(page_size).offset((page - 1) * page_size)).mappings().all()
     return {"items": [_row(row) for row in rows], "total": total, "page": page,
-            "page_size": page_size, "has_more": page * page_size < total}
+            "page_size": page_size, "has_more": page * page_size < total,
+            "type_counts": counts}
+
+def set_type(engine, project_id: int, note_id: int, note_type: str) -> bool:
+    with engine.begin() as connection:
+        result = connection.execute(update(misc_note).where(
+            misc_note.c.id == note_id, misc_note.c.project_id == project_id).values(
+            note_type=note_type[:32], updated_at=utcnow()))
+        return result.rowcount > 0
 
 
 def get(engine, project_id: int, note_id: int):

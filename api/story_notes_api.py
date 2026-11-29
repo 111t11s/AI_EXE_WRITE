@@ -9,7 +9,7 @@ from api.database import Database, transaction
 from api.novel_schemas import RowId
 from api.novel_tables import tables
 from api.ownership import require_resource
-from api.writing_schemas import ForeshadowCreate, MiscNoteCreate
+from api.writing_schemas import ForeshadowCreate, MiscNoteCreate, MiscNoteUpdate
 from db import foreshadows as foreshadow_db
 from db import misc_notes as misc_db
 from db.foreshadow_chapters import foreshadow_chapter
@@ -137,7 +137,20 @@ async def list_misc_notes(project_id: RowId, user: CurrentAccount, engine: Datab
     _, _, chapters = await run_in_threadpool(_labels, engine, project_id)
     result["items"] = [_misc_item(row, chapters) for row in result["items"]]
     result["types"] = MISC_TYPES
+    result["type_counts"] = result.get("type_counts", {})
     return result
+
+
+@router.patch("/projects/{project_id}/misc-notes/{note_id}", summary="修改杂记分类")
+async def update_misc_note(project_id: RowId, note_id: int, payload: MiscNoteUpdate,
+                           user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    ok = await run_in_threadpool(misc_db.set_type, engine, project_id, note_id, payload.note_type)
+    if not ok:
+        raise HTTPException(404, "杂记不存在")
+    item = await run_in_threadpool(misc_db.get, engine, project_id, note_id)
+    _, _, chapters = await run_in_threadpool(_labels, engine, project_id)
+    return _misc_item(item, chapters)
 
 
 @router.get("/projects/{project_id}/misc-notes/{note_id}", summary="查看杂记详情")

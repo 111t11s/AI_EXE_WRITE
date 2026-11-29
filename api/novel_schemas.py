@@ -23,6 +23,7 @@ class ProjectCreate(RowInput):
     setting: str = Field(min_length=1, max_length=500)
     tone: str = Field(min_length=1, max_length=200)
     target_length: str = Field(min_length=1, max_length=120)
+    target_word_count: Count = 0
     premise: str | None = None
     protagonist_goal: str = Field(min_length=1, max_length=500)
     status: Literal["planning", "writing", "completed", "paused"] = "planning"

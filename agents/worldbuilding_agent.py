@@ -255,7 +255,7 @@ class WorldbuildingAssistant:
         return message
 
     async def confirm(self, state: ConversationState, outline_theme: str = "development",
-                      model: str | None = None, world_template: dict[str, str] | None = None,
+                      model: str | None = None, world_template: dict[str, object] | None = None,
                       title: str | None = None) -> dict[str, Any]:
         async with state.confirmation_lock:
             if state.result is not None:
@@ -269,17 +269,35 @@ class WorldbuildingAssistant:
             state.confirmed = True
             state.outline_theme = outline_theme
             try:
-                supplied_template = {key: value.strip() for key, value in (world_template or {}).items()
-                                     if key in WorldTemplate.model_fields and isinstance(value, str) and value.strip()}
+                supplied_template = {key: value.strip() if isinstance(value, str) else value
+                                     for key, value in (world_template or {}).items()
+                                     if key in WorldTemplate.model_fields
+                                     and (isinstance(value, int) or (isinstance(value, str) and value.strip()))}
                 values = {**state.values, "outline_theme": state.outline_theme}
                 if supplied_template:
                     values["world_template"] = supplied_template
+                    total = int(supplied_template.get("target_word_count") or 0)
+                    if total:
+                        values["target_word_count"] = total
+                        values["first_volume_word_min"] = max(1, round(total * 0.05))
+                        values["first_volume_word_max"] = max(1, round(total * 0.10))
                 blueprint = await run_in_threadpool(self._generate_with_crewai, values, profile)
                 if supplied_template:
                     current = blueprint.world.template.model_dump(mode="json") if blueprint.world.template else {}
                     merged = {**current, **supplied_template}
                     blueprint = blueprint.model_copy(update={"world": blueprint.world.model_copy(update={
                         "template": WorldTemplate(**merged)})})
+                    total = int(supplied_template.get("target_word_count") or 0)
+                    if total:
+                        first = blueprint.outline.volumes[0]
+                        first = first.model_copy(update={
+                            "target_word_min": max(1, round(total * 0.05)),
+                            "target_word_max": max(1, round(total * 0.10))})
+                        blueprint = blueprint.model_copy(update={
+                            "project": blueprint.project.model_copy(update={"target_word_count": total}),
+                            "outline": blueprint.outline.model_copy(update={
+                                "volumes": [first, *blueprint.outline.volumes[1:]]}),
+                        })
                 if title and title.strip():
                     blueprint = blueprint.model_copy(update={"project": blueprint.project.model_copy(update={
                         "title": title.strip()[:200]})})
@@ -365,6 +383,8 @@ class WorldbuildingAssistant:
                             "main_conflict": planned.main_conflict,
                             "climax": planned.climax,
                             "ending_hook": planned.ending_hook,
+                            "target_word_min": planned.target_word_min,
+                            "target_word_max": planned.target_word_max,
                         },
                     })
                     if volume_number == 1:
@@ -520,6 +540,8 @@ class WorldbuildingAssistant:
             "【限制与代价】use_conditions、costs、failure_consequences、countermeasures 只在存在需要说明的能力、技术或核心规则时填写；不适用时留空，不能套用修炼体系模板。\n"
             "world.summary、world.era、world.history、world.rules、world.cultures 也必须填写，并与 template 相互一致；"
             "大纲只生成一卷，包含有起因和后果的剧情节点，并贯彻用户选择的主题。"
+            "如果用户提供了全书预期字数，第一卷的 target_word_min/target_word_max 必须分别为全书预期字数的 5% 和 10%，并写入 volume；"
+            "如果未提供，则按题材合理估算。"
             "第一卷默认主题必须是主角从初始处境开始，逐步接触、试探、理解并熟悉本世界核心规则的完整过程；"
             "通过实际事件展示规则、限制与代价，让主角在卷末能够熟悉并主动运用基础规则，同时留下更深层未知。"
             "NovelBlueprint.characters 返回空数组；第一卷大纲保存后，再由角色生成流程按大纲创建一位男主和一位女主及其阶段档案。"

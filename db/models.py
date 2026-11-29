@@ -17,6 +17,7 @@ class NovelProject(NovelModel):
     setting: str = Field(min_length=1, max_length=500)
     tone: str = Field(min_length=1, max_length=200)
     target_length: str = Field(min_length=1, max_length=120)
+    target_word_count: int = Field(default=0, ge=0)
     premise: str = ""
     protagonist_goal: str = Field(min_length=1, max_length=500)
     status: Literal["planning", "writing", "completed", "paused"] = "planning"
@@ -31,6 +32,7 @@ class Region(NovelModel):
 
 
 class WorldTemplate(NovelModel):
+    target_word_count: int = Field(default=0, ge=0)
     core_concept: str = ""
     special_feature: str = ""
     genre: str = ""
@@ -130,6 +132,8 @@ class OutlineVolume(NovelModel):
     key_events: list[PlotBeat] = Field(default_factory=list)
     climax: str = ""
     ending_hook: str = ""
+    target_word_min: int = Field(default=0, ge=0)
+    target_word_max: int = Field(default=0, ge=0)
 
 
 class NovelOutline(NovelModel):

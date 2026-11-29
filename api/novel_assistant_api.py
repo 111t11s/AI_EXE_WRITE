@@ -37,7 +37,7 @@ class MessageRequest(BaseModel):
     outline_theme: OutlineTheme = "development"
     # 可选模型配置 ID（GET /api/v1/models）；省略时使用主模型。
     model: str | None = Field(default=None, max_length=40)
-    world_template: dict[str, str] | None = None
+    world_template: dict[str, object] | None = None
 
 
 class WorldTemplateParseRequest(BaseModel):
@@ -48,7 +48,7 @@ class WorldTemplateParseRequest(BaseModel):
 
 class NovelFromTemplateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    world_template: dict[str, str]
+    world_template: dict[str, object]
     title: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=40)
 
@@ -72,8 +72,12 @@ async def start_novel_from_template(request: NovelFromTemplateRequest, user: Cur
         "protagonist": "由当前世界观自动生成的男女主",
         "goal": f"在{template.core_concept}的世界中掌握核心规则并解决主要冲突",
         "tone": template.tone,
-        "length": "长篇",
+        "length": f"{template.target_word_count} 字" if template.target_word_count else "长篇",
+        "target_word_count": template.target_word_count,
     }
+    if template.target_word_count:
+        values["first_volume_word_min"] = max(1, round(template.target_word_count * 0.05))
+        values["first_volume_word_max"] = max(1, round(template.target_word_count * 0.10))
     state = ConversationState(account_id=user.id, values=values)
     _sessions[session_id] = state
     payload = template.model_dump(mode="json")

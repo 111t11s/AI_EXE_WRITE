@@ -52,6 +52,7 @@ def test_world_template_is_persisted_and_returned(novel):
 
 def _template():
     return {
+        "target_word_count": 1000000,
         "core_concept": "潮汐城市", "special_feature": "街道随潮水移动",
         "genre": "奇幻", "tone": "希望", "era": "洪水之后",
         "main_regions": "沉没的旧城", "civilization_level": "低科技",
@@ -78,7 +79,9 @@ def test_start_novel_from_template_creates_job(novel, monkeypatch):
     import time
     time.sleep(0.2)
     assert calls and calls[0][1]["core_concept"] == "潮汐城市"
-    assert calls[0][0]["genre"] == "奇幻" and calls[0][0]["length"] == "长篇"
+    assert calls[0][0]["genre"] == "奇幻" and calls[0][0]["length"] == "1000000 字"
+    assert calls[0][0]["first_volume_word_min"] == 50000
+    assert calls[0][0]["first_volume_word_max"] == 100000
     assert calls[0][2] == "潮汐旧港"
 
 

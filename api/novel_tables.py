@@ -1,12 +1,12 @@
 """Shared SQL table expressions for the API and account ownership checks."""
 
-from sqlalchemy import JSON, Boolean, DateTime, column, table
+from sqlalchemy import JSON, Boolean, DateTime, Integer, column, table
 
 from api.novel_contracts import CRUD_RESOURCES
 
 
 _sql_types = {"collected_data": JSON(), "template": JSON(), "foreshadow_categories": JSON(),
-              "is_current": Boolean(), "is_public": Boolean()}
+              "is_current": Boolean(), "is_public": Boolean(), "target_word_count": Integer()}
 tables = {
     resource.table_name: table(
         resource.table_name, column("id"),

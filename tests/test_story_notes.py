@@ -36,6 +36,23 @@ def test_manual_foreshadow_misc_and_pagination(novel):
     assert notes.json()["items"][0]["type_label"] == "独特物品"
 
 
+def test_misc_note_type_can_be_updated_and_filtered(novel):
+    project, client, headers = novel["project"], novel["client"], novel["headers"]["writer"]
+    created = client.post(f"/api/v1/writing/projects/{project}/misc-notes", headers=headers,
+                          json={"note_type": "custom", "title": "旧船票", "summary": "渡口捡到的旧物"})
+    assert created.status_code == 201, created.text
+    note_id = created.json()["id"]
+    assert created.json()["type_label"] == "其他"
+    updated = client.patch(f"/api/v1/writing/projects/{project}/misc-notes/{note_id}",
+                           headers=headers, json={"note_type": "item"})
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["note_type"] == "item" and updated.json()["type_label"] == "独特物品"
+    filtered = client.get(f"/api/v1/writing/projects/{project}/misc-notes",
+                          params={"note_type": "item"}, headers=headers).json()
+    assert filtered["total"] == 1 and filtered["type_counts"] == {"item": 1}
+    assert filtered["items"][0]["title"] == "旧船票"
+
+
 def test_analysis_saves_and_outline_consumes_foreshadows(novel):
     project, engine = novel["project"], novel["engine"]
     chapter = novel["create"](
