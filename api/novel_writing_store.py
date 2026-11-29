@@ -1,5 +1,6 @@
 """Transactional saves for artifacts produced by the writing agents."""
 
+import re
 from fastapi import HTTPException
 from sqlalchemy import func, insert, select, update
 from collections import Counter
@@ -216,6 +217,13 @@ def save_world_draft(engine, project_id: int, artifact: WorldDraft) -> dict:
     return {"world_id": world_id, "version_no": version, "title": artifact.title, "summary": artifact.summary}
 
 
+def clean_chapter_summary(summary: str) -> str:
+    """Keep foreshadow assignments in structured fields, not in the prose plan text."""
+    lines = [line for line in (summary or "").splitlines()
+             if not re.match(r"^\s*伏笔\s*[：:]", line)]
+    return "\n".join(lines).strip()
+
+
 def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
                       artifact: ChapterPlanDraft) -> ChapterPlanReceipt:
     project, chapter = tables["novel_project"], tables["novel_chapter"]
@@ -256,7 +264,8 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
             chapter_id = insert_row(
                 connection, chapter, project_id=project_id, volume_id=volume_id,
                 chapter_number=number, status="planned", content="", word_count=0,
-                **item.model_dump(exclude={"foreshadow_ids", "new_foreshadows", "character_ids"}))
+                **{**item.model_dump(exclude={"foreshadow_ids", "new_foreshadows", "character_ids"}),
+                   "summary": clean_chapter_summary(item.summary)})
             entries.append({"chapter_id": chapter_id, "chapter_number": number, "title": item.title})
             for character_id in dict.fromkeys(item.character_ids):
                 connection.execute(insert(chapter_character).values(

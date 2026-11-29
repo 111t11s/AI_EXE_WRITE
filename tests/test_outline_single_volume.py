@@ -133,7 +133,8 @@ def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
         assert context["volume"]["min_foreshadows"] == 1
         assert context["foreshadows"][0]["id"] == foreshadow_id
         return ChapterPlanDraft(chapters=[
-            ChapterPlan(title="旧票", summary="主角发现日期", foreshadow_ids=[foreshadow_id]),
+            ChapterPlan(title="旧票", summary="主角发现日期\n伏笔：二次埋下旧票日期",
+                        foreshadow_ids=[foreshadow_id]),
             ChapterPlan(title="旧票之二", summary="日期再次出现", foreshadow_ids=[foreshadow_id])])
 
     monkeypatch.setattr(agents, "generate", fake_generate)
@@ -147,6 +148,9 @@ def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
         links = connection.execute(select(foreshadow_chapter.c.chapter_id).where(
             foreshadow_chapter.c.foreshadow_id == foreshadow_id).order_by(
             foreshadow_chapter.c.sort_order)).scalars().all()
+        chapter_row = connection.execute(select(tables["novel_chapter"]).where(
+            tables["novel_chapter"].c.id == response.json()["chapters"][0]["chapter_id"])).mappings().one()
+    assert "伏笔：" not in chapter_row["summary"] and chapter_row["summary"] == "主角发现日期"
     assert row["status"] == "planted" and row["planted_chapter_id"] == response.json()["chapters"][-1]["chapter_id"]
     assert links == [item["chapter_id"] for item in response.json()["chapters"]]
 

@@ -150,7 +150,8 @@ OUTLINE_REWRITE = WritingRole(
 PLAN = WritingRole(
     "章节规划师",
     "将该卷的剧情节点拆成整卷全部预定章节，不要只规划固定几章。根据 context.chapter_plan_range 和 volume.target_word_min/target_word_max 自主决定章节数，"
-    "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内；每章摘要写清行动、障碍、转折和收束；"
+    "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内；每章摘要只写剧情行动、障碍、转折和收束，"
+    "不要把“伏笔：”“伏笔二次埋下”“伏笔强化”等内部编排说明写进 summary；伏笔只通过 foreshadow_ids 结构化关联。"
     "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案。注意与前一章衔接，暂不写正文。"
     "必须把 volume.foreshadows 中每一条核心伏笔都安排到章节里，用 foreshadow_ids 引用，但不要平均分配到每一章，也不要新增伏笔或使用 new_foreshadows。"
     "一条核心伏笔可以跨多个章节，用同一个 foreshadow_id 标记它在哪些章节被埋下、强化或回填；同一条伏笔至少安排一处，优先跨 2—3 个章节形成“截断式埋下—后续回填”，"
