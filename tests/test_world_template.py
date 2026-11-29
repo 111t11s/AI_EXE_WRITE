@@ -88,7 +88,7 @@ def test_start_novel_from_template_creates_job(novel, monkeypatch):
 def test_start_novel_from_template_rejects_incomplete_template(novel):
     client, headers = novel["client"], novel["headers"]["writer"]
     response = client.post("/api/v1/novel-assistant/from-template/tasks",
-                           headers=headers, json={"world_template": {"core_concept": "只有一项"}})
+                           headers=headers, json={"world_template": {"core_concept": ""}})
     assert response.status_code == 422
 
 def test_start_novel_from_partial_template_does_not_require_every_element(novel, monkeypatch):

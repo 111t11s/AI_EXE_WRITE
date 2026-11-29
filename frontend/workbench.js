@@ -3670,7 +3670,7 @@ const worldTemplateFieldDefs = [
   {name: 'target_word_count', label: '全书预期字数（字）', placeholder: '例如：1000000', kind: 'number'},
   {name: 'core_concept', label: '核心概念（这是一个______的世界）', placeholder: '例如：潮汐会带走旧物的旧港', required: true},
   {name: 'special_feature', label: '最特殊之处在于', placeholder: '例如：每逢满潮，沉没的街道会短暂归来'},
-  {name: 'genre', label: '类型', placeholder: '例如：都市悬疑', required: true},
+  {name: 'genre', label: '类型', placeholder: '例如：都市悬疑'},
   {name: 'tone', label: '基调', placeholder: '例如：冷峻、克制的希望'},
   {name: 'era', label: '时代', placeholder: '例如：近未来的旧港'},
   {name: 'main_regions', label: '主要地域', placeholder: '例如：旧港、下游潮滩、地下拍卖场'},
@@ -3702,8 +3702,9 @@ function renderWorldTemplateDialog() {
     input.value = worldTemplateDraft[field.name] || '';
     input.addEventListener('input', () => {
       worldTemplateDraft[field.name] = input.value;
+      input.classList.remove('input-invalid');
     });
-    return element('label', {class: 'control world-template-field'},
+    return element('label', {class: 'control world-template-field', 'data-field': field.name},
       `${field.label}${field.required ? '（必填）' : '（按题材选填）'}`, input);
   }));
   const filled = worldTemplateFieldDefs.filter(field => String(worldTemplateDraft[field.name] ?? '').trim()).length;
@@ -3763,15 +3764,29 @@ async function analyzeWorldTemplateText() {
 }
 
 async function saveWorldTemplate() {
-  const missing = worldTemplateFieldDefs.filter(field => field.required && !(worldTemplateDraft[field.name] || '').trim());
+  const worldTemplateError = $('world-template-error');
+  const showWorldTemplateError = (message) => {
+    worldTemplateError.textContent = message;
+    worldTemplateError.hidden = false;
+    worldTemplateError.scrollIntoView({block: 'center'});
+  };
+  const missing = worldTemplateFieldDefs.filter(field => field.required && !String(worldTemplateDraft[field.name] ?? '').trim());
   if (missing.length) {
-    $('world-template-error').textContent = `核心字段未填写：${missing.map(field => field.label).join('、')}`;
-    $('world-template-error').hidden = false;
+    document.querySelectorAll('#world-template-fields .input-invalid').forEach(node => node.classList.remove('input-invalid'));
+    for (const field of missing) {
+      const input = document.querySelector(`#world-template-fields [data-field="${field.name}"] input, #world-template-fields [data-field="${field.name}"] textarea`);
+      if (input) input.classList.add('input-invalid');
+    }
+    const first = document.querySelector('#world-template-fields .input-invalid');
+    if (first) first.focus();
+    const message = '存在必填项内容缺失，请根据红色标识填写';
+    showWorldTemplateError(message);
+    notify(message, 'error', 5000);
     return;
   }
   const worldTemplate = Object.fromEntries(worldTemplateFieldDefs
     .map(field => [field.name, field.kind === 'number'
-      ? Number(worldTemplateDraft[field.name] || 0) : (worldTemplateDraft[field.name] || '').trim()])
+      ? Number(worldTemplateDraft[field.name] || 0) : String(worldTemplateDraft[field.name] ?? '').trim()])
     .filter(([name, value]) => name === 'target_word_count' ? Number(value) > 0 : Boolean(value)));
   const title = $('novel-title').value.trim();
   $('save-world-template').disabled = true;
@@ -3785,8 +3800,7 @@ async function saveWorldTemplate() {
     recordJob(job);
     notify('已按世界观模板开始生成小说、初始大纲和男女主。');
   } catch (error) {
-    $('world-template-error').textContent = `生成失败：${error.message}`;
-    $('world-template-error').hidden = false;
+    showWorldTemplateError(`生成失败：${error.message}`);
   } finally {
     $('save-world-template').disabled = false;
   }

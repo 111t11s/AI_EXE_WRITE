@@ -59,13 +59,12 @@ async def start_novel_from_template(request: NovelFromTemplateRequest, user: Cur
         template = WorldTemplate.model_validate(request.world_template)
     except ValidationError:
         raise HTTPException(422, "世界观模板字段不完整或格式不正确") from None
-    missing = [label for label, value in (("核心概念", template.core_concept),
-                                          ("类型", template.genre)) if not value.strip()]
+    missing = [label for label, value in (("核心概念", template.core_concept),) if not value.strip()]
     if missing:
         raise HTTPException(422, "世界观模板缺少：" + "、".join(missing))
     session_id = uuid4().hex
     values = {
-        "genre": template.genre,
+        "genre": template.genre or "综合",
         "setting": f"{template.era}；{template.main_regions}",
         "power_system": template.power_core,
         "cheat": template.special_feature,
