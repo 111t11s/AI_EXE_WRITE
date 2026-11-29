@@ -136,6 +136,10 @@ class CoreCharacterRequest(WritingInput):
         return self
 
 
+class WorldGenerateRequest(WritingInput):
+    instruction: str = Field(default="", max_length=4000)
+
+
 class SupportingCharacterRequest(WritingInput):
     supporting_count: int | None = Field(default=None, ge=0)
     volume_id: RowId | None = None
@@ -194,6 +198,34 @@ class ConsistencyRepairRequest(BaseModel):
 
 class Generated(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+
+class WorldTemplateDraft(Generated):
+    target_word_count: int = Field(default=0, ge=0)
+    core_concept: str = ""
+    special_feature: str = ""
+    genre: str = ""
+    tone: str = ""
+    era: str = ""
+    main_regions: str = ""
+    civilization_level: str = ""
+    allowed: str = ""
+    forbidden: str = ""
+    power_core: str = ""
+    use_conditions: str = ""
+    costs: str = ""
+    failure_consequences: str = ""
+    countermeasures: str = ""
+
+
+class WorldDraft(Generated):
+    title: Title
+    summary: Detail
+    era: str = ""
+    history: str = ""
+    rules: str = ""
+    cultures: str = ""
+    template: WorldTemplateDraft
 
 
 class BeatDraft(Generated):

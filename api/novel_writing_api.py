@@ -22,7 +22,7 @@ from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_sess
 from api.novel_crud_api import Database, get_row, response_row
 from api.novel_schemas import RowId
 from api.novel_writing_store import (character_name_key, next_volume_number, outline_volume_number,
-                                     require_empty_plan, save_chapter_plan, save_draft, save_outline)
+                                     require_empty_plan, save_chapter_plan, save_draft, save_outline, save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
@@ -36,7 +36,7 @@ from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
     FORESHADOW_CATEGORY_LABELS,
     ReviewReport, WritingInput,
-    CoreCharacterRequest, SupportingCharacterRequest, CharacterReceipt,
+    CoreCharacterRequest, SupportingCharacterRequest, CharacterReceipt, WorldGenerateRequest,
     CharacterProgressReceipt,
     BatchDraftRequest, BatchDraftReceipt, BatchDraftChapterReceipt,
     CharacterFactionDraft, CharacterRelationshipDraft,
@@ -735,6 +735,38 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     # body agents use ChapterContentDraft and never produce these updates.
     return await run_in_threadpool(save_draft, engine, chapter_id, artifact.content, context["chapter"],
                                    getattr(artifact, "character_updates", ()))
+
+
+@router.post("/projects/{project_id}/world/generate", summary="根据项目设定生成或重写世界观")
+async def generate_world(project_id: RowId, payload: WorldGenerateRequest,
+                         user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    async with novel_session() as session:
+        project = await read(session, "project", project_id)
+        worlds = await all_context_rows(session, "world", project_id=project_id)
+        current = next((row for row in worlds if row.get("is_current")), None)
+        context = {
+            "project": excerpt(project, "id", "title", "genre", "setting", "tone", "target_length",
+                               "target_word_count", "premise", "protagonist_goal", limit=4000),
+            "existing_world": excerpt(current, "id", "title", "summary", "era", "history", "rules", "cultures",
+                                      "template", limit=6000) if current else None,
+            "rewrite": bool(current),
+            "instruction": payload.instruction,
+        }
+    emit_generation_event("status", message="正在根据项目设定整理世界观…")
+    artifact = await generate(agents.WORLD_BUILDER, context, payload)
+    if project.get("target_word_count"):
+        artifact = artifact.model_copy(update={"template": artifact.template.model_copy(update={
+            "target_word_count": int(project["target_word_count"])})})
+    if not artifact.template.genre:
+        artifact = artifact.model_copy(update={"template": artifact.template.model_copy(update={
+            "genre": project.get("genre") or "综合"})})
+    if not artifact.template.tone:
+        artifact = artifact.model_copy(update={"template": artifact.template.model_copy(update={
+            "tone": project.get("tone") or ""})})
+    result = await run_in_threadpool(save_world_draft, engine, project_id, artifact)
+    emit_generation_event("status", message="世界观已保存为当前版本。")
+    return result
 
 
 def validate_batch_chapters(engine, project_id, chapter_ids, account_id):

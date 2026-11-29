@@ -2165,9 +2165,11 @@ function overview() {
     [['世界规则', world.rules], ['历史沿革', world.history], ['文化与社会', world.cultures]].filter(([, value]) => value)
       .map(([name, value]) => element('details', {}, element('summary', {}, name), prose(value))))) : null;
   const worldBody = world ? stack(templateView || fallbackWorld,
-    element('div', {class: 'world-meta'}, world.era, pill(`世界观 v${world.version_no}`))) : null;
+    element('div', {class: 'world-meta'}, world.era, pill(`世界观 v${world.version_no}`)),
+    actions(button('重写世界观', () => worldGenerateDialog(world), 'secondary'))) : null;
   const worldPanel = world ? panel(world.title, worldBody) :
-    empty('尚无当前世界观', '生成大纲前需要一个当前世界观。也可以新建小说，通过问答建立世界观。');
+    empty('尚无当前世界观', '生成大纲前需要一个当前世界观。也可以新建小说，通过问答建立世界观。',
+      button('根据项目设定生成世界观', () => worldGenerateDialog(null), 'primary'));
   const stats = state.projectStats;
   const statCard = (label, value) => element('div', {class: 'stat-card'},
     element('strong', {}, Number(value || 0).toLocaleString()), muted(label));
@@ -3837,6 +3839,25 @@ async function saveWorldTemplate() {
   } finally {
     $('save-world-template').disabled = false;
   }
+}
+
+function worldGenerateDialog(world) {
+  const projectId = state.project.id;
+  openAction({
+    title: world ? '重写世界观' : '根据项目设定生成世界观',
+    description: world
+      ? `以《${state.project.title}》当前项目设定和世界观 v${world.version_no} 为基础重写，生成后保存为新的当前版本，旧版本保留。`
+      : `根据《${state.project.title}》的题材、时代背景、基调、篇幅、全书预期字数和主角目标生成世界观。`,
+    submit: world ? '重写并保存' : '生成并保存',
+    fields: [{...noteField, label: '补充要求（可选）',
+      placeholder: '例如：加强世界规则与主角目标的冲突，补全地理与势力背景'}],
+    useModel: true,
+    send: data => post(`/writing/projects/${projectId}/world/generate`, data),
+    success: receipt => `世界观 v${receipt.version_no} 已保存。`,
+    after: async () => {
+      await openProject(projectId, {preserveView: true, tab: 'overview'});
+    },
+  });
 }
 
 function openWizard() {

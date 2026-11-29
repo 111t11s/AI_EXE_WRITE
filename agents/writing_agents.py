@@ -14,7 +14,7 @@ from agents.webnovel_skills import webnovel_skill_prompt
 from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport,
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
-                                 TechniqueSelection, EntityDiscoveryReport)
+                                 TechniqueSelection, EntityDiscoveryReport, WorldDraft)
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -108,6 +108,18 @@ CHARACTER_PROFILES = WritingRole(
     CharacterProfileList, (),
 )
 
+WORLD_BUILDER = WritingRole(
+    "世界观架构师",
+    "根据 project 中已有的题材、时代背景、基调、篇幅、全书预期字数、故事前提和主角目标，"
+    "构建或重写一份可直接用于小说创作的世界观。必须让世界规则服务故事冲突和人物目标，"
+    "不要生成大纲、章节、角色或势力清单；不要复述项目简介代替世界设定。"
+    "rewrite=false 时从项目设定补全世界观；rewrite=true 时保留 existing_world 中仍然有效的规则、"
+    "专名和因果关系，只在 instruction 要求或项目设定变化处重写，不能凭空改掉已确定的硬设定。"
+    "template 只填写适合该题材的字段：现实/都市/言情可以留空超凡力量、使用条件、代价和反制方式；"
+    "没有相应体系时不要硬造修炼、异能或系统。core_concept 和 genre 必须有具体内容。"
+    "输出 WorldDraft JSON。",
+    WorldDraft, (),
+)
 OUTLINE = WritingRole(
     "小说大纲架构师",
     "只构思一卷大纲，不再一次生成多卷。必须围绕 request.volume_plan 中用户指定的卷号和本卷主题，"

@@ -7,7 +7,7 @@ from unicodedata import normalize
 
 from api.novel_crud_api import get_row, response_row, storage_values, tables, transaction
 from api.writing_schemas import (ChapterPlanDraft, DraftReceipt, OutlineDraft, OutlineReceipt, ChapterPlanReceipt,
-                                 CharacterProgressReceipt)
+                                 WorldDraft, CharacterProgressReceipt)
 from db.connection import legacy_json_columns
 from db.accounts import utcnow
 from db.foreshadows import foreshadow as foreshadow_table
@@ -198,6 +198,22 @@ def outline_volume_number(engine, outline_id: int) -> int:
         current = connection.scalar(select(func.min(volume.c.volume_number)).where(
             volume.c.outline_id == outline_id))
     return int(current or 1)
+
+
+def save_world_draft(engine, project_id: int, artifact: WorldDraft) -> dict:
+    world = tables["novel_world"]
+    with transaction(engine) as connection:
+        get_row(connection, tables["novel_project"], project_id, lock=True)
+        version = (connection.scalar(select(func.max(world.c.version_no)).where(
+            world.c.project_id == project_id)) or 0) + 1
+        connection.execute(update(world).where(world.c.project_id == project_id).values(is_current=False))
+        template = artifact.template.model_dump(mode="json")
+        world_id = insert_row(
+            connection, world, project_id=project_id, version_no=version, is_current=True,
+            title=artifact.title[:200], summary=artifact.summary, era=artifact.era,
+            history=artifact.history, rules=artifact.rules, cultures=artifact.cultures,
+            template=template)
+    return {"world_id": world_id, "version_no": version, "title": artifact.title, "summary": artifact.summary}
 
 
 def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
