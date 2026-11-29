@@ -6,7 +6,7 @@ from api.novel_tables import tables
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
-def test_worldland_can_be_generated_from_project_settings(novel, monkeypatch):
+def test_world_can_be_generated_from_project_settings(novel, monkeypatch):
     project = novel["project"]
     generated = {}
 
@@ -43,3 +43,28 @@ def test_worldland_can_be_generated_from_project_settings(novel, monkeypatch):
             tables["novel_world"].c.version_no)).mappings().all()
     assert [row["is_current"] for row in worlds] == [False, True]
     assert worlds[-1]["title"] == "九州世界观"
+
+
+def test_world_generation_can_run_in_task_center(novel, monkeypatch):
+    project, client, headers = novel["project"], novel["client"], novel["headers"]["writer"]
+
+    def fake_generate(role, context, payload):
+        return WorldDraft(title="任务世界观", summary="后台生成的世界观", era="古代",
+                          history="", rules="", cultures="",
+                          template=WorldTemplateDraft(target_word_count=500000))
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = client.post(f"/api/v1/writing/projects/{project}/world/generate/tasks",
+                           json={"instruction": "补全世界规则"}, headers=headers)
+    assert response.status_code == 202, response.text
+    job = response.json()
+    import time
+    detail = None
+    for _ in range(100):
+        detail = client.get(f"/api/v1/generation-jobs/{job['id']}", headers=headers).json()
+        if detail["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert detail["status"] == "completed", detail
+    assert detail["request"]["project_id"] == project
+    assert detail["result"]["title"] == "任务世界观"

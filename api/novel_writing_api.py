@@ -2,6 +2,7 @@
 
 import json
 from collections import Counter
+from uuid import uuid4
 
 import httpx
 from math import ceil
@@ -767,6 +768,23 @@ async def generate_world(project_id: RowId, payload: WorldGenerateRequest,
     result = await run_in_threadpool(save_world_draft, engine, project_id, artifact)
     emit_generation_event("status", message="世界观已保存为当前版本。")
     return result
+
+
+@router.post("/projects/{project_id}/world/generate/tasks", status_code=202, summary="后台生成或重写世界观")
+async def start_generate_world(project_id: RowId, payload: WorldGenerateRequest,
+                               user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    title = "重写世界观" if payload.instruction else "生成世界观"
+
+    async def operation():
+        return await generate_world(project_id, payload, user, engine)
+
+    job = generation_jobs.store.start(
+        account_id=user.id, key=f"world-generate:{project_id}:{uuid4().hex}",
+        kind="worldbuilding", title=title, project_id=project_id,
+        request={"project_id": project_id, "instruction": payload.instruction, "model": payload.model},
+        operation=operation)
+    return job.summary()
 
 
 def validate_batch_chapters(engine, project_id, chapter_ids, account_id):

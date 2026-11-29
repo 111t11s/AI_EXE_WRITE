@@ -713,6 +713,15 @@ function renderTaskResult(job, result) {
       openWorldTemplateDialog(template);
     }, 'primary')));
   }
+  else if (job.kind === 'worldbuilding' && result.version_no) {
+    content.push(panel('世界观已保存', stack(
+      prose(`已生成世界观 v${result.version_no}：${result.title || ''}`),
+      result.summary ? prose(result.summary) : null,
+      actions(button('打开作品概览', () => {
+        stopProgress();
+        void openProject(job.project_id, {preserveView: true, tab: 'overview'});
+      }, 'primary')))));
+  }
   else {
     let message = '生成结果已保存，可打开小说查看。';
     if (job.kind === 'worldbuilding') message = result.persistence?.error ? `生成完成但保存未完整：${result.persistence.error}` :
@@ -845,8 +854,8 @@ async function resumeWorldbuilding(jobId) {
   try {
     const detail = await api(`/generation-jobs/${jobId}`);
     const saved = detail.request || {};
-    if (!saved.world_template) {
-      notify('该任务没有可恢复的世界观填写。', 'error');
+    if (!saved.world_template && !saved.project_id) {
+      notify('该任务没有可恢复的填写。', 'error');
       return;
     }
     stopProgress();
@@ -854,9 +863,17 @@ async function resumeWorldbuilding(jobId) {
       state.modelChoice = saved.model;
       try { localStorage.setItem(modelStorageKey, saved.model); } catch { /* optional */ }
     }
-    openWorldTemplateDialog(saved.world_template);
-    $('novel-title').value = saved.title || '';
-    notify('已恢复上次填写的世界观，请核对后重新生成。');
+    if (saved.world_template) {
+      openWorldTemplateDialog(saved.world_template);
+      $('novel-title').value = saved.title || '';
+    } else {
+      if (state.project?.id !== saved.project_id) {
+        await openProject(saved.project_id, {preserveView: true, tab: 'overview'});
+      }
+      worldGenerateDialog(state.worlds?.[0] || null, saved.instruction || '');
+      return;
+    }
+    notify('已恢复上次填写，请核对后重新生成。');
   } catch (error) {
     notify(`恢复填写失败：${error.message}`, 'error');
   }
@@ -3841,22 +3858,19 @@ async function saveWorldTemplate() {
   }
 }
 
-function worldGenerateDialog(world) {
+function worldGenerateDialog(world, initialInstruction = '') {
   const projectId = state.project.id;
   openAction({
     title: world ? '重写世界观' : '根据项目设定生成世界观',
     description: world
       ? `以《${state.project.title}》当前项目设定和世界观 v${world.version_no} 为基础重写，生成后保存为新的当前版本，旧版本保留。`
       : `根据《${state.project.title}》的题材、时代背景、基调、篇幅、全书预期字数和主角目标生成世界观。`,
-    submit: world ? '重写并保存' : '生成并保存',
+    submit: world ? '后台重写并保存' : '后台生成并保存',
     fields: [{...noteField, label: '补充要求（可选）',
+      value: initialInstruction,
       placeholder: '例如：加强世界规则与主角目标的冲突，补全地理与势力背景'}],
     useModel: true,
-    send: data => post(`/writing/projects/${projectId}/world/generate`, data),
-    success: receipt => `世界观 v${receipt.version_no} 已保存。`,
-    after: async () => {
-      await openProject(projectId, {preserveView: true, tab: 'overview'});
-    },
+    taskPath: `/writing/projects/${projectId}/world/generate/tasks`,
   });
 }
 
