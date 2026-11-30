@@ -279,8 +279,8 @@ class WorldbuildingAssistant:
                     total = int(supplied_template.get("target_word_count") or 0)
                     if total:
                         values["target_word_count"] = total
-                        values["first_volume_word_min"] = max(1, round(total * 0.05))
-                        values["first_volume_word_max"] = max(1, round(total * 0.10))
+                        values["first_volume_word_min"] = max(1, round(total * 0.15))
+                        values["first_volume_word_max"] = max(1, round(total * 0.20))
                 blueprint = await run_in_threadpool(self._generate_with_crewai, values, profile)
                 if supplied_template:
                     current = blueprint.world.template.model_dump(mode="json") if blueprint.world.template else {}
@@ -291,8 +291,8 @@ class WorldbuildingAssistant:
                     if total:
                         first = blueprint.outline.volumes[0]
                         first = first.model_copy(update={
-                            "target_word_min": max(1, round(total * 0.05)),
-                            "target_word_max": max(1, round(total * 0.10))})
+                            "target_word_min": max(1, round(total * 0.15)),
+                            "target_word_max": max(1, round(total * 0.20))})
                         blueprint = blueprint.model_copy(update={
                             "project": blueprint.project.model_copy(update={"target_word_count": total}),
                             "outline": blueprint.outline.model_copy(update={
@@ -540,7 +540,7 @@ class WorldbuildingAssistant:
             "【限制与代价】use_conditions、costs、failure_consequences、countermeasures 只在存在需要说明的能力、技术或核心规则时填写；不适用时留空，不能套用修炼体系模板。\n"
             "world.summary、world.era、world.history、world.rules、world.cultures 也必须填写，并与 template 相互一致；"
             "大纲只生成一卷，包含有起因和后果的剧情节点，并贯彻用户选择的主题。"
-            "如果用户提供了全书预期字数，第一卷的 target_word_min/target_word_max 必须分别为全书预期字数的 5% 和 10%，并写入 volume；"
+            "如果用户提供了全书预期字数，第一卷的 target_word_min/target_word_max 必须分别为全书预期字数的 15% 和 20%，并写入 volume；"
             "如果未提供，则按题材合理估算。"
             "第一卷默认主题必须是主角从初始处境开始，逐步接触、试探、理解并熟悉本世界核心规则的完整过程；"
             "通过实际事件展示规则、限制与代价，让主角在卷末能够熟悉并主动运用基础规则，同时留下更深层未知。"

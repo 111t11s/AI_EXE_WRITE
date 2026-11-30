@@ -327,3 +327,28 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .account-dialog .account-intro{text-align:center}
 .account-dialog .dialog-foot .primary{flex:1 1 160px}
 @media(max-width:620px){.dialog-head{padding:13px 46px 12px;border-radius:13px}.dialog-foot{display:grid;grid-template-columns:minmax(0,1fr)}.dialog-foot .button{width:100%;flex:none}.dialog.detail-dialog .dialog-head{padding-inline:42px}}
+/* 新建小说：参考全民作家的创作类型选择 */
+.new-project{background:linear-gradient(110deg,#3f91ff,#246fe0)!important;color:#fff!important;box-shadow:0 7px 18px #2a70d63d!important}
+.new-project:hover:enabled{background:linear-gradient(110deg,#3384f5,#1d63d2)!important}
+.topline-new{flex:none;margin-left:10px;min-height:34px;padding:5px 13px;border-radius:999px;background:linear-gradient(110deg,#3f91ff,#246fe0);color:#fff;font-size:.77rem;box-shadow:0 5px 14px #2a70d633}
+.topline-new:hover:enabled{background:linear-gradient(110deg,#3384f5,#1d63d2)}
+.novel-plan-dialog{width:min(1040px,calc(100% - 28px))}
+.novel-plan-body{display:grid;gap:12px}
+.novel-plan-lead{text-align:center;margin:0 auto 2px;max-width:72ch}
+.novel-plan-options{display:grid;gap:11px}
+.novel-plan-card{position:relative;display:grid;grid-template-columns:minmax(0,1fr) 128px;align-items:center;gap:14px;text-align:left;width:100%;border:1px solid;border-radius:15px;padding:17px 20px;min-height:138px;overflow:hidden;color:var(--ink);cursor:pointer;transition:transform .15s ease,box-shadow .15s ease}
+.novel-plan-card:hover{transform:translateY(-1px);box-shadow:0 12px 26px #2b22551a}
+.novel-plan-badge{position:absolute;right:0;top:0;border-radius:0 14px 0 12px;padding:5px 13px;color:#fff;font-size:.72rem;font-weight:750}
+.novel-plan-copy{display:grid;gap:5px;min-width:0}
+.novel-plan-title{display:flex;align-items:baseline;flex-wrap:wrap;gap:9px}
+.novel-plan-title strong{font:700 1.55rem var(--serif)}
+.novel-plan-title em{font-style:normal;font-size:.82rem;font-weight:700;opacity:.82}
+.novel-plan-tagline{font-size:.79rem;font-weight:700;opacity:.78}
+.novel-plan-step,.novel-plan-fit{font-size:.76rem;line-height:1.65;color:#4d4a56}
+.novel-plan-art{display:grid;place-items:center;width:88px;height:88px;justify-self:center;border-radius:28px;font-size:2.7rem;background:#ffffff99;box-shadow:0 8px 20px #33205a12;transform:rotate(-5deg)}
+.plan-short{border-color:#f0d18f;background:linear-gradient(115deg,#fffaf0,#fff1cf)}.plan-short .novel-plan-badge{background:#ff8a3d}.plan-short .novel-plan-title strong{color:#d88816}.plan-short .novel-plan-art{color:#e5a22d;background:linear-gradient(145deg,#fff8e5,#ffe6a8)}
+.plan-medium{border-color:#f0c4d2;background:linear-gradient(115deg,#fff6f8,#ffe9f0)}.plan-medium .novel-plan-badge{background:#f04f86}.plan-medium .novel-plan-title strong{color:#d73568}.plan-medium .novel-plan-art{color:#e64f84;background:linear-gradient(145deg,#fff1f5,#ffd7e5)}
+.plan-long{border-color:#d8c5f6;background:linear-gradient(115deg,#f7f2ff,#eee0ff)}.plan-long .novel-plan-badge{background:#8354e5}.plan-long .novel-plan-title strong{color:#7040cc}.plan-long .novel-plan-art{color:#7548d7;background:linear-gradient(145deg,#f4ecff,#dcc8ff)}
+.novel-plan-foot{text-align:center;color:var(--muted);font-size:.76rem;margin-top:1px}
+.novel-plan-context{margin:-2px 0 10px;padding:9px 13px;border:1px solid #dfd3fa;border-radius:10px;background:linear-gradient(110deg,#f3efff,#edf5ff);color:#5f4c9e;font-size:.82rem;font-weight:650;text-align:center}
+@media(max-width:760px){.novel-plan-dialog{width:calc(100% - 16px)}.novel-plan-card{grid-template-columns:minmax(0,1fr) 72px;padding:14px;min-height:0}.novel-plan-art{width:62px;height:62px;font-size:1.9rem;border-radius:18px}.novel-plan-step,.novel-plan-fit{font-size:.72rem}.topline-new{margin-left:4px;padding-inline:9px}.topline-note{display:none}}

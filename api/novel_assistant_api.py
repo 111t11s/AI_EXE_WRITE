@@ -75,8 +75,8 @@ async def start_novel_from_template(request: NovelFromTemplateRequest, user: Cur
         "target_word_count": template.target_word_count,
     }
     if template.target_word_count:
-        values["first_volume_word_min"] = max(1, round(template.target_word_count * 0.05))
-        values["first_volume_word_max"] = max(1, round(template.target_word_count * 0.10))
+        values["first_volume_word_min"] = max(1, round(template.target_word_count * 0.15))
+        values["first_volume_word_max"] = max(1, round(template.target_word_count * 0.20))
     state = ConversationState(account_id=user.id, values=values)
     _sessions[session_id] = state
     payload = template.model_dump(mode="json")

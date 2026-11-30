@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=chapter-foreshadow-20261201">
-  <script src="/runtime-config.js?v=chapter-foreshadow-20261201"></script>
+  <link rel="stylesheet" href="/workbench.css?v=first-volume-15-20-20261201">
+  <script src="/runtime-config.js?v=first-volume-15-20-20261201"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=chapter-foreshadow-20261201",
-      "/api-client.js": "/api-client.js?v=chapter-foreshadow-20261201",
-      "/generation-stream.js": "/generation-stream.js?v=chapter-foreshadow-20261201"
+      "/workbench.js": "/workbench.js?v=first-volume-15-20-20261201",
+      "/api-client.js": "/api-client.js?v=first-volume-15-20-20261201",
+      "/generation-stream.js": "/generation-stream.js?v=first-volume-15-20-20261201"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=chapter-foreshadow-20261201"></script>
+  <script defer src="/bootstrap.js?v=first-volume-15-20-20261201"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -43,7 +43,7 @@
       <div class="rail-footer"><span class="connection" id="connection" role="status">连接中</span><a href="/docs" target="_blank" rel="noopener">接口文档 ↗</a></div>
     </aside>
     <main class="workspace" id="workspace">
-      <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="outline">▤ 大纲</button><button type="button" data-quick-tab="characters">◉ 角色</button><button type="button" data-quick-tab="consistency">✓ 核对</button></nav><span class="topline-note">从设定到正文</span></header>
+      <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="outline">▤ 大纲</button><button type="button" data-quick-tab="characters">◉ 角色</button><button type="button" data-quick-tab="consistency">✓ 核对</button></nav><span class="topline-note">从设定到正文</span><button class="button primary topline-new" id="topline-new" type="button">＋ 新建小说</button></header>
       <div class="notice" id="notice" role="status" hidden></div>
       <div class="activity" id="activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="activity-text"></span></div>
       <section class="task-summary" id="task-summary" aria-label="后台生成任务" hidden></section>
@@ -102,8 +102,18 @@
     </form>
   </dialog>
 
+  <dialog class="dialog novel-plan-dialog" id="novel-plan-dialog" aria-labelledby="novel-plan-title">
+    <header class="dialog-head"><div><p class="eyebrow">新建小说</p><h2 id="novel-plan-title">选择创作类型</h2></div><button class="icon-button" type="button" id="close-novel-plan" aria-label="关闭">×</button></header>
+    <div class="novel-plan-body">
+      <p class="muted novel-plan-lead">选择创作规模后，AI 会据此预规划全书字数、分卷节奏和章节细纲。进入下一步仍可调整。</p>
+      <div class="novel-plan-options" id="novel-plan-options"></div>
+      <p class="novel-plan-foot">选择后进入作品信息填写；可随时返回重新选择。</p>
+    </div>
+  </dialog>
+
   <dialog class="dialog world-template-dialog" id="world-template-dialog" aria-labelledby="world-template-title">
     <header class="dialog-head"><div><p class="eyebrow">新建小说</p><h2 id="world-template-title">构造世界观模板</h2></div><button class="icon-button" type="button" id="close-world-template" aria-label="关闭">×</button></header>
+    <p class="novel-plan-context" id="world-template-plan" hidden></p>
     <div class="world-template-builder">
       <label class="control">小说名称（可选，留空由 AI 生成）<input id="novel-title" maxlength="200" autocomplete="off" placeholder="例如：潮汐旧港"></label>
       <div class="actions" id="world-template-modes">

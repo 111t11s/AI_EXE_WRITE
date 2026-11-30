@@ -2129,7 +2129,7 @@ function worldTemplateView(world) {
     element('h3', {}, title), ...children.filter(Boolean));
   return element('div', {class: 'world-template'},
     tpl.target_word_count ? section('【全书预期】', line('全书预期字数', `${Number(tpl.target_word_count).toLocaleString()} 字`),
-      line('第一卷目标字数', `${Math.max(1, Math.round(Number(tpl.target_word_count) * .05)).toLocaleString()}—${Math.max(1, Math.round(Number(tpl.target_word_count) * .1)).toLocaleString()} 字`)) : null,
+      line('第一卷目标字数', `${Math.max(1, Math.round(Number(tpl.target_word_count) * .15)).toLocaleString()}—${Math.max(1, Math.round(Number(tpl.target_word_count) * .2)).toLocaleString()} 字`)) : null,
     section('【核心设定】', element('p', {},
       `这是一个${tpl.core_concept || '未知'}的世界，最特殊之处在于${tpl.special_feature || '尚未说明'}。`)),
     section('【类型与基调】', line('类型', tpl.genre), line('基调', tpl.tone)),
@@ -3770,6 +3770,9 @@ let worldTemplateDraft = {};
 let worldTemplateMode = 'progressive';
 let worldTemplateAnalyzing = false;
 const worldTemplateDialog = $('world-template-dialog');
+const novelPlanDialog = $('novel-plan-dialog');
+$('close-novel-plan').onclick = () => novelPlanDialog.close();
+novelPlanDialog.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
 
 function renderWorldTemplateDialog() {
   $('world-template-modes').querySelectorAll('button').forEach(button => {
@@ -3795,12 +3798,59 @@ function renderWorldTemplateDialog() {
   $('world-template-analyze-status').textContent = worldTemplateAnalyzing ? 'AI 正在理解全文并拆解…' : '';
   $('world-template-analyze').disabled = worldTemplateAnalyzing;
   $('save-world-template').disabled = worldTemplateAnalyzing;
-  $('world-template-title').textContent = `世界观构造 · 已填写 ${filled} 项 · 核心 2 项必填`;
+  const requiredCount = worldTemplateFieldDefs.filter(field => field.required).length;
+  $('world-template-title').textContent = `世界观构造 · 已填写 ${filled} 项 · 核心 ${requiredCount} 项必填`;
+  const plan = state.novelPlan;
+  $('world-template-plan').hidden = !plan;
+  $('world-template-plan').textContent = plan
+    ? `预规划：${plan.title} · 目标 ${Number(plan.target).toLocaleString()} 字 · ${plan.range} · ${plan.tagline}`
+    : '';
 }
 
-function openWorldTemplateDialog(initialTemplate = null) {
+const NOVEL_PLANS = [
+  {id: 'short', title: '短篇', range: '8 万字内', badge: '新手友好', tone: 'short', target: 80000,
+   tagline: '快速成型 · 适合练手', art: '✎',
+   steps: ['填写作品信息 → 生成大纲 → 生成章节细纲 → 生成正文', '完结后可续写成长篇'],
+   fit: '适合：番茄小说、知乎等平台'},
+  {id: 'medium', title: '中长篇', range: '8—60 万字', badge: '进阶创作', tone: 'medium', target: 300000,
+   tagline: '适合新人 · 强烈推荐', art: '▤',
+   steps: ['填写作品信息 → 生成大纲 → 生成章节细纲 → 生成正文', '完结后可续写成长篇'],
+   fit: '适合：番茄小说、飞卢、书旗、七猫、起点、晋江等平台'},
+  {id: 'long', title: '大长篇', range: '60 万字以上', badge: '创作大师', tone: 'long', target: 1000000,
+   tagline: '适合有一定经验的作家', art: '✒',
+   steps: ['填写作品信息 → 生成分卷 → 生成分卷大纲 → 生成章节细纲 → 生成正文', '完结后可续写成长篇'],
+   fit: '适合：番茄小说、飞卢、书旗、七猫、起点、晋江等平台'},
+];
+
+function renderNovelPlanOptions() {
+  $('novel-plan-options').replaceChildren(...NOVEL_PLANS.map(plan =>
+    element('button', {type: 'button', class: `novel-plan-card plan-${plan.tone}`, click: () => chooseNovelPlan(plan)},
+      element('span', {class: 'novel-plan-badge'}, plan.badge),
+      element('span', {class: 'novel-plan-copy'},
+        element('span', {class: 'novel-plan-title'}, element('strong', {}, plan.title), element('em', {}, plan.range)),
+        element('span', {class: 'novel-plan-tagline'}, plan.tagline),
+        ...plan.steps.map(line => element('span', {class: 'novel-plan-step'}, `• ${line}`)),
+        element('span', {class: 'novel-plan-fit'}, plan.fit)),
+      element('span', {class: 'novel-plan-art', 'aria-hidden': 'true'}, plan.art))));
+}
+
+function openNovelPlanDialog() {
   if (state.busy) return;
+  renderNovelPlanOptions();
+  $('novel-plan-dialog').showModal();
+}
+
+function chooseNovelPlan(plan) {
+  $('novel-plan-dialog').close();
+  state.novelPlan = plan;
+  openWorldTemplateDialog(null, plan);
+}
+
+function openWorldTemplateDialog(initialTemplate = null, plan = null) {
+  if (state.busy) return;
+  state.novelPlan = plan || null;
   worldTemplateDraft = {...(initialTemplate || {})};
+  if (plan) worldTemplateDraft.target_word_count = plan.target;
   worldTemplateMode = 'progressive';
   worldTemplateAnalyzing = false;
   $('novel-title').value = '';
@@ -3880,6 +3930,7 @@ async function saveWorldTemplate() {
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
     worldTemplateDialog.close();
+    state.novelPlan = null;
     recordJob(job);
     notify('已按世界观模板开始生成小说、初始大纲和男女主。');
   } catch (error) {
@@ -3907,10 +3958,11 @@ function worldGenerateDialog(world, initialInstruction = '') {
 
 function openWizard() {
   if (state.busy) return;
-  openWorldTemplateDialog();
+  openNovelPlanDialog();
 }
 
 $('new-project').onclick = openWizard;
+$('topline-new').onclick = openWizard;
 $('topline-back').onclick = () => { if (state.screen === 'project') void activate('overview'); };
 document.querySelectorAll('[data-quick-tab]').forEach(item => {
   item.onclick = () => { if (state.screen === 'project') void activate(item.dataset.quickTab); };
