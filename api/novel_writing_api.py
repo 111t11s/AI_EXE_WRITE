@@ -403,7 +403,7 @@ async def volume_context(session, volume_id):
     context = await project_context(session, outline["project_id"])
     context["outline"] = excerpt(outline, "id", "summary", "central_conflict", "themes")
     context["volume"] = excerpt(volume, "id", "volume_number", "title", "summary", "protagonist_goal", "main_conflict",
-                                "climax", "ending_hook", "min_foreshadows", "foreshadow_categories",
+                                "climax", "ending_hook",
                                 "target_word_min", "target_word_max", "plot_progression")
     context["volume_characters"] = await all_context_rows(session, "volume_character", volume_id=volume_id)
     beats = await listing(session, "plot_beat", volume_id=volume_id, limit=12)
@@ -632,17 +632,6 @@ async def apply_techniques(context: dict, payload: WritingInput, user: CurrentAc
     return context
 
 
-def validate_outline_foreshadows(artifact: OutlineDraft, payload: OutlineRequest) -> None:
-    planned = artifact.volumes[0].foreshadows
-    if payload.min_foreshadows and len(planned) != payload.min_foreshadows:
-        raise HTTPException(502, f"本卷需要 {payload.min_foreshadows} 条核心伏笔，模型返回 {len(planned)} 条，结果未保存")
-    if len(planned) > 3:
-        raise HTTPException(502, "一个大纲最多保留 3 条核心伏笔，避免每章一条")
-    present = {foreshadow_db.normalize_category(item.category) for item in planned}
-    if payload.foreshadow_categories and not (set(payload.foreshadow_categories) & present):
-        raise HTTPException(502, "模型没有生成任何所选类型的伏笔，结果未保存")
-
-
 @router.post("/projects/{project_id}/outline", response_model=OutlineReceipt, status_code=201, summary="生成并保存单卷小说大纲")
 async def write_outline(project_id: RowId, payload: OutlineRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
@@ -654,8 +643,6 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
         "target_word_min": payload.target_word_min,
         "target_word_max": payload.target_word_max,
         "plot_progression": payload.plot_progression,
-        "min_foreshadows": payload.min_foreshadows,
-        "foreshadow_categories": {key: FORESHADOW_CATEGORY_LABELS[key] for key in payload.foreshadow_categories},
     }
     selected_techniques = await auto_select_techniques(
         engine, user, context, payload, OUTLINE_TECHNIQUE_CATEGORIES)
@@ -665,18 +652,13 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     artifact = await generate(agents.OUTLINE, context, payload)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只生成一卷大纲，模型返回了多个分卷，结果未保存")
-    validate_outline_foreshadows(artifact, payload)
-    emit_generation_event("status", message="单卷大纲校验通过，正在保存大纲、伏笔与分卷…")
+    # 大纲只负责剧情结构；伏笔统一由章节规划写入伏笔表并更新状态。
+    artifact = artifact.model_copy(update={"volumes": [
+        volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})
+    emit_generation_event("status", message="单卷大纲校验通过，正在保存大纲与分卷…")
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
                                       volume_number, payload.model_dump(include={
-                                          "min_foreshadows", "foreshadow_categories", "target_word_min",
-                                          "target_word_max", "plot_progression"}))
-    try:
-        await run_in_threadpool(foreshadow_db.apply_outline_selection, engine, project_id,
-                                payload.consume_foreshadow_ids, payload.plant_foreshadow_ids,
-                                receipt.outline_id, receipt.volume_ids[0] if receipt.volume_ids else None)
-    except Exception:
-        logger.warning("大纲伏笔消费/预埋保存失败；大纲已保存", exc_info=True)
+                                          "target_word_min", "target_word_max", "plot_progression"}))
     return receipt
 
 
@@ -691,7 +673,7 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
     except Exception:
         next_number = None
     context = await load_context(plan_context, volume_id, payload.start_chapter, next_number)
-    context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_volume, engine, volume_id)
+    context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
     artifact = await generate(agents.PLAN, context, payload)
     allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80}
     if not (allowed["min"] <= len(artifact.chapters) <= allowed["max"]):
@@ -896,25 +878,18 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
         "target_word_min": payload.target_word_min,
         "target_word_max": payload.target_word_max,
         "plot_progression": payload.plot_progression,
-        "min_foreshadows": payload.min_foreshadows,
-        "foreshadow_categories": {key: FORESHADOW_CATEGORY_LABELS[key] for key in payload.foreshadow_categories},
     }
     context = await apply_techniques(context, payload, user, engine, OUTLINE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.OUTLINE_REWRITE, context, payload)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只重写一卷大纲，模型返回了多个分卷，重写结果未保存")
-    validate_outline_foreshadows(artifact, payload)
-    emit_generation_event("status", message="单卷大纲校验通过，正在保存新版本与伏笔…")
+    # 伏笔不再在大纲阶段规划，统一由章节规划写入伏笔表。
+    artifact = artifact.model_copy(update={"volumes": [
+        volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})
+    emit_generation_event("status", message="单卷大纲校验通过，正在保存新版…")
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, sources, volume_number,
                                       payload.model_dump(include={
-                                          "min_foreshadows", "foreshadow_categories", "target_word_min",
-                                          "target_word_max", "plot_progression"}))
-    try:
-        await run_in_threadpool(foreshadow_db.apply_outline_selection, engine, project_id,
-                                payload.consume_foreshadow_ids, payload.plant_foreshadow_ids,
-                                receipt.outline_id, receipt.volume_ids[0] if receipt.volume_ids else None)
-    except Exception:
-        logger.warning("重写大纲伏笔消费/预埋保存失败；大纲已保存", exc_info=True)
+                                          "target_word_min", "target_word_max", "plot_progression"}))
     return receipt
 
 

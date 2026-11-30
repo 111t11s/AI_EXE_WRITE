@@ -1843,7 +1843,7 @@ function foreshadowView() {
       muted(`创建/预埋：${item.planted_outline_label || '未关联大纲'}${item.planted_chapter_span_label || item.planted_chapter_label ? ` · ${item.planted_chapter_span_label || item.planted_chapter_label}` : ''}`),
       muted(`消费：${item.consumed_outline_label || '未消费'}${item.consumed_chapter_label ? ` · ${item.consumed_chapter_label}` : ''}`)))))) : [];
   const list = rows.length ? element('div', {class: 'story-list'}, ...rows) :
-    empty('还没有伏笔', state.foreshadowLoading ? '正在读取…' : '可在大纲阶段规划核心伏笔，也可以手工新增。');
+    empty('还没有伏笔', state.foreshadowLoading ? '正在读取…' : '章节规划会自动写入伏笔，也可以手工新增。');
   return stack(
     element('section', {class: 'story-toolbar'},
       element('div', {class: 'story-toolbar-copy'}, element('strong', {}, '伏笔档案'),
@@ -1937,45 +1937,6 @@ function miscCreateDialog() {
     success: () => '杂记已保存。',
     after: () => loadMisc(1),
   });
-}
-
-function foreshadowPicker() {
-  const projectId = state.project.id;
-  const selectedConsume = new Set();
-  const selectedPlant = new Set();
-  const consumeList = element('div', {class: 'story-picker-list'});
-  const plantList = element('div', {class: 'story-picker-list'});
-  let items = [];
-  const render = () => {
-    consumeList.replaceChildren(...(items.length ? items.filter(item => item.status !== 'consumed').map(item => {
-      const check = element('input', {type: 'checkbox', checked: selectedConsume.has(item.id), change: event => {
-        if (event.target.checked) { selectedConsume.add(item.id); selectedPlant.delete(item.id); render(); }
-        else selectedConsume.delete(item.id);
-      }});
-      return element('label', {class: 'technique-choice'}, check,
-        element('span', {}, element('strong', {}, item.title), muted(` ${item.category_label || ''} · ${item.status_label || ''}`)));
-    }) : [muted('没有可消费的伏笔。')]));
-    plantList.replaceChildren(...(items.length ? items.map(item => {
-      const check = element('input', {type: 'checkbox', checked: selectedPlant.has(item.id), change: event => {
-        if (event.target.checked) { selectedPlant.add(item.id); selectedConsume.delete(item.id); render(); }
-        else selectedPlant.delete(item.id);
-      }});
-      return element('label', {class: 'technique-choice'}, check,
-        element('span', {}, element('strong', {}, item.title), muted(` ${item.category_label || ''} · ${item.status_label || ''}`)));
-    }) : [muted('没有可预埋的伏笔。')]));
-  };
-  render();
-  api(`/writing/projects/${projectId}/foreshadows/available`).then(data => {
-    items = data.items || [];
-    render();
-  }).catch(error => notify(`伏笔读取失败：${error.message}`, 'error'));
-  return {
-    extra: element('div', {class: 'story-picker'},
-      element('fieldset', {}, element('legend', {}, '消费伏笔（可选）'), muted('在新大纲中回收，保存后从可选列表移除。'), consumeList),
-      element('fieldset', {}, element('legend', {}, '预埋伏笔（可选）'), muted('在新大纲中埋下，后续仍可消费。'), plantList)),
-    consumeIds: () => [...selectedConsume],
-    plantIds: () => [...selectedPlant],
-  };
 }
 
 function rememberedProject() {
@@ -2251,10 +2212,13 @@ function overview() {
         : key === 'protagonist_goal' ? project.protagonist_goal : '';
       overviewParameterDialog(label, stack(prose(value || '未设置')));
     }, 'secondary'))));
-  return element('div', {class: 'layout overview-layout'}, stack(statsPanel, parameters),
-    panel('创作路线', stack(element('ol', {class: 'steps'}, steps.map(([name, hint], index) => element('li', {},
-      element('span', {class: 'step-number'}, String(index + 1)), element('div', {}, element('strong', {}, name), element('p', {}, hint))))),
-    button(state.outlines.length ? '查看大纲 →' : '开始规划大纲 →', () => activate('outline'), 'primary', !world && !state.outlines.length))));
+  const routePanel = panel('创作路线', stack(
+    element('ol', {class: 'steps'}, steps.map(([name, hint], index) => element('li', {},
+      element('span', {class: 'step-number'}, String(index + 1)),
+      element('div', {}, element('strong', {}, name), element('p', {}, hint))))),
+    button(state.outlines.length ? '查看大纲 →' : '开始规划大纲 →', () => activate('outline'), 'primary',
+      !world && !state.outlines.length)));
+  return element('div', {class: 'layout overview-layout'}, stack(statsPanel, parameters), routePanel);
 }
 
 function render() {
@@ -2265,8 +2229,12 @@ function render() {
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
-  topline.querySelector('span:first-child').textContent = state.screen === 'project' ?
+  $('topline-title').textContent = state.screen === 'project' ?
     (pageTitles[state.tab] || '创作空间') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
+  $('topline-back').hidden = state.screen !== 'project' || state.tab === 'overview';
+  document.querySelectorAll('[data-quick-tab]').forEach(item => {
+    item.setAttribute('aria-current', state.screen === 'project' && state.tab === item.dataset.quickTab ? 'page' : 'false');
+  });
   topline.querySelector('.topline-note').textContent = state.screen === 'project' ?
     (state.project?.title || '从设定到正文') : '墨间 · 小说工作台';
   view.hidden = state.screen === 'progress';
@@ -3016,12 +2984,8 @@ function volumeDetailDialog(volume) {
     ? mutationButton('规划章节 →', () => closeActionThen(() => planDialog(volume)), 'primary', state.busy || state.worlds.length !== 1) : null;
   const wordRange = volume.target_word_min || volume.target_word_max
     ? `${volume.target_word_min || '未设'} — ${volume.target_word_max || '未设'} 字` : '';
-  const foreshadowCategories = Array.isArray(volume.foreshadow_categories) ? volume.foreshadow_categories : [];
-  const foreshadowLabels = foreshadowCategories.map(key => foreshadowCategoryFallback[key] || key).join('、');
   const planningDetails = [
     ...(wordRange ? [['目标字数', wordRange]] : []),
-    ...(volume.min_foreshadows ? [['核心伏笔数量', `${volume.min_foreshadows} 条`]] : []),
-    ...(foreshadowLabels ? [['伏笔类型', foreshadowLabels]] : []),
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
   overviewParameterDialog(`第 ${volume.volume_number} 卷 · ${volume.title}`, stack(
@@ -3052,8 +3016,7 @@ function outlineView() {
       element('strong', {}, `第 ${volume.volume_number} 卷 · ${volume.title}`),
       element('div', {class: 'compact-card-meta'},
         volume.target_word_min || volume.target_word_max
-          ? pill(`${volume.target_word_min || '未设'}—${volume.target_word_max || '未设'} 字`) : null,
-        volume.min_foreshadows ? pill(`${volume.min_foreshadows} 条核心伏笔`) : null),
+          ? pill(`${volume.target_word_min || '未设'}—${volume.target_word_max || '未设'} 字`) : null),
       element('small', {}, volume.summary || '点击查看分卷详情与剧情节点'))));
   return stack(header, panel(`分卷目录 · ${state.volumes.length} 卷`, cards));
 }
@@ -3282,28 +3245,6 @@ $('action-form').addEventListener('submit', async (event) => {
   }
 });
 
-function outlineForeshadowSettingsPicker() {
-  const selected = new Set();
-  const list = element('div', {class: 'technique-picker-list'});
-  for (const [key, label] of Object.entries(foreshadowCategoryFallback)) {
-    const check = element('input', {type: 'checkbox', value: key});
-    check.addEventListener('change', () => {
-      if (check.checked && selected.size >= 3) {
-        check.checked = false;
-        notify('核心伏笔最多选择 3 种类型。', 'error');
-        return;
-      }
-      if (check.checked) selected.add(key); else selected.delete(key);
-    });
-    list.append(element('label', {class: 'technique-choice'}, check, element('span', {}, label)));
-  }
-  return {
-    extra: element('fieldset', {class: 'technique-picker'}, element('legend', {}, '本卷核心伏笔类型（最多 3 种）'),
-      muted('类型只是方向；核心伏笔总数最多 3 条，宁少勿多。章节规划会把每条伏笔拆到多个章节合力埋下。'), list),
-    ids: () => [...selected],
-  };
-}
-
 async function outlineDialog() {
   const id = state.project.id;
   const requestingAccount = account;
@@ -3311,22 +3252,15 @@ async function outlineDialog() {
   try { selection = await api('/novel-assistant/outline-skills', {filters: {genre: state.project.genre || ''}}); }
   catch (error) { if (account === requestingAccount) notify(`大纲技能加载失败：${error.message}`, 'error'); return; }
   if (account !== requestingAccount || state.project?.id !== id) return;
-  const foreshadow = foreshadowPicker();
-  const categoryPicker = outlineForeshadowSettingsPicker();
   const nextVolumeNumber = Math.max(0, ...(state.volumes || []).map(row => Number(row.volume_number) || 0)) + 1;
   openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。请先规划本卷主题、字数区间和剧情进展；AI 会根据这些规划自动选择参考技法。本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
     submit: '生成并保存本卷',
     fields: [numberField('volume_number', '卷号', nextVolumeNumber, 1, 1000),
       numberField('target_word_min', '总体字数下限', 20000, 1000, 10000000),
       numberField('target_word_max', '总体字数上限', 30000, 1000, 10000000),
-      numberField('min_foreshadows', '核心伏笔数量（最多 3）', 3, 1, 3),
       volumeThemeField, plotProgressionField, noteField],
     useModel: true,
-    extra: element('div', {}, element('p', {class: 'notice'}, '参考技法由 AI 根据本卷主题、剧情进展和伏笔要求自动选择，不需要手动勾选。'),
-      categoryPicker.extra, foreshadow.extra),
-    payload: data => ({...data,
-      foreshadow_categories: categoryPicker.ids(),
-      consume_foreshadow_ids: foreshadow.consumeIds(), plant_foreshadow_ids: foreshadow.plantIds()}),
+    extra: element('p', {class: 'notice'}, '大纲只规划本卷剧情结构，不设置伏笔数量；伏笔由章节规划根据剧情写入伏笔表。'),
     taskPath: `/writing/projects/${id}/outline/tasks`,
   });
 }
@@ -3451,22 +3385,17 @@ function exportDialog() {
 
 async function outlineRewriteDialog(outline) {
   const picker = await techniquePicker(['worldbuilding', 'outline']);
-  const foreshadow = foreshadowPicker();
-  const categoryPicker = outlineForeshadowSettingsPicker();
   const currentVolume = state.volume || state.volumes?.[0];
   const volumeNumber = currentVolume?.volume_number || 1;
   openAction({title: '重写本卷大纲', description: `基于大纲 v${outline.version_no}、当前分卷和现有角色重写这一卷，结果保存为新版本。原大纲、已有章节和原卷戏份保留在原版本中。`,
     submit: '重写并保存本卷', fields: [numberField('volume_number', '卷号', volumeNumber, 1, 1000),
       numberField('target_word_min', '总体字数下限', currentVolume?.target_word_min || 20000, 1000, 10000000),
       numberField('target_word_max', '总体字数上限', currentVolume?.target_word_max || 30000, 1000, 10000000),
-      numberField('min_foreshadows', '核心伏笔数量（最多 3）', Math.min(3, currentVolume?.min_foreshadows || 3), 1, 3),
       volumeThemeField, plotProgressionField,
-      {...noteField, label: '重写要求（可选）', placeholder: '例如：保留主线，加强本卷冲突，调整结尾伏笔'}],
+      {...noteField, label: '重写要求（可选）', placeholder: '例如：保留主线，加强本卷冲突，调整结尾'}],
     useModel: true,
-    extra: element('div', {}, picker.extra, categoryPicker.extra, foreshadow.extra),
-    payload: data => ({...data, technique_ids: picker.ids(),
-      foreshadow_categories: categoryPicker.ids(),
-      consume_foreshadow_ids: foreshadow.consumeIds(), plant_foreshadow_ids: foreshadow.plantIds()}),
+    extra: picker.extra,
+    payload: data => ({...data, technique_ids: picker.ids()}),
     taskPath: `/writing/outlines/${outline.id}/rewrite/tasks`});
 }
 
@@ -3608,11 +3537,7 @@ async function planDialog(volume) {
       // 读取失败时保留本地估算；提交后后端仍会校验并给出可用章号。
     }
   }
-  const volumeForeshadowTypes = Array.isArray(volume.foreshadow_categories) ? volume.foreshadow_categories : [];
-  const foreshadowRequirement = volume.min_foreshadows
-    ? `本卷有 ${volume.min_foreshadows} 条核心伏笔${volumeForeshadowTypes.length ?
-      `（类型：${volumeForeshadowTypes.map(key => foreshadowCategoryFallback[key] || key).join('、')}）` : ''}；每条伏笔应跨多个章节合力埋下，不必每章都有。`
-    : '本卷未设置核心伏笔。';
+  const foreshadowRequirement = '章节规划会按剧情自动创建新伏笔并写入伏笔表；已有伏笔在埋设或回收时同步更新状态。';
   const minWords = Number(volume.target_word_min) || 0;
   const maxWords = Number(volume.target_word_max) || 0;
   const minChapters = Math.max(1, Math.ceil(minWords / 3500) || 1);
@@ -3986,6 +3911,10 @@ function openWizard() {
 }
 
 $('new-project').onclick = openWizard;
+$('topline-back').onclick = () => { if (state.screen === 'project') void activate('overview'); };
+document.querySelectorAll('[data-quick-tab]').forEach(item => {
+  item.onclick = () => { if (state.screen === 'project') void activate(item.dataset.quickTab); };
+});
 $('open-trends').onclick = openTrends;
 $('open-analysis').onclick = openAnalysis;
 $('refresh').onclick = () => loadLibrary();

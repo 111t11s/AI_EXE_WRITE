@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=character-regenerate-20261129">
-  <script src="/runtime-config.js?v=character-regenerate-20261129"></script>
+  <link rel="stylesheet" href="/workbench.css?v=chapter-foreshadow-20261201">
+  <script src="/runtime-config.js?v=chapter-foreshadow-20261201"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=character-regenerate-20261129",
-      "/api-client.js": "/api-client.js?v=character-regenerate-20261129",
-      "/generation-stream.js": "/generation-stream.js?v=character-regenerate-20261129"
+      "/workbench.js": "/workbench.js?v=chapter-foreshadow-20261201",
+      "/api-client.js": "/api-client.js?v=chapter-foreshadow-20261201",
+      "/generation-stream.js": "/generation-stream.js?v=chapter-foreshadow-20261201"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=character-regenerate-20261129"></script>
+  <script defer src="/bootstrap.js?v=chapter-foreshadow-20261201"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -43,7 +43,7 @@
       <div class="rail-footer"><span class="connection" id="connection" role="status">连接中</span><a href="/docs" target="_blank" rel="noopener">接口文档 ↗</a></div>
     </aside>
     <main class="workspace" id="workspace">
-      <header class="topline"><span>创作空间</span><span class="topline-note">从设定到正文</span></header>
+      <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="outline">▤ 大纲</button><button type="button" data-quick-tab="characters">◉ 角色</button><button type="button" data-quick-tab="consistency">✓ 核对</button></nav><span class="topline-note">从设定到正文</span></header>
       <div class="notice" id="notice" role="status" hidden></div>
       <div class="activity" id="activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="activity-text"></span></div>
       <section class="task-summary" id="task-summary" aria-label="后台生成任务" hidden></section>

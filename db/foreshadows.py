@@ -134,6 +134,16 @@ def list_for_volume(engine, volume_id: int) -> list[dict]:
     return [_row(row) for row in rows]
 
 
+def list_for_project(engine, project_id: int) -> list[dict]:
+    """Active foreshadows visible to chapter planning, including earlier volumes."""
+    with engine.begin() as connection:
+        rows = connection.execute(select(foreshadow).where(
+            foreshadow.c.project_id == project_id,
+            foreshadow.c.status.notin_(("consumed", "abandoned")),
+        ).order_by(foreshadow.c.id)).mappings().all()
+    return [_row(row) for row in rows]
+
+
 def list_for_chapters(engine, project_id: int, chapter_ids: list[int], volume_ids: list[int]) -> list[dict]:
     clauses = [foreshadow.c.project_id == project_id, foreshadow.c.status.notin_(("abandoned",))]
     targets = []

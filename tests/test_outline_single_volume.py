@@ -78,7 +78,7 @@ def test_outline_rejects_multiple_volumes(novel, monkeypatch):
     assert count() == before
 
 
-def test_outline_saves_foreshadow_requirements_and_records(novel, monkeypatch):
+def test_outline_saves_structure_without_foreshadow_planning(novel, monkeypatch):
     contexts = []
 
     def fake_generate(role, context, profile=None):
@@ -89,13 +89,12 @@ def test_outline_saves_foreshadow_requirements_and_records(novel, monkeypatch):
     response = novel["client"].post(
         f"/api/v1/writing/projects/{novel['project']}/outline",
         json={"volume_number": 3, "volume_theme": "拍卖会", "plot_progression": "追查→拍卖会→暴露",
-              "target_word_min": 20000, "target_word_max": 30000,
-              "min_foreshadows": 2, "foreshadow_categories": ["event", "identity"]},
+              "target_word_min": 20000, "target_word_max": 30000},
         headers=novel["headers"]["writer"])
     assert response.status_code == 201, response.text
     receipt = response.json()
-    assert receipt["foreshadow_count"] == 2
-    assert contexts[0]["outline_plan"]["min_foreshadows"] == 2
+    assert receipt["foreshadow_count"] == 0
+    assert "min_foreshadows" not in contexts[0]["outline_plan"]
     with novel["engine"].begin() as connection:
         volume = connection.execute(select(tables["novel_outline_volume"]).where(
             tables["novel_outline_volume"].c.id == receipt["volume_ids"][0])).mappings().one()
@@ -103,34 +102,31 @@ def test_outline_saves_foreshadow_requirements_and_records(novel, monkeypatch):
             foreshadow.c.planted_volume_id == receipt["volume_ids"][0])).mappings().all()
     assert volume["target_word_min"] == 20000
     assert volume["target_word_max"] == 30000
-    assert volume["min_foreshadows"] == 2
+    assert volume["min_foreshadows"] == 0
     assert volume["plot_progression"] == "追查→拍卖会→暴露"
-    assert {row["category"] for row in rows} == {"event", "identity"}
-    assert all(row["status"] == "planned" and row["source"] == "outline" for row in rows)
+    assert rows == []
 
 
-def test_outline_rejects_insufficient_foreshadows(novel, monkeypatch):
+def test_outline_ignores_legacy_foreshadow_count(novel, monkeypatch):
     monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: foreshadow_artifact())
     response = novel["client"].post(
         f"/api/v1/writing/projects/{novel['project']}/outline",
         json={"volume_number": 3, "volume_theme": "拍卖会", "min_foreshadows": 3,
               "foreshadow_categories": ["event"]},
         headers=novel["headers"]["writer"])
-    assert response.status_code == 502, response.text
+    assert response.status_code == 201, response.text
+    assert response.json()["foreshadow_count"] == 0
 
 
 def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
     volume_id, outline_id, project = novel["volume"], novel["outline"], novel["project"]
     with novel["engine"].begin() as connection:
-        connection.execute(update(tables["novel_outline_volume"]).where(
-            tables["novel_outline_volume"].c.id == volume_id).values(min_foreshadows=1))
         foreshadow_id = connection.execute(insert(foreshadow).values(
             project_id=project, title="旧船票日期", category="event", status="planned", source="outline",
             summary="日期指向事故", details="", planted_outline_id=outline_id, planted_volume_id=volume_id,
             created_at=utcnow(), updated_at=utcnow())).inserted_primary_key[0]
 
     def fake_generate(role, context, profile=None):
-        assert context["volume"]["min_foreshadows"] == 1
         assert context["foreshadows"][0]["id"] == foreshadow_id
         return ChapterPlanDraft(chapters=[
             ChapterPlan(title="旧票", summary="主角发现日期\n伏笔：二次埋下旧票日期",
@@ -155,21 +151,61 @@ def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
     assert links == [item["chapter_id"] for item in response.json()["chapters"]]
 
 
-def test_chapter_plan_rejects_missing_volume_foreshadows(novel, monkeypatch):
+def test_chapter_plan_can_leave_existing_foreshadows_unassigned(novel, monkeypatch):
     volume_id, outline_id, project = novel["volume"], novel["outline"], novel["project"]
     with novel["engine"].begin() as connection:
-        connection.execute(update(tables["novel_outline_volume"]).where(
-            tables["novel_outline_volume"].c.id == volume_id).values(min_foreshadows=1))
         connection.execute(insert(foreshadow).values(
             project_id=project, title="旧船票日期", category="event", status="planned", source="outline",
             summary="日期指向事故", details="", planted_outline_id=outline_id, planted_volume_id=volume_id,
             created_at=utcnow(), updated_at=utcnow()))
     monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: ChapterPlanDraft(
-        chapters=[ChapterPlan(title="旧票", summary="没有安排伏笔")]))
+        chapters=[ChapterPlan(title="旧票", summary="内容：主角发现旧票。\n【起：目标“查清旧案”，阻碍“线索断裂”】")]))
     response = novel["client"].post(
         f"/api/v1/writing/volumes/{volume_id}/chapter-plan",
         json={"start_chapter": 1, "chapter_count": 1}, headers=novel["headers"]["writer"])
-    assert response.status_code == 502, response.text
+    assert response.status_code == 201, response.text
+    assert response.json()["foreshadow_count"] == 0
+
+
+def test_chapter_plan_writes_new_foreshadows_and_consumes_existing(novel, monkeypatch):
+    volume_id, outline_id, project = novel["volume"], novel["outline"], novel["project"]
+    with novel["engine"].begin() as connection:
+        existing_id = connection.execute(insert(foreshadow).values(
+            project_id=project, title="旧船票日期", category="event", status="planted", source="outline",
+            summary="日期指向事故", details="", planted_outline_id=outline_id, planted_volume_id=volume_id,
+            created_at=utcnow(), updated_at=utcnow())).inserted_primary_key[0]
+
+    def fake_generate(role, context, profile=None):
+        assert role is agents.PLAN
+        return ChapterPlanDraft(chapters=[
+            ChapterPlan(title="雪地跪辱",
+                        summary="内容：少年在雪地受辱，胸口的黑石第一次发热。\n【起：目标“生存”，阻碍“羞辱”，通过“黑石细节”强化冲突】",
+                        new_foreshadows=[OutlineForeshadow(
+                            title="黑石感应情绪", category="ability", summary="黑石会在主角情绪剧烈时发热",
+                            details="贴身黑石第一次出现温度变化", payoff="后续解释黑石与情绪的关系",
+                            scope="主角的成长线与金手指")]),
+            ChapterPlan(title="旧票回收", summary="内容：旧票日期与旧案对上。\n【合：旧案线索回收】",
+                        consume_foreshadow_ids=[existing_id])])
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = novel["client"].post(
+        f"/api/v1/writing/volumes/{volume_id}/chapter-plan",
+        json={"start_chapter": 1}, headers=novel["headers"]["writer"])
+    assert response.status_code == 201, response.text
+    receipt = response.json()
+    assert receipt["foreshadow_count"] == 2
+    with novel["engine"].begin() as connection:
+        rows = connection.execute(select(foreshadow).where(
+            foreshadow.c.project_id == project).order_by(foreshadow.c.id)).mappings().all()
+        created = next(row for row in rows if row["title"] == "黑石感应情绪")
+        consumed = next(row for row in rows if row["id"] == existing_id)
+        links = connection.execute(select(foreshadow_chapter.c.foreshadow_id, foreshadow_chapter.c.chapter_id).where(
+            foreshadow_chapter.c.foreshadow_id.in_([created["id"], existing_id]))).mappings().all()
+    assert created["source"] == "chapter" and created["status"] == "planted"
+    assert created["planted_chapter_id"] == receipt["chapters"][0]["chapter_id"]
+    assert consumed["status"] == "consumed"
+    assert consumed["consumed_chapter_id"] == receipt["chapters"][1]["chapter_id"]
+    assert len(links) == 2
 
 
 def test_chapter_plan_allocates_supporting_cast(novel, monkeypatch):

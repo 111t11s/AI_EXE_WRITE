@@ -267,7 +267,14 @@ class ChapterPlan(Generated):
     summary: Detail
     character_ids: list[RowId] = Field(default_factory=list, max_length=30)
     foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=20)
+    consume_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=20)
     new_foreshadows: list[OutlineForeshadow] = Field(default_factory=list, max_length=10)
+
+    @model_validator(mode="after")
+    def disjoint_foreshadows(self):
+        if set(self.foreshadow_ids) & set(self.consume_foreshadow_ids):
+            raise ValueError("同一伏笔不能在同一章同时埋设和回收")
+        return self
 
 
 class ChapterPlanDraft(Generated):

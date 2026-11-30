@@ -296,3 +296,34 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .dialog.detail-dialog{width:min(1100px,calc(100% - 32px));max-height:calc(100dvh - 24px);overflow:auto}.dialog.detail-dialog .world-template{grid-template-columns:repeat(2,minmax(0,1fr))}.dialog.detail-dialog .world-template-section{min-width:0}@media(max-width:760px){.dialog.detail-dialog{width:calc(100% - 16px);max-height:calc(100dvh - 16px)}}
 .dialog-head{position:sticky;top:0;z-index:8;background:var(--surface);padding-block:2px 10px;box-shadow:0 12px 18px -18px #21173d66}.dialog.detail-dialog .dialog-head{top:0}.dialog-head .icon-button{position:relative;z-index:1}@media(max-width:760px){.dialog-head{top:0}}
 .dialog-head::before{content:'';position:absolute;left:0;right:0;top:-30px;height:30px;background:var(--surface);pointer-events:none}.dialog-head{isolation:isolate}
+.topline-context{display:flex;align-items:center;gap:10px;min-width:0}.topline-back{border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--green);padding:5px 11px;font:650 .76rem/1.2 inherit}.topline-back:hover{background:var(--soft)}.quick-action-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}.quick-action{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:10px;text-align:left;border:1px solid transparent;border-radius:12px;padding:12px;min-width:0;color:var(--ink);background:var(--soft)}.quick-action:hover{transform:translateY(-1px);box-shadow:0 8px 18px #21173d12}.quick-action-icon{display:grid;place-items:center;width:36px;height:36px;border-radius:10px;background:#fff;font-size:1.1rem;box-shadow:0 3px 8px #21173d0d}.quick-action-copy{display:grid;gap:2px;min-width:0}.quick-action-copy strong{font-size:.86rem}.quick-action-copy small{color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.quick-action-arrow{color:var(--muted);font-size:1rem}.quick-violet{border-color:#ddd2fa;background:linear-gradient(135deg,#f5f0ff,#ebe4ff)}.quick-blue{border-color:#d3e3fb;background:linear-gradient(135deg,#f0f7ff,#e5f1ff)}.quick-mint{border-color:#cfe9dc;background:linear-gradient(135deg,#f0fbf5,#e4f7ed)}.quick-amber{border-color:#f0dfbd;background:linear-gradient(135deg,#fff9ec,#fdf0d7)}.quick-rose{border-color:#f0d5de;background:linear-gradient(135deg,#fff4f7,#fbe8ee)}.quick-slate{border-color:#dce2e9;background:linear-gradient(135deg,#f5f8fb,#eaf0f6)}@media(max-width:900px){.quick-action-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:620px){.quick-action-grid{grid-template-columns:minmax(0,1fr)}.topline-context{gap:7px}.topline-back{padding:4px 8px;font-size:.7rem}}
+.topline-quick{display:flex;align-items:center;gap:4px;margin-left:auto;margin-right:12px}.topline-quick button{border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted);padding:5px 9px;font-size:.74rem;font-weight:650}.topline-quick button:hover{background:var(--soft);color:var(--green)}@media(max-width:900px){.topline-quick{display:none}}
+.overview-layout .parameter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}@media(max-width:900px){.overview-layout .parameter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:620px){.overview-layout .parameter-grid{grid-template-columns:minmax(0,1fr)}}
+.topline-quick button[aria-current=page]{background:var(--soft);color:var(--green);border-color:var(--line)}
+/* 参考全民作家的弹窗：柔和渐变头部、居中标题、固定关闭和大号主操作 */
+.dialog{border-radius:22px;border-color:#e3def3;box-shadow:0 30px 90px #1d173d38;background:radial-gradient(circle at 100% 0,#eef4ff 0,transparent 34%),var(--surface)}
+.dialog::backdrop{background:linear-gradient(135deg,#182037b8,#2d1d4d9e);backdrop-filter:blur(5px)}
+.dialog-head{background:linear-gradient(115deg,#edf3ff,#f3efff 55%,#eefaf4);border:1px solid #e5e7fb;border-radius:16px;margin:-6px 0 14px;padding:15px 54px 14px;justify-content:center;text-align:center;box-shadow:0 10px 24px -22px #3a2c7033}
+.dialog-head::before{background:var(--surface);top:-30px}
+.dialog-head h2{font-size:clamp(1.3rem,2.4vw,1.7rem);letter-spacing:.02em}
+.dialog-head .eyebrow{margin-bottom:4px;color:#6654b8}
+.dialog-head .icon-button{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:38px;height:38px;border:1px solid #ded9ef;border-radius:50%;background:#fffefa;color:#51496b;font-size:1.25rem;box-shadow:0 4px 12px #2b225514}
+.dialog-head .icon-button:hover:enabled{background:#f3efff;border-color:#c9bdf3}
+#action-description{text-align:center;max-width:70ch;margin:0 auto 4px;line-height:1.7}
+.dialog-foot{gap:10px;margin-top:18px}
+.dialog-foot .button{min-height:44px}
+.dialog-foot .primary{background:linear-gradient(110deg,#7855e8,#5578ed);box-shadow:0 8px 18px #6248d333;flex:1 1 190px}
+.dialog-foot .primary:hover:enabled{background:linear-gradient(110deg,#6b49dc,#4d6ee3)}
+.dialog.detail-dialog .dialog-head{background:linear-gradient(115deg,#edf3ff,#f3efff 55%,#eefaf4)}
+.dialog.detail-dialog .dialog-foot{display:grid;grid-template-columns:minmax(0,1fr)}
+.dialog.detail-dialog #cancel-action{display:none}
+.dialog.detail-dialog .dialog-foot .primary{width:100%}
+.dialog.detail-dialog #action-fields>.stack{gap:14px}
+.dialog.detail-dialog .world-template-section,.dialog.detail-dialog .details,.dialog.detail-dialog .numbered li{border-color:#e7e3f2}
+.dialog.detail-dialog .world-template-section{border:1px solid #e7e3f2;border-radius:11px;background:#fffefa;padding:12px 14px}
+.dialog.detail-dialog .details{background:#fbfaff;border:1px solid #ece8f7;border-radius:11px;padding:12px 14px}
+.dialog.detail-dialog .details details{background:#fff;border:1px solid #f0edf8;border-radius:8px;padding:9px 11px}
+.account-dialog h1{text-align:center}
+.account-dialog .account-intro{text-align:center}
+.account-dialog .dialog-foot .primary{flex:1 1 160px}
+@media(max-width:620px){.dialog-head{padding:13px 46px 12px;border-radius:13px}.dialog-foot{display:grid;grid-template-columns:minmax(0,1fr)}.dialog-foot .button{width:100%;flex:none}.dialog.detail-dialog .dialog-head{padding-inline:42px}}

@@ -135,13 +135,8 @@ OUTLINE = WritingRole(
     "只构思一卷大纲，不再一次生成多卷。必须围绕 request.volume_plan 中用户指定的卷号和本卷主题，"
     "把主题落实到本卷目标、冲突升级、人物选择、高潮和卷末状态，不能只把主题写成标签；"
     "本卷仍需设计明确目标、冲突、高潮、结尾悬念和至少一个可写的剧情节点。"
-    "必须遵守 request.outline_plan 的字数区间、剧情进展规划和伏笔数量/类型要求；"
-    "伏笔只规划 1—3 条核心伏笔，按用户填写的数量返回，不要给每一章都安排一条，也不要凑数。"
-    "每条伏笔必须是“截断式埋下、后续回填”的跨阶段线索：埋下时只给可观察的碎片、异常、代价或未完成动作，不在同一章解释完；"
-    "说明后续如何分多次强化、最终在哪里回填，回填可以在本卷后段或后续卷。scope 写清它能承载的新地图、新势力、身份秘密或主线阶段，规模不足的日常小悬念不要占用核心伏笔名额。"
-    "一个伏笔可以跨多个章节合力埋下，章节规划再分配具体埋设章节；不要要求每章都有伏笔。"
-    "volumes[0].foreshadows 返回本卷实际安排的核心伏笔，字段为 title、category、summary、details、payoff、scope；"
-    "category 使用用户选择的伏笔类型键；伏笔要能进入后续章节，不能只在卷末罗列。"
+    "必须遵守 request.outline_plan 的字数区间和剧情进展规划；本阶段不规划伏笔数量或类型，不返回 foreshadows，"
+    "伏笔由后续章节规划根据实际剧情创建并写入伏笔表，已回收的伏笔在章节规划时更新状态。"
     "volumes 数组只返回一个分卷，用 beats 的数组顺序安排剧情，不填写数据库 ID 或序号。",
     OutlineDraft, SETTING_TOOLS,
 )
@@ -150,9 +145,8 @@ OUTLINE_REWRITE = WritingRole(
     "以 outline、volumes 及其 beats 中的原大纲为基础，只重写 request.volume_plan 指定的一卷。"
     "按照用户指定的卷号、本卷主题和 instruction 重写，主题要落实到目标、冲突、高潮和卷末状态，不能只写成标签。"
     "保留未要求改动的核心设定、已有角色身份与因果关系，遵守当前世界观；不要脱离原稿另起故事。"
-    "必须满足 request.outline_plan 的字数区间、剧情进展规划、伏笔数量/类型要求，"
-    "伏笔只保留 1—3 条核心伏笔，按用户填写的数量返回，说明截断式埋设、跨章强化和最终回填，scope 写清可承载的新地图或势力；"
-    "在 volumes[0].foreshadows 中返回（title、category、summary、details、payoff、scope），不能每章一条或只在卷末罗列。"
+    "必须满足 request.outline_plan 的字数区间和剧情进展规划；本阶段不规划伏笔数量或类型，不返回 foreshadows，"
+    "伏笔由后续章节规划根据实际剧情创建并写入伏笔表，已回收的伏笔在章节规划时更新状态。"
     "volumes 数组只返回一个分卷，包含目标、冲突、高潮、结尾悬念和剧情节点；"
     "只返回重写后的内容，不返回数据库 ID 或序号，也不修改已存在的章节。",
     OutlineDraft, STORY_TOOLS,
@@ -160,15 +154,16 @@ OUTLINE_REWRITE = WritingRole(
 PLAN = WritingRole(
     "章节规划师",
     "将该卷的剧情节点拆成整卷全部预定章节，不要只规划固定几章。根据 context.chapter_plan_range 和 volume.target_word_min/target_word_max 自主决定章节数，"
-    "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内；每章摘要只写剧情行动、障碍、转折和收束，"
-    "不要把“伏笔：”“伏笔二次埋下”“伏笔强化”等内部编排说明写进 summary；伏笔只通过 foreshadow_ids 结构化关联。"
-    "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案。注意与前一章衔接，暂不写正文。"
-    "必须把 volume.foreshadows 中每一条核心伏笔都安排到章节里，用 foreshadow_ids 引用，但不要平均分配到每一章，也不要新增伏笔或使用 new_foreshadows。"
-    "一条核心伏笔可以跨多个章节，用同一个 foreshadow_id 标记它在哪些章节被埋下、强化或回填；同一条伏笔至少安排一处，优先跨 2—3 个章节形成“截断式埋下—后续回填”，"
-    "最后一个标记章节作为最终埋设章节。没有伏笔的章节保持为空数组，不要求每章都有伏笔。"
-    "每章用 character_ids 从 volume_characters 中分配实际出场的角色，这是大纲配角生成后的二次分配；"
-    "只选择本章真正参与行动、对话或关系变化的角色，引用已有 character_id，不编造 ID。"
-    "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展。",
+    "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内。"
+    "每章 summary 必须采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（约 200—500 字），"
+    "再按本章作用写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】、【承：成长“…” ，伏笔“…”】、【转：反转“…”】或【合：结果“…” ，后续影响“…”】。"
+    "summary 不要单独写“伏笔：”说明行；伏笔必须同时通过结构化字段进入伏笔表。"
+    "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案；只选择真正出场的角色，不编造 ID。"
+    "伏笔处理：本卷已有伏笔需要继续埋设或强化时用 foreshadow_ids 引用；本章回收或解释已有伏笔时用 consume_foreshadow_ids 引用；"
+    "本章新出现、需要后续回填的线索写入 new_foreshadows（title、category、summary、details、payoff、scope），不要为了凑数每章新增。"
+    "new_foreshadows 会写入伏笔表，consume_foreshadow_ids 会把对应伏笔标记为已消费；同一条伏笔不能在同一章同时埋设和回收。"
+    "优先让一条伏笔跨 2—3 个章节形成“截断式埋下—强化—回收”，没有伏笔的章节保持空数组。"
+    "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。",
     ChapterPlanDraft, CHAPTER_TOOLS,
 )
 TECHNIQUE_SELECTOR = WritingRole(
