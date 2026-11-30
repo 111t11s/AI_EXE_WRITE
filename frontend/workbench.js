@@ -3771,8 +3771,28 @@ let worldTemplateMode = 'progressive';
 let worldTemplateAnalyzing = false;
 const worldTemplateDialog = $('world-template-dialog');
 const novelPlanDialog = $('novel-plan-dialog');
+const createWorkDialog = $('create-work-dialog');
 $('close-novel-plan').onclick = () => novelPlanDialog.close();
 novelPlanDialog.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
+$('close-create-work').onclick = () => createWorkDialog.close();
+$('cancel-create-work').onclick = () => createWorkDialog.close();
+createWorkDialog.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
+$('create-work-form').addEventListener('submit', submitCreateWork);
+for (const kind of ['genres', 'tags', 'styles']) {
+  $(`create-${kind}`).addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') { event.preventDefault(); addCreateWorkTag(kind); }
+  });
+  document.querySelector(`[data-add-tag=${kind}]`).onclick = () => addCreateWorkTag(kind);
+}
+for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
+  'create-synopsis', 'create-requirements']) {
+  const input = $(id);
+  const count = $(`${id}-count`);
+  input.addEventListener('input', () => { if (count) count.textContent = String(input.value.length); });
+}
+for (const button of document.querySelectorAll('[data-ai-field]')) {
+  button.onclick = () => aiHelpCreate(button);
+}
 
 function renderWorldTemplateDialog() {
   $('world-template-modes').querySelectorAll('button').forEach(button => {
@@ -3843,7 +3863,138 @@ function openNovelPlanDialog() {
 function chooseNovelPlan(plan) {
   $('novel-plan-dialog').close();
   state.novelPlan = plan;
-  openWorldTemplateDialog(null, plan);
+  openCreateWorkDialog(plan);
+}
+
+const createWorkTagState = {genres: [], tags: [], styles: []};
+const createWorkLabels = {genres: '题材', tags: '标签', styles: '文笔风格'};
+
+function renderCreateWorkTags(kind) {
+  const list = $(`create-${kind}-list`);
+  list.replaceChildren(...createWorkTagState[kind].map((value, index) =>
+    element('span', {class: 'tag-chip'}, value,
+      element('button', {type: 'button', class: 'tag-remove', 'aria-label': `移除${value}`,
+        click: () => { createWorkTagState[kind].splice(index, 1); renderCreateWorkTags(kind); }}, '×'))));
+}
+
+function addCreateWorkTag(kind) {
+  const input = $(`create-${kind}`);
+  const value = input.value.trim();
+  if (!value) return;
+  if (createWorkTagState[kind].length >= 10) { notify(`最多添加 10 个${createWorkLabels[kind]}。`, 'error'); return; }
+  if (!createWorkTagState[kind].includes(value)) createWorkTagState[kind].push(value);
+  input.value = '';
+  renderCreateWorkTags(kind);
+}
+
+function createWorkDraft() {
+  return {
+    planning_type: state.novelPlan?.id || 'medium',
+    target_word_count: Number(state.novelPlan?.target) || 0,
+    audience: document.querySelector('input[name=create-audience]:checked')?.value || 'neutral',
+    genres: [...createWorkTagState.genres],
+    tags: [...createWorkTagState.tags],
+    styles: [...createWorkTagState.styles],
+    perspective: document.querySelector('input[name=create-perspective]:checked')?.value || 'third',
+    chapters: Number($('create-chapters').value) || 0,
+    worldview: $('create-worldview').value.trim(),
+    cheat: $('create-cheat').value.trim(),
+    main_plot: $('create-main-plot').value.trim(),
+    characters: $('create-characters').value.trim(),
+    synopsis: $('create-synopsis').value.trim(),
+    title: $('create-title').value.trim(),
+    requirements: $('create-requirements').value.trim(),
+    model: state.modelChoice || null,
+  };
+}
+
+function openCreateWorkDialog(plan = null) {
+  if (state.busy) return;
+  state.novelPlan = plan || state.novelPlan;
+  const activePlan = state.novelPlan;
+  createWorkTagState.genres = [];
+  createWorkTagState.tags = [];
+  createWorkTagState.styles = [];
+  for (const kind of ['genres', 'tags', 'styles']) renderCreateWorkTags(kind);
+  for (const id of ['create-genres', 'create-tags', 'create-styles', 'create-worldview', 'create-cheat',
+    'create-main-plot', 'create-characters', 'create-synopsis', 'create-title', 'create-requirements']) {
+    $(id).value = '';
+  }
+  $('create-chapters').value = String(activePlan?.id === 'short' ? 20 : 50);
+  $('create-work-error').hidden = true;
+  $('create-work-submit').disabled = false;
+  $('create-work-plan').hidden = !activePlan;
+  $('create-work-plan').textContent = activePlan
+    ? `预规划：${activePlan.title} · 目标 ${Number(activePlan.target).toLocaleString()} 字 · ${activePlan.range} · ${activePlan.tagline}`
+    : '';
+  for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
+    'create-synopsis', 'create-requirements']) {
+    $(id).dispatchEvent(new Event('input'));
+  }
+  createWorkDialog.showModal();
+}
+
+function createWorkError(message) {
+  $('create-work-error').textContent = message;
+  $('create-work-error').hidden = false;
+  notify(message, 'error', 5000);
+}
+
+async function aiHelpCreate(button) {
+  const field = button.dataset.aiField;
+  const textarea = $(`create-${field.replaceAll('_', '-')}`);
+  if (!textarea) return;
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = 'AI 正在想…';
+  try {
+    const result = await post('/novel-assistant/creation-suggest', {
+      field, form: createWorkDraft(), ...(state.modelChoice ? {model: state.modelChoice} : {})});
+    const text = String(result.text || '').trim();
+    if (!text) throw new Error('AI 没有返回可用内容');
+    textarea.value = field === 'title' ? text
+      : (textarea.value.trim() ? `${textarea.value.trim()}\n${text}` : text);
+    textarea.dispatchEvent(new Event('input'));
+  } catch (error) {
+    notify(`AI帮写失败：${error.message}`, 'error');
+  } finally {
+    button.disabled = false;
+    button.textContent = original;
+  }
+}
+
+async function submitCreateWork(event) {
+  event.preventDefault();
+  if (state.busy) return;
+  const payload = createWorkDraft();
+  const missing = [];
+  if (!payload.genres.length) missing.push('小说题材');
+  if (!payload.tags.length) missing.push('小说标签');
+  if (!payload.styles.length) missing.push('文笔风格');
+  if (!payload.main_plot) missing.push('主线剧情');
+  if (!payload.characters) missing.push('角色信息');
+  if (!payload.synopsis) missing.push('作品简介');
+  if (!payload.title) missing.push('作品名称');
+  if (!payload.chapters || payload.chapters < 1 || payload.chapters > 50) missing.push('生成章节');
+  if (missing.length) {
+    createWorkError(`请先填写：${[...new Set(missing)].join('、')}`);
+    return;
+  }
+  const submitting = $('create-work-submit');
+  submitting.disabled = true;
+  submitting.textContent = '正在提交…';
+  try {
+    const job = await post('/novel-assistant/from-form/tasks', payload);
+    createWorkDialog.close();
+    state.novelPlan = null;
+    recordJob(job);
+    notify('已创建作品任务，AI 正在生成世界观、第一卷大纲和男女主。');
+  } catch (error) {
+    createWorkError(`创建失败：${error.message}`);
+  } finally {
+    submitting.disabled = false;
+    submitting.textContent = '确认创建';
+  }
 }
 
 function openWorldTemplateDialog(initialTemplate = null, plan = null) {

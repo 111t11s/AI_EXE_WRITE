@@ -376,6 +376,10 @@ class CharacterRevision(Generated):
     abilities: Detail
 
 
+class CreationSuggestion(Generated):
+    text: str = Field(min_length=1, max_length=5000)
+
+
 class CharacterDraft(Generated):
     category: Literal["protagonist", "important", "supporting"]
     gender: Literal["男", "女"] | None = None

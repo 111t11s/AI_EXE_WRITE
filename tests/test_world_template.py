@@ -131,3 +131,42 @@ def test_world_template_parse_runs_as_task(novel, monkeypatch):
     assert detail["status"] == "completed", detail
     assert detail["result"]["template"]["core_concept"] == "潮汐城市"
 
+
+
+def test_creation_form_maps_fields_to_worldbuilding_task(novel, monkeypatch):
+    from api import novel_assistant_api as assistant_api
+    captured = {}
+
+    async def fake_confirm(state, outline_theme, model, world_template, title):
+        captured["values"] = dict(state.values)
+        captured["template"] = dict(world_template)
+        captured["title"] = title
+        return {"ok": True}
+
+    monkeypatch.setattr(assistant_api._assistant, "confirm", fake_confirm)
+    payload = {
+        "planning_type": "medium", "target_word_count": 300000,
+        "audience": "female", "genres": ["仙侠"], "tags": ["复仇", "群像"],
+        "styles": ["冷峻克制"], "perspective": "third", "chapters": 50,
+        "worldview": "九州修行世界，力量来自牵挂", "cheat": "可看见他人的牵挂线",
+        "main_plot": "主角追查师门旧案，逐步揭开九州遗忘真相",
+        "characters": "沈青崖：克制多疑的寻脉者；阿箬：守渡人",
+        "synopsis": "少年为留住祖母，踏上对抗遗忘的旅程",
+        "title": "雪岭寄名", "requirements": "冷峻、克制",
+    }
+    response = novel["client"].post("/api/v1/novel-assistant/from-form/tasks", json=payload,
+                                    headers=novel["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    import time
+    for _ in range(100):
+        detail = novel["client"].get(f"/api/v1/generation-jobs/{job_id}", headers=novel["headers"]["writer"]).json()
+        if detail["status"] != "running":
+            break
+        time.sleep(0.02)
+    assert detail["status"] == "completed", detail
+    assert captured["template"]["target_word_count"] == 300000
+    assert captured["template"]["genre"] == "仙侠"
+    assert captured["values"]["creation_form"]["chapters"] == 50
+    assert captured["values"]["creation_form"]["main_plot"].startswith("主角追查")
+    assert detail["request"]["creation_form"]["title"] == "雪岭寄名"

@@ -352,3 +352,38 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .novel-plan-foot{text-align:center;color:var(--muted);font-size:.76rem;margin-top:1px}
 .novel-plan-context{margin:-2px 0 10px;padding:9px 13px;border:1px solid #dfd3fa;border-radius:10px;background:linear-gradient(110deg,#f3efff,#edf5ff);color:#5f4c9e;font-size:.82rem;font-weight:650;text-align:center}
 @media(max-width:760px){.novel-plan-dialog{width:calc(100% - 16px)}.novel-plan-card{grid-template-columns:minmax(0,1fr) 72px;padding:14px;min-height:0}.novel-plan-art{width:62px;height:62px;font-size:1.9rem;border-radius:18px}.novel-plan-step,.novel-plan-fit{font-size:.72rem}.topline-new{margin-left:4px;padding-inline:9px}.topline-note{display:none}}
+/* 新建作品表单：参考全民作家的作品创建页 */
+.create-work-dialog{width:min(980px,calc(100% - 28px))}
+.create-work-body{display:grid;gap:12px}
+#create-work-form{display:grid;gap:9px}
+.create-row{display:grid;grid-template-columns:150px minmax(0,1fr);align-items:start;gap:14px;min-width:0}
+.create-label{padding-top:9px;color:#34313d;font-size:.84rem;font-weight:650;text-align:right;line-height:1.4}
+.create-label.required::before{content:'*';color:#d4473e;margin-right:3px;font-weight:800}
+.create-label em{font-style:normal;color:#d4473e;font-weight:500;font-size:.75rem}
+.create-control{min-width:0;display:grid;gap:4px}
+.create-control>input,.create-control>textarea{width:100%;background:#f7f7f8;border-color:#e6e5eb;border-radius:7px;padding:9px 11px;font-size:.82rem}
+.create-control>textarea{min-height:74px;resize:vertical}
+.create-row-text .create-control>textarea{min-height:78px}
+.create-textarea-wrap{position:relative;min-width:0}
+.create-textarea-wrap textarea{width:100%;min-height:78px;padding:9px 105px 9px 11px;background:#f7f7f8;border-color:#e6e5eb;border-radius:7px;font-size:.82rem;resize:vertical}
+.ai-help{position:absolute;right:6px;top:6px;border:1px solid #4d9bf5;border-radius:6px;background:#eff7ff;color:#2f7fe0;padding:4px 8px;font-size:.7rem;font-weight:700;white-space:nowrap}
+.ai-help:hover:enabled{background:#e1f0ff;border-color:#287bd8}
+.field-hint{color:#8a8792;font-size:.7rem;line-height:1.45;text-align:right}
+.radio-row{display:flex;flex-wrap:wrap;align-items:center;gap:14px;min-height:38px;font-size:.8rem;color:#4b4854}
+.radio-row label{display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.radio-row input{accent-color:#2f7fe0;width:15px;height:15px}
+.tag-field{display:grid;gap:6px;min-width:0}
+.tag-add{display:flex;align-items:center;gap:8px;min-width:0}
+.tag-add input{flex:1;min-width:0;background:#f7f7f8;border-color:#e6e5eb;border-radius:7px;padding:7px 10px;font-size:.8rem}
+.tag-add-button{border:0;background:transparent;color:#2f7fe0;font-size:.78rem;font-weight:700;white-space:nowrap;padding:5px 0}
+.tag-add-button:hover{color:#185eb5;text-decoration:underline}
+.tag-list{display:flex;flex-wrap:wrap;gap:5px}
+.tag-chip{display:inline-flex;align-items:center;gap:4px;border-radius:999px;background:#eaf4ff;color:#2368b9;padding:4px 8px 4px 10px;font-size:.73rem}
+.tag-remove{border:0;background:transparent;color:#5d96d2;font-size:.9rem;line-height:1;padding:0 1px}
+.tag-remove:hover{color:#b33f38}
+.create-warning{margin:4px 0 2px;border:1px solid #f3c8c4;border-radius:8px;background:#fff0ee;color:#c33e35;padding:9px 12px;font-size:.74rem;line-height:1.6}
+.create-work-foot{display:flex;justify-content:flex-end;gap:9px;padding-top:4px}
+.create-work-foot .primary{min-width:128px;background:linear-gradient(110deg,#3f91ff,#246fe0);border:0}
+.create-work-foot .primary:hover:enabled{background:linear-gradient(110deg,#3384f5,#1d63d2)}
+@media(max-width:760px){.create-work-dialog{width:calc(100% - 16px)}.create-row{grid-template-columns:minmax(0,1fr);gap:4px}.create-label{text-align:left;padding-top:2px}.create-work-foot{display:grid;grid-template-columns:1fr}.create-work-foot .button{width:100%}.create-textarea-wrap textarea{padding-right:95px}}
+.create-title-wrap{position:relative}.create-title-wrap input{width:100%;padding-right:96px}.static-ai{top:50%;transform:translateY(-50%)}

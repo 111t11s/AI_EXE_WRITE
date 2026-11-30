@@ -14,7 +14,8 @@ from agents.webnovel_skills import webnovel_skill_prompt
 from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport,
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
-                                 TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision)
+                                 TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
+                                 CreationSuggestion)
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -118,6 +119,14 @@ CHARACTER_PROFILES = WritingRole(
     CharacterProfileList, (),
 )
 
+CREATION_SUGGESTER = WritingRole(
+    "作品设定补全助手",
+    "根据作品创建表单中已有的题材、标签、文笔风格、视角、主线剧情、角色和作品简介，为指定字段补写一段可直接使用的中文内容。"
+    "只补写 context.field 指定的字段，不改变其他设定；不要写解释、标题或 Markdown；建议要具体、可执行，并与已有内容保持一致。"
+    "worldview 补世界规则、时代和舞台；cheat 补金手指的能力、限制和代价；main_plot 补主线目标、冲突升级和阶段结果；"
+    "characters 补主要人物的身份、性格、目标和关系；synopsis 补适合展示的作品简介。输出 CreationSuggestion JSON。",
+    CreationSuggestion, (),
+)
 WORLD_BUILDER = WritingRole(
     "世界观架构师",
     "根据 project 中已有的题材、时代背景、基调、篇幅、全书预期字数、故事前提和主角目标，"

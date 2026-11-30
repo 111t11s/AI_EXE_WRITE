@@ -2,6 +2,8 @@
 
 from uuid import uuid4
 
+from typing import Literal
+
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -51,6 +53,91 @@ class NovelFromTemplateRequest(BaseModel):
     world_template: dict[str, object]
     title: str | None = Field(default=None, max_length=200)
     model: str | None = Field(default=None, max_length=40)
+
+
+class CreationSuggestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    field: Literal["worldview", "cheat", "main_plot", "characters", "synopsis", "title"]
+    form: dict[str, object] = Field(default_factory=dict)
+    model: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/creation-suggest", summary="为新作品表单字段提供 AI 帮写内容")
+async def creation_suggest(request: CreationSuggestRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    context = {"field": request.field, "form": request.form}
+    result = await generate(agents.CREATION_SUGGESTER, context,
+                            WritingInput(model=request.model))
+    return {"text": result.text}
+
+
+class NovelCreationForm(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    planning_type: Literal["short", "medium", "long"] = "medium"
+    target_word_count: int = Field(default=0, ge=0, le=100_000_000)
+    audience: Literal["male", "female", "neutral"] = "neutral"
+    genres: list[str] = Field(min_length=1, max_length=10)
+    tags: list[str] = Field(min_length=1, max_length=20)
+    styles: list[str] = Field(min_length=1, max_length=20)
+    perspective: Literal["first", "third"] = "third"
+    chapters: int = Field(default=20, ge=1, le=50)
+    worldview: str = Field(default="", max_length=5000)
+    cheat: str = Field(default="", max_length=5000)
+    main_plot: str = Field(min_length=1, max_length=20000)
+    characters: str = Field(min_length=1, max_length=10000)
+    synopsis: str = Field(min_length=1, max_length=3000)
+    title: str = Field(min_length=1, max_length=150)
+    requirements: str = Field(default="", max_length=5000)
+    model: str | None = Field(default=None, max_length=40)
+
+
+def creation_form_values(form: NovelCreationForm) -> tuple[WorldTemplate, dict[str, object]]:
+    genre = "、".join(dict.fromkeys(form.genres))
+    style = "、".join(dict.fromkeys(form.styles))
+    audience = {"male": "男频", "female": "女频", "neutral": "无性别偏向"}[form.audience]
+    perspective = "第一人称" if form.perspective == "first" else "第三人称"
+    core = (form.synopsis or form.main_plot).strip()
+    special = (form.cheat or form.worldview or core).strip()
+    template = WorldTemplate(
+        target_word_count=form.target_word_count,
+        core_concept=core[:1000],
+        special_feature=special[:1000],
+        genre=genre[:80],
+        tone=(f"{style}；{audience}；{perspective}" if style else f"{audience}；{perspective}")[:200],
+        main_regions="、".join(dict.fromkeys(form.tags))[:500],
+        allowed=form.worldview[:2000],
+        power_core=form.cheat[:2000],
+    )
+    values = {
+        "genre": genre or "综合",
+        "setting": (form.worldview or form.synopsis)[:500],
+        "power_system": form.worldview[:500],
+        "cheat": form.cheat[:500] or "无",
+        "protagonist": form.characters[:2000],
+        "goal": form.main_plot[:500],
+        "tone": (style or "由作品设定确定")[:200],
+        "length": f"{form.target_word_count} 字" if form.target_word_count else "长篇",
+        "creation_form": form.model_dump(mode="json"),
+    }
+    return template, values
+
+
+@router.post("/from-form/tasks", status_code=202, summary="按作品创建表单新建小说")
+async def start_novel_from_form(form: NovelCreationForm, user: CurrentAccount):
+    template, values = creation_form_values(form)
+    session_id = uuid4().hex
+    state = ConversationState(account_id=user.id, values=values)
+    _sessions[session_id] = state
+    payload = template.model_dump(mode="json")
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"worldbuilding:form:{session_id}", kind="worldbuilding",
+        title="按创建表单生成小说", resource_id=session_id,
+        request={"creation_form": form.model_dump(mode="json"), "world_template": payload,
+                 "title": form.title, "model": form.model},
+        operation=lambda: _assistant.confirm(state, "development", form.model, payload, form.title)).summary()
 
 
 @router.post("/from-template/tasks", status_code=202, summary="按结构化世界观模板新建小说")
