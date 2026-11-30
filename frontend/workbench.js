@@ -2931,20 +2931,36 @@ function profileProgress(progress) {
 async function loadOutline(id, preferredVolume) {
   const token = key('outline');
   key('volume');
-  Object.assign(state, {outline: state.outlines.find((row) => row.id === id), volumes: null, volume: null, volumePage: 0,
-    beats: null, volumeCast: null, volumeChapters: null, outlineError: null});
+  Object.assign(state, {outlines: state.outlines || [], outline: null, volumes: null, volume: null,
+    volumePage: 0, beats: null, volumeCast: null, volumeChapters: null, outlineError: null});
   render();
   try {
-    const volumes = await allRows('/outline-volumes', {outline_id: id});
+    let outlines = [...(state.outlines || [])];
+    if (id && !outlines.some(row => row.id === id)) {
+      const row = await api(`/outlines/${id}`);
+      outlines = [row, ...outlines];
+    }
+    const byNumber = new Map();
+    for (const outline of outlines) {
+      const rows = await allRows('/outline-volumes', {outline_id: outline.id});
+      for (const row of rows) {
+        const number = Number(row.volume_number);
+        if (!byNumber.has(number)) byNumber.set(number, row);
+      }
+    }
     if (!current('outline', token)) return;
+    const volumes = [...byNumber.values()].sort((left, right) =>
+      Number(left.volume_number) - Number(right.volume_number));
+    state.outlines = outlines;
+    state.outline = outlines.find(row => row.id === id) || outlines[0] || null;
     state.volumes = volumes;
-    const next = volumes.find((item) => item.id === preferredVolume) ?? volumes[0];
-    // Keep the requested volume visible by opening the page that contains it.
-    state.volumePage = next ? Math.floor(volumes.indexOf(next) / volumePageSize) : 0;
-    if (next) await loadVolume(next.id);
-    else render();
+    state.volume = null;
+    render();
   } catch (error) {
-    if (current('outline', token)) { state.outlineError = error.message; render(); }
+    if (current('outline', token)) {
+      state.outlineError = error.message;
+      render();
+    }
   }
 }
 
@@ -3004,16 +3020,15 @@ function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
     '先规划第一卷主题，再生成单卷大纲；剧情节点会一并保存。' : '需要先为项目设置唯一的当前世界观。', create);
-  const versionSelect = element('select', {'aria-label': '大纲版本', change: (event) => loadOutline(Number(event.target.value))},
-    state.outlines.map((row) => element('option', {value: row.id, selected: state.outline?.id === row.id},
-      `版本 ${row.version_no} · ${statusNames[row.status] ?? '未知状态'}`)));
-  const header = panel('大纲版本', state.outline ? details(['本卷摘要', state.outline.summary],
-    ['核心冲突', state.outline.central_conflict], ['主题', state.outline.themes]) : muted('正在读取大纲…'), null,
-  actions(versionSelect, state.outline ? mutationButton('重写本卷大纲', () => outlineRewriteDialog(state.outline), 'secondary',
-    state.busy || state.worlds.length !== 1 || !state.volumes?.length) : null, create));
-  if (state.outlineError) return stack(header, empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline.id))));
+  const summary = state.outline
+    ? details(['本卷摘要', state.outline.summary], ['核心冲突', state.outline.central_conflict],
+      ['主题', state.outline.themes])
+    : muted('正在读取大纲…');
+  const header = panel('全部大纲', summary, '所有分卷合并展示，不再区分大纲版本', actions(create));
+  if (state.outlineError) return stack(header, empty('分卷读取失败', state.outlineError,
+    button('重试', () => loadOutline(state.outline?.id))));
   if (!state.volumes) return stack(header, empty('正在读取分卷', '请稍候。'));
-  if (!state.volumes.length) return stack(header, empty('这一版没有分卷', '可生成新大纲，或通过接口补充分卷。'));
+  if (!state.volumes.length) return stack(header, empty('还没有分卷', '可生成新一卷大纲。'));
   const cards = element('div', {class: 'compact-card-grid'}, ...state.volumes.map(volume =>
     element('button', {type: 'button', class: 'compact-card', click: () => openVolumeDetail(volume)},
       element('strong', {}, `第 ${volume.volume_number} 卷 · ${volume.title}`),
