@@ -235,6 +235,19 @@ class BeatDraft(Generated):
     foreshadowing: str = Field(default="", max_length=4000)
 
 
+class OutlineSuggestion(Generated):
+    volume_theme: str = Field(min_length=1, max_length=500)
+    plot_progression: str = Field(min_length=1, max_length=4000)
+    rationale: str = Field(default="", max_length=1200)
+
+
+class OutlineSuggestRequest(WritingInput):
+    volume_number: int = Field(default=1, ge=1, le=1000)
+    volume_theme: str = Field(default="", max_length=500)
+    target_word_min: int = Field(default=0, ge=0, le=10_000_000)
+    target_word_max: int = Field(default=0, ge=0, le=10_000_000)
+
+
 class OutlineForeshadow(Generated):
     title: Title
     category: str = Field(default="other", max_length=32)

@@ -33,7 +33,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   settingHistory: null, settingReport: null, settingLoading: false,
   expansionNote: '保留已有核心概念和力量来源，只补充细节，不要重新拆题。',
   analysisFiles: [], analysisHistory: null, analysisReport: null, analysisLibrary: null,
-  analysisLoading: false, analysisError: null, analysisNote: '重点看人物出场、职阶体系和对话节奏',
+  analysisLoading: false, analysisError: null, analysisNote: '重点看剧情结构、人物动机、情节转折、情绪和人物描写',
   analysisText: '', analysisCandidates: [], analysisCategory: 'all',
   trendSearchLoading: false, trendsGenre: '都市、玄幻、言情、悬疑等网文类型', trendsAudience: '关注热门网络小说的读者',
   trendsNote: '根据上传文本提炼可写题材；不得照搬原文、原有人物或情节。',
@@ -1564,8 +1564,8 @@ async function analyzeNovel() {
   }
 }
 
-const analysisDimensionLabels = {character: '人物构造', profession: '职介构造', world: '世界构造',
-  plot: '剧情构造', prose: '文笔写法'};
+const analysisDimensionLabels = {plot: '剧情构造', character: '人物构造', story: '情节构造',
+  emotion: '情绪刻画', description: '人物描述', profession: '职介构造', world: '世界构造', prose: '文笔写法'};
 const analysisConfidenceLabels = {high: '证据充分', medium: '线索明确', low: '仅作候选'};
 
 function analysisView() {
@@ -1590,7 +1590,7 @@ function analysisView() {
     actions(button('清空文件', () => { state.analysisFiles = []; render(); }, 'secondary'))) :
     muted('还没有选择章节文件。');
   const note = element('textarea', {maxlength: 2000, rows: 3,
-    placeholder: '可指定重点，例如：重点看人物出场、职阶体系和对话节奏'}, state.analysisNote);
+    placeholder: '可指定重点，例如：重点看剧情结构、人物动机、情节转折、情绪和人物描写'}, state.analysisNote);
   note.addEventListener('input', event => { state.analysisNote = event.target.value; });
   const pasted = element('textarea', {maxlength: 25000, rows: 8,
     placeholder: '也可以直接粘贴章节正文，最多 25,000 字符'}, state.analysisText);
@@ -1620,14 +1620,17 @@ function analysisView() {
     state.analysisError ? prose(`读取失败：${state.analysisError}`) : null),
     null, actions(button('返回书架', () => { state.screen = 'project'; render(); }, 'secondary')));
   const outputPanel = panel('输出', stack(
-    muted('每个人物/职介/世界/剧情/文笔技法都会给出：写法总结、原文证据、可复用操作。'),
+    muted('每个剧情/人物/情节/情绪/人物描述技法都会给出：写法总结、原文证据、可复用操作。'),
     actions(submit,
       button(`技法审核${state.analysisCandidates.length ? ` (${state.analysisCandidates.length})` : ''}`,
         openAnalysisReview, 'secondary'),
       button('写作技法库', openAnalysisLibrary, 'secondary')),
     muted('不属于五个固定维度的写法会进入待审核候选；审核通过后进入技法表，并成为后续拆解的新维度。')), '给出可直接复用的写法。');
   return element('div', {}, stack(
-    panel('小说拆解', muted('上传小说章节或直接粘贴正文，系统只从这段文本中提取有原文证据的写法：人物、职介、世界、剧情、文笔。材料不足的维度会明确标注，不臆造设定。')),
+    panel('小说拆解', stack(
+      element('h2', {class: 'analysis-headline'}, '把好写法，拆成能复用的技法'),
+      muted('上传小说章节或直接粘贴正文，系统主要从以下五个维度提取有原文证据的写法；材料不足的维度会明确标注，不臆造设定。'),
+      element('div', {class: 'hero-meta analysis-dimensions'}, ...['剧情构造', '人物构造', '情节构造', '情绪刻画', '人物描述'].map(label => pill(label))))),
     element('div', {class: 'layout'}, uploadPanel, outputPanel),
     history));
 }
@@ -3263,6 +3266,72 @@ async function outlineDialog() {
     extra: element('p', {class: 'notice'}, '大纲只规划本卷剧情结构，不设置伏笔数量；伏笔由章节规划根据剧情写入伏笔表。'),
     taskPath: `/writing/projects/${id}/outline/tasks`,
   });
+  attachOutlineSuggestButton(id, nextVolumeNumber);
+}
+
+function attachOutlineSuggestButton(projectId, volumeNumber) {
+  const theme = document.querySelector('#action-fields textarea[name=volume_theme]');
+  const progression = document.querySelector('#action-fields textarea[name=plot_progression]');
+  if (!theme || !progression) return;
+  const themeField = theme.closest('label');
+  const progressionField = progression.closest('label');
+  themeField.classList.add('ai-field');
+  progressionField.classList.add('ai-field');
+
+  const addButton = (field, text) => {
+    const status = muted('');
+    const button = element('button', {type: 'button', class: 'ai-help outline-ai'}, text);
+    field.append(button, status);
+    return {button, status};
+  };
+  const themeHelp = addButton(themeField, '✦ AI帮写');
+  const plotHelp = addButton(progressionField, '✦ AI帮写');
+
+  theme.addEventListener('input', () => theme.classList.remove('input-invalid'));
+
+  const requestSuggestion = async (target, help, requireTheme) => {
+    const currentTheme = theme.value.trim();
+    if (requireTheme && !currentTheme) {
+      theme.classList.add('input-invalid');
+      theme.focus();
+      help.status.textContent = '请先填写本卷大纲主题，再生成剧情规划。';
+      notify('请先填写本卷大纲主题，再使用剧情规划 AI帮写。', 'error', 4000);
+      return;
+    }
+    const number = Number(document.querySelector('#action-fields [name=volume_number]')?.value) || volumeNumber;
+    const min = Number(document.querySelector('#action-fields [name=target_word_min]')?.value) || 0;
+    const max = Number(document.querySelector('#action-fields [name=target_word_max]')?.value) || 0;
+    const instruction = document.querySelector('#action-fields [name=instruction]')?.value || '';
+    const original = help.button.textContent;
+    help.button.disabled = true;
+    help.button.textContent = '正在读取上一卷…';
+    help.status.textContent = '';
+    try {
+      const result = await post(`/writing/projects/${projectId}/outline/suggest`, {
+        volume_number: number, volume_theme: currentTheme, target_word_min: min, target_word_max: max,
+        instruction, ...(state.modelChoice ? {model: state.modelChoice} : {}),
+      });
+      if (target === 'theme' || target === 'both') {
+        theme.value = result.volume_theme || currentTheme;
+        theme.dispatchEvent(new Event('input'));
+      }
+      progression.value = result.plot_progression || '';
+      progression.dispatchEvent(new Event('input'));
+      help.status.textContent = target === 'progression'
+        ? '已按本卷主题补全剧情进展，请核对后生成。'
+        : '已根据上一卷大纲和章节规划补全，请核对后生成。';
+      notify(target === 'progression' ? 'AI 已补全本卷剧情进展。' : 'AI 已补全本卷主题和剧情进展。');
+    } catch (error) {
+      help.status.textContent = `AI帮写失败：${error.message}`;
+      notify(`AI帮写失败：${error.message}`, 'error');
+    } finally {
+      help.button.disabled = false;
+      help.button.textContent = original;
+    }
+  };
+
+  themeHelp.button.onclick = () => requestSuggestion('both', themeHelp, false);
+  plotHelp.button.onclick = () => requestSuggestion('progression', plotHelp, true);
 }
 
 function exportDialog() {
@@ -3778,12 +3847,12 @@ $('close-create-work').onclick = () => createWorkDialog.close();
 $('cancel-create-work').onclick = () => createWorkDialog.close();
 createWorkDialog.addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
 $('create-work-form').addEventListener('submit', submitCreateWork);
-for (const kind of ['genres', 'tags', 'styles']) {
-  $(`create-${kind}`).addEventListener('keydown', (event) => {
-    if (event.key === 'Enter') { event.preventDefault(); addCreateWorkTag(kind); }
-  });
-  document.querySelector(`[data-add-tag=${kind}]`).onclick = () => addCreateWorkTag(kind);
+for (const button of document.querySelectorAll('[data-open-tag]')) {
+  button.onclick = () => openTagPicker(button.dataset.openTag);
 }
+$('close-tag-picker').onclick = () => $('tag-picker-dialog').close();
+$('tag-picker-dialog').addEventListener('cancel', (event) => { if (state.busy) event.preventDefault(); });
+$('confirm-tag-picker').onclick = confirmTagPicker;
 for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
   'create-synopsis', 'create-requirements']) {
   const input = $(id);
@@ -3867,6 +3936,92 @@ function chooseNovelPlan(plan) {
 }
 
 const createWorkTagState = {genres: [], tags: [], styles: []};
+const tagPickerData = {
+  genres: {
+    title: '小说题材', limit: 1, placeholder: '请输入自定义类型',
+    tabs: ['玄幻', '奇幻', '武侠', '仙侠', '都市', '历史', '军事'],
+    groups: {
+      '玄幻': ['东方玄幻', '王朝争霸', '异世大陆', '异术超能', '远古神话', '高武世界', '转世重生', '西方玄幻'],
+      '奇幻': ['奇妙魔法', '魔法', '史诗奇幻', '诡秘', '异界', '神话'],
+      '武侠': ['传统武侠', '江湖恩怨', '国术', '武侠幻想', '浪子异侠'],
+      '仙侠': ['修真文明', '幻想修仙', '现代修真', '神话修真', '古典仙侠', '奇幻仙侠'],
+      '都市': ['都市生活', '都市异能', '青春校园', '娱乐明星', '商战职场', '官场沉浮'],
+      '历史': ['架空历史', '历史传记', '穿越历史', '王朝争霸'],
+      '军事': ['战争幻想', '谍战特工', '军旅生涯', '抗战烽火'],
+    },
+  },
+  tags: {
+    title: '小说标签', limit: 20, placeholder: '请输入自定义标签，多个标签之间请用逗号隔开',
+    tabs: ['故事背景', '故事元素', '情节标签', '热词推荐', '女主身份', '女主人设'],
+    groups: {
+      '故事背景': ['修仙世界', '末世基地市', '古代江湖', '现代校园', '都市娱乐', '商业职场', '古代王朝', '架空历史', '平行时空', '女尊男卑', 'abo世界', '上古神话', '商周', '秦汉', '唐宋', '盛唐', '北宋', '架空古代'],
+      '故事元素': ['直播文', '聊天群文', '灵气复苏', '废土末世', '逆袭打脸', '悬疑探案', '末日求生', '无限流闯关', '快穿任务', '系统签到', '秘境探险', '甜宠无虐', '双向救赎', '相爱相杀', '师徒恋', '伪骨科', '双洁文', '权谋斗争'],
+      '情节标签': ['逆袭打脸', '重生复仇', '穿书自救', '咸鱼翻身', '死对头', '替身文学', '暗恋', '青梅竹马', '一见钟情', '双向奔赴', '扮猪吃虎', '打脸', '真假千金', '女性觉醒', '空间', '系统', '古穿今', '清穿'],
+      '热词推荐': ['真假千金', '斩神', '奶爸', '迪化', '神豪', '绝地逃生', '地下城', '迷雾求生', '电竞', '大秦', '大唐', '大明', '北宋', '惊悚游戏', '游戏主播', '甄嬛衍生', '还珠衍生', '神奇宝贝'],
+      '女主身份': ['满级大佬', '假死重生女', '被废太子妃', '废妃之女', '民间乞丐女', '流浪少女', '复仇者', '女主逆袭', '毒妃', '妖妃', '嫡女', '庶女', '贵女', '千金', '真假千金', '孤儿', '弃妇', '寡妇'],
+      '女主人设': ['冷艳', '神医', '毒医', '团宠', '马甲', '满级', '大佬', '腹黑', '病娇', '玄学', '锦鲤', '学霸', '影后', '女帝'],
+    },
+  },
+  styles: {
+    title: '小说风格（可多选）', limit: 20, placeholder: '请输入自定义风格', tabs: [],
+    groups: {'': ['不限风格', '网络热梗', '幽默风趣', '简单明了', '现实写实', '口语化', '冷峻克制', '温情治愈', '轻松日常', '豪放大气', '清新自然', '丧系幽默', '平实自然', '质朴流畅', '清水文风', '口语化自然', '吐槽风', '小白风']},
+  },
+};
+let tagPickerKind = 'genres';
+let tagPickerTab = '玄幻';
+let tagPickerSelection = new Set();
+
+function openTagPicker(kind) {
+  tagPickerKind = kind;
+  const config = tagPickerData[kind];
+  tagPickerTab = config.tabs[0] || '';
+  tagPickerSelection = new Set(createWorkTagState[kind]);
+  $('tag-picker-title').textContent = config.title;
+  $('tag-picker-custom').value = '';
+  $('tag-picker-custom').placeholder = config.placeholder;
+  renderTagPicker();
+  $('tag-picker-dialog').showModal();
+}
+
+function renderTagPicker() {
+  const config = tagPickerData[tagPickerKind];
+  const tabs = $('tag-picker-tabs');
+  tabs.hidden = !config.tabs.length;
+  tabs.replaceChildren(...config.tabs.map(tab =>
+    element('button', {type: 'button', class: 'tag-picker-tab',
+      'aria-current': tab === tagPickerTab ? 'page' : 'false',
+      click: () => { tagPickerTab = tab; renderTagPicker(); }}, tab)));
+  const entries = config.tabs.length ? [[tagPickerTab, config.groups[tagPickerTab] || []]]
+    : Object.entries(config.groups);
+  $('tag-picker-groups').replaceChildren(...entries.flatMap(([group, values]) => [
+    group ? element('p', {class: 'tag-picker-group-title'}, group) : null,
+    element('div', {class: 'tag-picker-options'}, ...values.map(value => {
+      const selected = tagPickerSelection.has(value);
+      return element('button', {type: 'button', class: `tag-picker-option${selected ? ' selected' : ''}`,
+        'aria-pressed': selected ? 'true' : 'false',
+        click: () => {
+          if (selected) tagPickerSelection.delete(value);
+          else if (config.limit === 1) { tagPickerSelection.clear(); tagPickerSelection.add(value); }
+          else if (tagPickerSelection.size >= config.limit) { notify(`最多选择 ${config.limit} 个。`, 'error'); return; }
+          else tagPickerSelection.add(value);
+          renderTagPicker();
+        }}, value);
+    })),
+  ].filter(Boolean)));
+  $('tag-picker-count').textContent = `${tagPickerSelection.size}/${config.limit}`;
+}
+
+function confirmTagPicker() {
+  const config = tagPickerData[tagPickerKind];
+  const values = [...tagPickerSelection];
+  for (const item of $('tag-picker-custom').value.split(/[,，、]/).map(value => value.trim()).filter(Boolean)) {
+    if (!values.includes(item)) values.push(item);
+  }
+  if (values.length > config.limit) { notify(`最多选择 ${config.limit} 个。`, 'error'); return; }
+  createWorkTagState[tagPickerKind] = values;
+  renderCreateWorkTags(tagPickerKind);
+  $('tag-picker-dialog').close();
+}
 const createWorkLabels = {genres: '题材', tags: '标签', styles: '文笔风格'};
 
 function renderCreateWorkTags(kind) {
@@ -3875,16 +4030,6 @@ function renderCreateWorkTags(kind) {
     element('span', {class: 'tag-chip'}, value,
       element('button', {type: 'button', class: 'tag-remove', 'aria-label': `移除${value}`,
         click: () => { createWorkTagState[kind].splice(index, 1); renderCreateWorkTags(kind); }}, '×'))));
-}
-
-function addCreateWorkTag(kind) {
-  const input = $(`create-${kind}`);
-  const value = input.value.trim();
-  if (!value) return;
-  if (createWorkTagState[kind].length >= 10) { notify(`最多添加 10 个${createWorkLabels[kind]}。`, 'error'); return; }
-  if (!createWorkTagState[kind].includes(value)) createWorkTagState[kind].push(value);
-  input.value = '';
-  renderCreateWorkTags(kind);
 }
 
 function createWorkDraft() {
@@ -3916,8 +4061,8 @@ function openCreateWorkDialog(plan = null) {
   createWorkTagState.tags = [];
   createWorkTagState.styles = [];
   for (const kind of ['genres', 'tags', 'styles']) renderCreateWorkTags(kind);
-  for (const id of ['create-genres', 'create-tags', 'create-styles', 'create-worldview', 'create-cheat',
-    'create-main-plot', 'create-characters', 'create-synopsis', 'create-title', 'create-requirements']) {
+  for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
+    'create-synopsis', 'create-title', 'create-requirements']) {
     $(id).value = '';
   }
   $('create-chapters').value = String(activePlan?.id === 'short' ? 20 : 50);

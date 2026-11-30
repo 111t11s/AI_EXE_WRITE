@@ -3,7 +3,7 @@ from sqlalchemy import func, insert, select, update
 from agents import writing_agents as agents
 from api.novel_tables import tables
 from api.writing_schemas import (BeatDraft, ChapterPlan, ChapterPlanDraft, OutlineDraft,
-                                 OutlineForeshadow, VolumeDraft)
+                                 OutlineForeshadow, OutlineSuggestion, VolumeDraft)
 from db.foreshadows import foreshadow
 from db.foreshadow_chapters import foreshadow_chapter
 from db.chapter_characters import chapter_character
@@ -224,3 +224,28 @@ def test_chapter_plan_allocates_supporting_cast(novel, monkeypatch):
         rows = connection.execute(select(chapter_character).where(
             chapter_character.c.chapter_id == chapter_id)).mappings().all()
     assert [row["character_id"] for row in rows] == [character_id]
+
+
+def test_outline_suggest_reads_previous_volume_and_chapter_plan(novel, monkeypatch):
+    captured = {}
+    novel["create"]("chapters", project_id=novel["project"], volume_id=novel["volume"],
+                   chapter_number=1, title="上卷终章", summary="主角在雪岭夺回旧票，但发现幕后还有第三股势力。",
+                   status="planned")
+
+    def fake_generate(role, context, profile=None):
+        assert role is agents.OUTLINE_SUGGESTER
+        captured["previous"] = context["previous_volume"]
+        captured["chapters"] = context["previous_chapter_plan"]
+        return OutlineSuggestion(volume_theme="主角追查第三股势力，进入旧港地下拍卖会，",
+                                 plot_progression="前半卷追查旧票来源；中段进入拍卖会；卷末夺回线索但暴露身份。",
+                                 rationale="承接上卷结尾")
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = novel["client"].post(
+        f"/api/v1/writing/projects/{novel['project']}/outline/suggest",
+        json={"volume_number": 2, "target_word_min": 30000, "target_word_max": 50000},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["volume_theme"].startswith("主角追查")
+    assert captured["previous"]["volume_number"] == 1
+    assert captured["chapters"][0]["summary"].startswith("主角在雪岭")

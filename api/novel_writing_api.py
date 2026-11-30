@@ -35,6 +35,7 @@ from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
 from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
+    OutlineSuggestRequest,
     FORESHADOW_CATEGORY_LABELS,
     ReviewReport, WritingInput,
     CoreCharacterRequest, SupportingCharacterRequest, CharacterReceipt, WorldGenerateRequest,
@@ -865,6 +866,53 @@ async def write_batch_draft(project_id: RowId, payload: BatchDraftRequest,
                             user: CurrentAccount, engine: Database):
     await run_in_threadpool(validate_batch_chapters, engine, project_id, payload.chapter_ids, user.id)
     return await write_batch_drafts(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline/suggest", summary="读取上一卷大纲和章节规划，AI 续写新一卷规划")
+async def suggest_next_outline(project_id: RowId, payload: OutlineSuggestRequest,
+                               user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    outline, volume = tables["novel_outline"], tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        project = connection.execute(select(tables["novel_project"]).where(
+            tables["novel_project"].c.id == project_id)).mappings().one()
+        previous = connection.execute(
+            select(volume).join(outline, volume.c.outline_id == outline.c.id).where(
+                outline.c.project_id == project_id,
+                volume.c.volume_number < payload.volume_number,
+            ).order_by(volume.c.volume_number.desc()).limit(1)).mappings().first()
+        if previous is None:
+            raise HTTPException(409, "还没有上一卷大纲，请先生成上一卷后再使用 AI 帮写")
+        beats = connection.execute(select(tables["novel_plot_beat"]).where(
+            tables["novel_plot_beat"].c.volume_id == previous["id"]).order_by(
+            tables["novel_plot_beat"].c.sort_order)).mappings().all()
+        chapters = connection.execute(select(tables["novel_chapter"]).where(
+            tables["novel_chapter"].c.volume_id == previous["id"]).order_by(
+            tables["novel_chapter"].c.chapter_number)).mappings().all()
+        foreshadows = connection.execute(select(foreshadow_db.foreshadow).where(
+            foreshadow_db.foreshadow.c.project_id == project_id,
+            foreshadow_db.foreshadow.c.status.notin_(("abandoned",))).order_by(
+            foreshadow_db.foreshadow.c.id)).mappings().all()
+        characters = connection.execute(select(tables["novel_character"]).where(
+            tables["novel_character"].c.project_id == project_id).order_by(
+            tables["novel_character"].c.id)).mappings().all()
+    context = {
+        "project": {key: project.get(key) for key in ("id", "title", "genre", "setting", "tone", "target_word_count", "premise", "protagonist_goal")},
+        "previous_volume": {key: previous.get(key) for key in (
+            "id", "volume_number", "title", "summary", "protagonist_goal", "main_conflict", "climax",
+            "ending_hook", "plot_progression", "target_word_min", "target_word_max")},
+        "previous_plot_beats": [{"title": row["title"], "summary": row["summary"], "foreshadowing": row["foreshadowing"]}
+                                 for row in beats],
+        "previous_chapter_plan": [{"chapter_number": row["chapter_number"], "title": row["title"],
+                                    "summary": row["summary"][:1200], "status": row["status"]}
+                                   for row in chapters],
+        "foreshadows": [{"id": row["id"], "title": row["title"], "status": row["status"],
+                          "summary": row["summary"], "details": row["details"][:1200]} for row in foreshadows],
+        "characters": [{"id": row["id"], "name": row["name"], "role": row["role"],
+                         "summary": row["summary"]} for row in characters],
+        "requested_volume": payload.model_dump(mode="json"),
+    }
+    return await generate(agents.OUTLINE_SUGGESTER, context, payload)
 
 
 @router.post("/outlines/{outline_id}/rewrite", response_model=OutlineReceipt, status_code=201, summary="重写大纲并保存为新版本")

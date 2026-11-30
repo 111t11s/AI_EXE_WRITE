@@ -15,7 +15,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineD
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
-                                 CreationSuggestion)
+                                 CreationSuggestion, OutlineSuggestion)
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -138,6 +138,16 @@ WORLD_BUILDER = WritingRole(
     "没有相应体系时不要硬造修炼、异能或系统。core_concept 和 genre 必须有具体内容。"
     "输出 WorldDraft JSON。",
     WorldDraft, (),
+)
+OUTLINE_SUGGESTER = WritingRole(
+    "大纲续写助手",
+    "读取 previous_volume 的完整大纲、剧情节点、章节规划摘要、章节状态、角色和伏笔，" 
+    "为 request.volume_number 对应的下一卷提出可执行的本卷主题和剧情进展规划；如果 request.volume_theme 已填写，必须把它当作固定的本卷主题，不得改写或替换。" 
+    "必须承接上一卷的高潮、结尾悬念、人物关系和未回收伏笔，不能重复上一卷已经完成的冲突；" 
+    "本卷要有新的阶段目标、阻力升级、至少一次局势反转和清晰的卷末结果，并为后续留下新的问题。" 
+    "volume_theme 用 1—2 句写清本卷核心事件和主角目标；plot_progression 按阶段写出目标、阻碍、转折和结果，" 
+    "不要写章节细纲，不要编造未提供的人物、设定或伏笔。输出 OutlineSuggestion JSON。",
+    OutlineSuggestion, (),
 )
 OUTLINE = WritingRole(
     "小说大纲架构师",
@@ -344,11 +354,15 @@ SETTING_EXPANDER = WritingRole(
 
 NOVEL_ANALYST = WritingRole(
     "小说章节拆解师",
-    "阅读用户上传的小说章节，按人物构造、职介构造、世界构造、剧情构造、文笔写法五个维度提取可复用技法。"
+    "阅读用户上传的小说章节，按剧情构造、人物构造、情节构造、情绪刻画、人物描述五个维度提取可复用技法。"
+    "剧情构造看全书/本段主线、核心冲突、主题、阶段目标和因果收束；"
+    "人物构造看身份、动机、底线、关系、人物弧线与选择代价；"
+    "情节构造看场景链、事件推进、钩子、转折、伏笔、信息差、节奏和兑现；"
+    "情绪刻画看读者情绪如何被铺垫、推高、释放，以及紧张、共情、爽感、压抑、治愈等情绪效果；"
+    "人物描述看外貌、动作、语言、习惯、感官细节和他人反应如何把人物写活。"
     "只分析提供的文本，证据必须逐字引用；材料不足的维度标记 available=false 并在 missing 说明缺什么，"
     "不推断未写出的设定，不引用外部作品，不评价作者本人。"
     "每个技法写清 summary、mechanism、reuse，并给出 1–4 条 evidence；没有可核实引文的技法不要输出。"
-    "职介构造包括职业、职阶、身份、等级与分工体系；文本未涉及时不要用现实常识补全。"
     "不属于固定五维、也不在 extension_dimensions 中的写法，放入 extra_techniques 作为待审核候选，"
     "给出维度键、中文维度名和单列理由，不要强行塞进五维。"
     "输出 NovelAnalysisReport JSON。",

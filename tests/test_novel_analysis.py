@@ -37,12 +37,12 @@ def report():
             NovelAnalysisDimension(dimension="character", available=True, summary="人物由动作和处境建立",
                                    techniques=[technique("character", "工具动作露底",
                                                          "林川把扳手放回工具箱，先看了看门外的雨。")]),
-            NovelAnalysisDimension(dimension="profession", available=False,
-                                   missing="文本没有展开职业等级、职责和晋升条件"),
-            NovelAnalysisDimension(dimension="world", available=False, missing="只有旧港和维修铺，缺少世界规则"),
             NovelAnalysisDimension(dimension="plot", available=True, summary="用一句判断制造危机",
                                    techniques=[technique("plot", "短判断压危机", "他知道今晚不会太平。")]),
-            NovelAnalysisDimension(dimension="prose", available=False, missing="样本太短，无法判断语言风格"),
+            NovelAnalysisDimension(dimension="story", available=False,
+                                   missing="片段只有一个场景，缺少完整的情节推进"),
+            NovelAnalysisDimension(dimension="emotion", available=False, missing="样本太短，无法判断情绪铺垫"),
+            NovelAnalysisDimension(dimension="description", available=False, missing="样本太短，无法判断人物描写"),
         ])
 
 
@@ -50,15 +50,16 @@ def test_clean_analysis_drops_unverified_and_fills_missing_dimensions():
     data = report()
     data.dimensions[0].techniques.append(technique("character", "编造的技法", "这段原文根本不存在。"))
     data.dimensions[2].available = True
-    data.dimensions[2].techniques = [technique("world", "无证据世界", "没有这条引文。")]
+    data.dimensions[2].techniques = [technique("story", "场景推进", "旧港的维修铺只剩他一个人。")]
     cleaned = analysis.clean_analysis(data, [{"name": "第一章.txt", "text": SOURCE}])
     assert cleaned is not None
     dimensions = {item.dimension: item for item in cleaned.dimensions}
     assert len(dimensions) == 5
     assert [item.name for item in dimensions["character"].techniques] == ["工具动作露底"]
-    assert dimensions["world"].available is False
-    assert dimensions["profession"].missing
-    assert sum(len(item.techniques) for item in cleaned.dimensions) == 2
+    assert dimensions["story"].available is True
+    assert dimensions["emotion"].available is False
+    assert dimensions["description"].missing
+    assert sum(len(item.techniques) for item in cleaned.dimensions) == 3
 
 
 def report_with_extra():
@@ -156,7 +157,7 @@ def test_analyze_documents_saves_report(monkeypatch):
     assert receipt.record_id is not None
     stored = analysis_db.get_report(engine, account_id, receipt.record_id)
     assert stored["technique_count"] == 2
-    assert stored["report"]["dimensions"][0]["dimension"] == "character"
+    assert stored["report"]["dimensions"][0]["dimension"] == "plot"
     techniques = analysis_db.list_techniques(engine, account_id)
     assert {item["name"] for item in techniques} == {"工具动作露底", "短判断压危机"}
 

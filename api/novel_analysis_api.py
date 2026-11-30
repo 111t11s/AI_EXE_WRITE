@@ -24,9 +24,11 @@ from db import novel_analysis as analysis_db
 
 router = APIRouter(prefix="/novel-analysis", tags=["小说拆解"])
 logger = get_logger("novel_analysis")
-FIXED_DIMENSIONS = ("character", "profession", "world", "plot", "prose")
-DIMENSION_LABELS = {"character": "人物构造", "profession": "职介构造", "world": "世界构造",
-                    "plot": "剧情构造", "prose": "文笔写法"}
+FIXED_DIMENSIONS = ("plot", "character", "story", "emotion", "description")
+DIMENSION_LABELS = {"plot": "剧情构造", "character": "人物构造", "story": "情节构造",
+                    "emotion": "情绪刻画", "description": "人物描述",
+                    # 旧报告的维度仍可展示，但不再作为固定拆解维度。
+                    "profession": "职介构造", "world": "世界构造", "prose": "文笔写法"}
 DEFAULT_INSTRUCTION = "只分析本次上传的文本，提取有原文证据的可复用写法；不要臆造未写出的设定。"
 MAX_TECHNIQUES = 12
 
@@ -134,7 +136,7 @@ def clean_analysis(report: NovelAnalysisReport, documents: list[dict],
 
 async def analyze_documents(documents: list[dict], instruction: str, model: str | None,
                             account_id: int, engine) -> NovelAnalysisReceipt:
-    emit_generation_event("status", message=f"已读取 {len(documents)} 个文件，正在拆解人物、世界、剧情与文笔…")
+    emit_generation_event("status", message=f"已读取 {len(documents)} 个文件，正在拆解剧情、人物、情节、情绪与人物描述…")
     extensions = await run_in_threadpool(analysis_db.list_dimensions, engine, account_id)
     context = {"documents": documents, "extension_dimensions": extensions}
     request = WritingInput(instruction=instruction or DEFAULT_INSTRUCTION, model=model)
