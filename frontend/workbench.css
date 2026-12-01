@@ -441,3 +441,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .task-child-head{position:sticky;top:0;z-index:3;background:var(--surface)}
 .task-stage-heading{margin:11px 0 2px;color:#6b5a9a;font-size:.72rem;font-weight:750;letter-spacing:.06em}.task-stage-heading:first-child{margin-top:0}.task-child-bar.pending span{width:0;background:#d8d2e6}.task-child-row{padding:9px 0}
 .task-child-overall{padding:0 0 11px;border-bottom:1px solid #eeeaf5}.task-child-overall .task-child-bar span{background:linear-gradient(90deg,#7d63dc,#5b8ff0)}
+.task-row-progress{height:6px;margin:9px 0 5px;border-radius:999px;background:#eeeaf5;overflow:hidden;max-width:520px}
+.task-row-progress span{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#8c78e8,#5b8ff0);transition:width .3s ease}
+.task-row-progress.running span{width:45%;animation:task-row-pulse 1.2s ease-in-out infinite alternate}
+.task-row-progress.completed span{width:100%;background:#4b9b70}
+.task-row-progress.failed span{width:100%;background:#c65c4d}
+.task-row-time{font-size:.72rem!important}
+@keyframes task-row-pulse{from{opacity:.48}to{opacity:1}}
+.task-row .actions{flex-wrap:wrap;justify-content:flex-end}

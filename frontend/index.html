@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=stage4-limit-20261202">
-  <script src="/runtime-config.js?v=stage4-limit-20261202"></script>
+  <link rel="stylesheet" href="/workbench.css?v=task-progress-20261202">
+  <script src="/runtime-config.js?v=task-progress-20261202"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=stage4-limit-20261202",
-      "/api-client.js": "/api-client.js?v=stage4-limit-20261202",
-      "/generation-stream.js": "/generation-stream.js?v=stage4-limit-20261202"
+      "/workbench.js": "/workbench.js?v=task-progress-20261202",
+      "/api-client.js": "/api-client.js?v=task-progress-20261202",
+      "/generation-stream.js": "/generation-stream.js?v=task-progress-20261202"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=stage4-limit-20261202"></script>
+  <script defer src="/bootstrap.js?v=task-progress-20261202"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -67,7 +67,7 @@
   </div>
 
   <dialog class="dialog task-child-dialog" id="task-child-dialog" aria-labelledby="task-child-title">
-    <header class="task-child-head"><div><p class="eyebrow">一致性子任务</p><h2 id="task-child-title">子任务</h2><p class="muted" id="task-child-status"></p></div><button class="icon-button" type="button" id="close-task-child" aria-label="关闭">×</button></header>
+    <header class="task-child-head"><div><p class="eyebrow" id="task-child-eyebrow">任务实时内容</p><h2 id="task-child-title">任务</h2><p class="muted" id="task-child-status"></p></div><button class="icon-button" type="button" id="close-task-child" aria-label="关闭">×</button></header>
     <div class="task-child-live"><details class="generation-thinking" id="task-child-thinking-wrap" hidden open><summary>模型思考</summary><pre id="task-child-thinking" tabindex="0"></pre></details><pre id="task-child-content" class="task-child-content" tabindex="0"></pre></div>
     <footer class="dialog-foot"><button class="button primary" type="button" id="close-task-child-foot">关闭</button></footer>
   </dialog>

@@ -166,6 +166,14 @@ function stopProgress() {
   stopTaskChildren();
 }
 
+function jobProgressBar(job) {
+  const barClass = job.status === 'completed' ? 'completed' : job.status === 'failed' ? 'failed' : 'running';
+  return element('div', {class: `task-row-progress ${barClass}`, role: 'progressbar',
+    'aria-valuemin': '0', 'aria-valuemax': '100',
+    'aria-valuenow': job.status === 'completed' ? '100' : job.status === 'failed' ? '100' : '45'},
+    element('span'));
+}
+
 function jobRow(job) {
   const project = state.projects.find(item => item.id === job.project_id);
   const projectName = project?.title || (job.kind === 'worldbuilding' ? '新小说' : '小说任务');
@@ -180,8 +188,10 @@ function jobRow(job) {
     element('label', {class: 'task-select-box', title: terminal ? `选择任务：${job.title}` : '生成中的任务完成后才能删除'}, checkbox),
     element('div', {class: 'task-row-main'}, element('strong', {}, `${projectName} · ${job.title}`),
       element('p', {class: 'muted'}, `${taskCategoryName(job.kind)} · ${jobStatuses[job.status] || '未知状态'} · ${job.message}`),
-      element('p', {class: 'muted'}, `发起时间：${new Date(job.created_at).toLocaleString()}`)),
-    actions(button('查看进度', () => openProgress(job.id)),
+      jobProgressBar(job),
+      element('p', {class: 'muted task-row-time'}, `发起时间：${new Date(job.created_at).toLocaleString()}`)),
+    actions(button('查看', () => openChildTask(job.id), 'secondary'),
+      button('查看进度', () => openProgress(job.id)),
       button('删除', () => deleteJobs([job.id]), 'danger', !terminal || state.busy)));
 }
 
@@ -911,7 +921,8 @@ function renderTaskChildren(plan, items) {
 async function loadChildTask(id, token) {
   const detail = await api(`/generation-jobs/${id}`);
   if (childTaskId !== id || childTaskToken !== token) return;
-  $('task-child-title').textContent = detail.title || '子任务';
+  $('task-child-eyebrow').textContent = detail.kind === 'consistency_stage' ? '一致性子任务' : '任务实时内容';
+  $('task-child-title').textContent = detail.title || '任务';
   $('task-child-status').textContent = `${jobStatuses[detail.status] || '进行中'} · ${detail.message || ''}`;
   const thinking = detail.thinking || '';
   $('task-child-thinking-wrap').hidden = !thinking;
@@ -933,8 +944,9 @@ async function openChildTask(id) {
   childTaskToken = token;
   if (childTaskTimer) clearInterval(childTaskTimer);
   childTaskTimer = null;
-  $('task-child-title').textContent = '子任务';
-  $('task-child-status').textContent = '正在连接子任务…';
+  $('task-child-title').textContent = '任务';
+  $('task-child-eyebrow').textContent = '任务实时内容';
+  $('task-child-status').textContent = '正在连接任务…';
   $('task-child-content').textContent = '等待模型返回内容…';
   $('task-child-thinking').textContent = '';
   $('task-child-thinking-wrap').hidden = true;
