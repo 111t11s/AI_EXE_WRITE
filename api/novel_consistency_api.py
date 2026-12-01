@@ -24,6 +24,7 @@ from api.novel_writing_api import (all_context_rows, chapter_context, character_
                                    load_context, read)
 from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
+from api.consistency_scope import (ConsistencyContextError, build_consistency_scope)
 from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, ConsistencyRequest,
                                  ConsistencyChunkReport, ConsistencyReport, ConsistencySuggestion, EntityDiscoveryReport,
                                  ExistingEntityRequest, WritingInput)
@@ -88,7 +89,7 @@ def validate_bodies(chapters):
 
 
 async def consistency_context(session, project_id, payload):
-    context, _ = await character_context(session, project_id, payload.outline_id)
+    context, _ = await character_context(session, project_id, payload.outline_id, max_chars=None)
     if not context["characters"]:
         raise HTTPException(409, "请先建立人物档案，再进行一致性核对")
     character_ids = {row["id"] for row in context["characters"]}
@@ -115,8 +116,9 @@ async def consistency_context(session, project_id, payload):
     if any(row["volume_id"] not in volumes for row in chapters):
         notes.append("部分章节未绑定所选大纲的分卷；本次以用户明确选择的大纲版本为对照基准。")
     context.update(selected_chapters=chapters, scope_notes=notes)
-    if len(json.dumps(context, ensure_ascii=False, default=str)) > MAX_CONTEXT:
-        raise HTTPException(422, "章节及设定资料超过单次核对容量，请减少所选章节或精简资料")
+    # 原始资料只在后端用于精确校验；发给模型的阶段上下文由 consistency_scope 裁剪。
+    if len(json.dumps(context, ensure_ascii=False, default=str)) > 800000:
+        raise HTTPException(422, "小说资料总量过大，请先精简世界观、人物关系或分卷资料")
     return context
 
 
@@ -307,9 +309,22 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
     emit_generation_event("status", message="正在从正文中整理新角色、势力和杂记…")
     try:
         existing_misc = await run_in_threadpool(misc_db.titles, engine, project_id)
-        report = await generate(agents.ENTITY_DISCOVERY,
-                                discovery_context(context, existing_misc),
-                                WritingInput(model=model))
+        discovery_chunks = split_consistency_chunks(context["selected_chapters"])
+        if len(discovery_chunks) == 1:
+            report = await generate(agents.ENTITY_DISCOVERY,
+                                    discovery_context(context, existing_misc),
+                                    WritingInput(model=model))
+        else:
+            reports = []
+            for chunk in discovery_chunks:
+                chunk_context = {**context, "selected_chapters": chunk}
+                reports.append(await generate(agents.ENTITY_DISCOVERY,
+                                              discovery_context(chunk_context, existing_misc),
+                                              WritingInput(model=model)))
+            report = EntityDiscoveryReport(
+                characters=[item for current in reports for item in current.characters][:20],
+                factions=[item for current in reports for item in current.factions][:20],
+                misc_notes=[item for current in reports for item in current.misc_notes][:30])
         items, misc_notes = validate_discovery(report, context)
         saved = await run_in_threadpool(review_db.save_reviews, engine, user.id, project_id, items) if items else []
         auto_approved, pending = await run_in_threadpool(
@@ -347,7 +362,7 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
 
 STAGED_CHAPTER_LIMIT = 5
 STAGED_TEXT_LIMIT = 30000
-CHUNK_MAX_CHARS = 28000
+CHUNK_MAX_CHARS = 22000
 CHUNK_MAX_CHAPTERS = 6
 
 
@@ -394,16 +409,39 @@ def mark_consistency_plan(entry_id, status, job_id=None):
             break
 
 
+def split_chapter_segments(chapter, limit=CHUNK_MAX_CHARS):
+    """把超长单章按段落切成多个上下文片段，章节 ID 保持不变。"""
+    content = chapter.get("content") or ""
+    if len(content) <= limit:
+        return [chapter]
+    segments, current = [], ""
+    for paragraph in content.splitlines(keepends=True):
+        if current and len(current) + len(paragraph) > limit:
+            segments.append(current)
+            current = ""
+        while len(paragraph) > limit:
+            segments.append(paragraph[:limit])
+            paragraph = paragraph[limit:]
+        current += paragraph
+        if len(current) >= limit:
+            segments.append(current)
+            current = ""
+    if current:
+        segments.append(current)
+    return [{**chapter, "content": segment} for segment in segments if segment]
+
+
 def split_consistency_chunks(chapters):
     """Split selected chapters by a character budget, with one-chapter overlap."""
+    expanded = [segment for chapter in chapters for segment in split_chapter_segments(chapter)]
     chunks = []
     current = []
     chars = 0
-    for chapter in chapters:
+    for chapter in expanded:
         size = len(chapter.get("content") or "")
         if current and (len(current) >= CHUNK_MAX_CHAPTERS or chars + size > CHUNK_MAX_CHARS):
             chunks.append(current)
-            # Keep the boundary chapter in both chunks so cross-chapter issues
+            # Keep the boundary segment in both chunks so cross-segment issues
             # at the split point remain visible. The final merge deduplicates.
             current = [current[-1]]
             chars = len(current[0].get("content") or "")
@@ -425,6 +463,28 @@ def issue_key(issue):
     )
 
 
+def compact_fact(fact):
+    return {
+        "chapter_id": fact.chapter_id,
+        "chapter_number": fact.chapter_number,
+        "summary": (fact.summary or "")[:500],
+        "characters": [str(item)[:120] for item in fact.characters[:10]],
+        "plot_events": [str(item)[:220] for item in fact.plot_events[:8]],
+        "foreshadows": [str(item)[:180] for item in fact.foreshadows[:8]],
+    }
+
+
+def compact_issue(issue):
+    row = issue.model_dump(mode="json")
+    row["explanation"] = (row.get("explanation") or "")[:700]
+    row["suggestion"] = (row.get("suggestion") or "")[:500]
+    for evidence in row.get("evidence") or []:
+        evidence["quote"] = (evidence.get("quote") or "")[:500]
+    basis = row.get("basis") or {}
+    basis["quote"] = (basis.get("quote") or "")[:400]
+    return row
+
+
 def merge_consistency_issues(*groups):
     merged, seen = [], set()
     for issues in groups:
@@ -444,22 +504,28 @@ async def staged_consistency(context, payload, account_id):
     for index, chunk in enumerate(chunks, 1):
         emit_generation_event("status", message=f"第一阶段：分片取证 {index}/{len(chunks)}，"
                                                f"第 {chunk[0]['chapter_number']}—{chunk[-1]['chapter_number']} 章…")
-        chunk_context = {**context, "selected_chapters": chunk,
-                         "scope_notes": [*context.get("scope_notes", []),
-                                         f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。"]}
-        async def chunk_operation(index=index, chunk=chunk, chunk_context=chunk_context):
+        try:
+            chunk_context = build_consistency_scope(
+                context, chunk, include_content=True,
+                text=f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。")
+        except ConsistencyContextError as exc:
+            raise HTTPException(422, str(exc))
+        chunk_context["selected_chapters"] = chunk
+        validation_context = {**context, "selected_chapters": context["selected_chapters"]}
+        async def chunk_operation(index=index, chunk=chunk, chunk_context=chunk_context,
+                                  validation_context=validation_context):
             try:
                 chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
                                               WritingInput(model=payload.model, instruction=payload.instruction))
                 dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
                                           issues=chunk_report.issues, limitations=chunk_report.limitations)
-                cleaned, _ = validate_report(dummy, chunk_context)
+                cleaned, _ = validate_report(dummy, validation_context)
                 return chunk_report.model_copy(update={"issues": cleaned.issues})
             except Exception:
                 logger.exception("一致性分片取证失败，改回单分片核对：分片=%s/%s", index, len(chunks))
                 fallback = await generate(agents.CONSISTENCY, chunk_context,
                                           WritingInput(model=payload.model, instruction=payload.instruction))
-                fallback, _ = validate_report(fallback, chunk_context)
+                fallback, _ = validate_report(fallback, validation_context)
                 return ConsistencyChunkReport(
                     chunk_id=f"chunk-{index}", chapter_ids=[row["id"] for row in chunk],
                     facts=[], issues=fallback.issues, limitations=[
@@ -480,19 +546,26 @@ async def staged_consistency(context, payload, account_id):
     chunk_payload = [{
         "chunk_id": row.chunk_id,
         "chapter_ids": row.chapter_ids,
-        "facts": [fact.model_dump(mode="json") for fact in row.facts],
-        "issues": [issue.model_dump(mode="json") for issue in row.issues],
+        "facts": [compact_fact(fact) for fact in row.facts],
+        "issues": [compact_issue(issue) for issue in row.issues],
         "limitations": row.limitations,
     } for row in chunk_reports]
     emitted = [issue for row in chunk_reports for issue in row.issues]
     mark_consistency_plan("stage2", "running")
     emit_generation_event("status", message=f"第二阶段：跨片对照，正在核对 {len(chunk_reports)} 个分片的事实与偏差…")
+    try:
+        compare_scope = build_consistency_scope(
+            context, context["selected_chapters"], include_content=False,
+            text=json.dumps(chunk_payload, ensure_ascii=False, default=str),
+            basis_issues=emitted)
+    except ConsistencyContextError as exc:
+        raise HTTPException(422, str(exc))
     compare_context = {
-        **context,
+        **compare_scope,
         "selected_chapters": [],
         "chunk_reports": chunk_payload,
-        "candidate_issues": [issue.model_dump(mode="json") for issue in emitted],
-        "scope_notes": [*context.get("scope_notes", []),
+        "candidate_issues": [compact_issue(issue) for issue in emitted],
+        "scope_notes": [*compare_scope["scope_notes"],
                         "跨片对照只使用分片事实和候选问题，不重新读取未选章节。"],
     }
     async def compare_operation():
@@ -525,10 +598,17 @@ async def staged_consistency(context, payload, account_id):
         *comparison.limitations,
         f"本次分 {len(chunks)} 片取证，再进行跨片对照；分片边界章节会重叠一次。",
     ]))
+    try:
+        merge_scope = build_consistency_scope(
+            context, context["selected_chapters"], include_content=False,
+            text=json.dumps([issue.model_dump(mode="json") for issue in issues], ensure_ascii=False, default=str),
+            basis_issues=issues)
+    except ConsistencyContextError as exc:
+        raise HTTPException(422, str(exc))
     merge_context = {
-        **context, "selected_chapters": [],
-        "candidate_issues": [issue.model_dump(mode="json") for issue in issues],
-        "scope_notes": limitations,
+        **merge_scope, "selected_chapters": [],
+        "candidate_issues": [compact_issue(issue) for issue in issues],
+        "scope_notes": [*merge_scope["scope_notes"], *limitations],
     }
 
     async def merge_operation():
@@ -555,10 +635,17 @@ async def staged_consistency(context, payload, account_id):
     mark_consistency_plan("stage3", "completed", merge_job.id)
     mark_consistency_plan("stage4", "running")
     emit_generation_event("status", message=f"第四阶段：由验证智能体逐条校对 {len(issues)} 条候选问题…")
+    try:
+        verify_scope = build_consistency_scope(
+            context, context["selected_chapters"], include_content=False,
+            text=json.dumps([issue.model_dump(mode="json") for issue in issues], ensure_ascii=False, default=str),
+            basis_issues=issues)
+    except ConsistencyContextError as exc:
+        raise HTTPException(422, str(exc))
     verify_context = {
-        **context, "selected_chapters": [],
-        "issues_to_verify": [issue.model_dump(mode="json") for issue in issues],
-        "scope_notes": [*limitations, "只验证 candidate issues，不新增事实。"],
+        **verify_scope, "selected_chapters": [],
+        "issues_to_verify": [compact_issue(issue) for issue in issues],
+        "scope_notes": [*verify_scope["scope_notes"], *limitations, "只验证 candidate issues，不新增事实。"],
     }
 
     async def verify_operation():
@@ -599,11 +686,15 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
         f"{len(context['characters'])} 份人物档案、{len(context['character_relationships'])} 份关系档案及相关设定，正在逐项对照原文…")
     checked_at = datetime.now(timezone.utc).isoformat()
     chunk_count = len(split_consistency_chunks(context["selected_chapters"]))
-    if len(context["selected_chapters"]) > STAGED_CHAPTER_LIMIT or (
-            sum(len(row["content"]) for row in context["selected_chapters"]) > STAGED_TEXT_LIMIT and chunk_count > 1):
+    if len(context["selected_chapters"]) > STAGED_CHAPTER_LIMIT or chunk_count > 1:
         report, references, chunk_count = await staged_consistency(context, payload, user.id)
     else:
-        report = await generate(agents.CONSISTENCY, context, payload)
+        try:
+            simple_scope = build_consistency_scope(context, context["selected_chapters"], include_content=True)
+        except ConsistencyContextError as exc:
+            raise HTTPException(422, str(exc))
+        simple_scope["selected_chapters"] = context["selected_chapters"]
+        report = await generate(agents.CONSISTENCY, simple_scope, payload)
         emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")
         report, references = validate_report(report, context)
     entity_result = await discover_new_entities(engine, project_id, user, context, payload.model)

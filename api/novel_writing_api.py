@@ -93,7 +93,7 @@ async def all_context_rows(session, table, **filters):
             raise HTTPException(422, "小说资料记录过多，请缩减单个项目资料后重试")
 
 
-async def character_context(session, project_id, outline_id=None):
+async def character_context(session, project_id, outline_id=None, max_chars=150000):
     context = await project_context(session, project_id, include_characters=False)
     world = await read(session, "world", context["world"]["id"])
     project = await read(session, "project", project_id)
@@ -132,7 +132,7 @@ async def character_context(session, project_id, outline_id=None):
             sources.extend(("novel_plot_beat", row) for row in raw_beats)
             sources.extend(("novel_volume_character", row) for row in cast)
     # Keep a useful bound rather than silently omitting later characters or plot nodes.
-    if len(json.dumps(context, ensure_ascii=False, default=str)) > 150000:
+    if max_chars is not None and len(json.dumps(context, ensure_ascii=False, default=str)) > max_chars:
         raise HTTPException(422, "角色生成资料超过单次容量，请精简世界观、角色或大纲")
     return context, sources
 

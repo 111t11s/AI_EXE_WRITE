@@ -105,8 +105,10 @@ def test_full_archives_relationship_pagination_and_other_project_isolation(selec
                    relationship_type="秘密关系", description="不应出现在核对资料中")
 
     def generate(role, context, profile=None):
-        assert next(row for row in context["characters"] if row["id"] == data["character"])["background"] == long_background
-        assert len(context["character_relationships"]) == 101
+        assert "long_background" not in json.dumps(context, ensure_ascii=False)
+        assert next(row for row in context["characters"] if row["id"] == data["character"])["abilities"]
+        assert len(context["character_relationships"]) <= 30
+        assert len(json.dumps(context, ensure_ascii=False)) < 45_000
         assert all(row["source_character_id"] == companion for row in context["character_relationships"])
         assert context["volumes"][0]["cast"][0]["id"] == cast
         assert "不应出现在核对资料中" not in json.dumps(context, ensure_ascii=False)
