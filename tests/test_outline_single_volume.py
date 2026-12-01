@@ -249,3 +249,19 @@ def test_outline_suggest_reads_previous_volume_and_chapter_plan(novel, monkeypat
     assert response.json()["volume_theme"].startswith("主角追查")
     assert captured["previous"]["volume_number"] == 1
     assert captured["chapters"][0]["summary"].startswith("主角在雪岭")
+
+
+def test_chapter_plan_accepts_character_outside_volume_cast(novel, monkeypatch):
+    volume_id = novel["volume"]
+    character_id = novel["create"]("characters", project_id=novel["project"], name="未入卷角色",
+                                   role="配角", summary="暂时没有分配到本卷戏份")
+    monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: ChapterPlanDraft(
+        chapters=[ChapterPlan(title="意外相遇", summary="未入卷角色在渡口出现", character_ids=[character_id])]))
+    response = novel["client"].post(
+        f"/api/v1/writing/volumes/{volume_id}/chapter-plan",
+        json={"start_chapter": 1}, headers=novel["headers"]["writer"])
+    assert response.status_code == 201, response.text
+    with novel["engine"].begin() as connection:
+        linked = connection.execute(select(chapter_character.c.character_id).where(
+            chapter_character.c.chapter_id == response.json()["chapters"][0]["chapter_id"])).scalars().all()
+    assert linked == [character_id]

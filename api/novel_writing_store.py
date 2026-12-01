@@ -230,16 +230,15 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
     with transaction(engine) as connection:
         get_row(connection, project, project_id, lock=True)
         volume = get_row(connection, tables["novel_outline_volume"], volume_id)
-        cast_ids = {int(value) for value in connection.scalars(select(
-            tables["novel_volume_character"].c.character_id).where(
-            tables["novel_volume_character"].c.volume_id == volume_id))}
+        valid_character_ids = {int(value) for value in connection.scalars(select(
+            tables["novel_character"].c.id).where(
+            tables["novel_character"].c.project_id == project_id))}
         foreshadows = {row["id"]: row for row in connection.execute(select(foreshadow_table).where(
             foreshadow_table.c.project_id == project_id,
             foreshadow_table.c.status.notin_(("abandoned",)))).mappings()}
         linked_ids = set()
         for item in artifact.chapters:
-            if any(int(character_id) not in cast_ids for character_id in item.character_ids):
-                raise HTTPException(502, "章节规划引用了不属于本卷角色戏份的角色")
+            # 角色分配不做硬校验，交给后续一致性核对；只保留项目内真实存在的角色 ID。
             for foreshadow_id in [*item.foreshadow_ids, *item.consume_foreshadow_ids]:
                 if int(foreshadow_id) not in foreshadows:
                     raise HTTPException(502, f"章节规划引用了不存在的伏笔 {foreshadow_id}")
@@ -260,8 +259,9 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
                    "summary": clean_chapter_summary(item.summary)})
             entries.append({"chapter_id": chapter_id, "chapter_number": number, "title": item.title})
             for character_id in dict.fromkeys(item.character_ids):
-                connection.execute(insert(chapter_character).values(
-                    chapter_id=chapter_id, character_id=int(character_id)))
+                if int(character_id) in valid_character_ids:
+                    connection.execute(insert(chapter_character).values(
+                        chapter_id=chapter_id, character_id=int(character_id)))
             for order, foreshadow_id in enumerate(dict.fromkeys(item.foreshadow_ids), 1):
                 fid = int(foreshadow_id)
                 connection.execute(insert(foreshadow_chapter).values(
