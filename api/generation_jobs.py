@@ -27,6 +27,7 @@ MAX_TEXT = 250_000
 # 与前端任务分类保持一致：把细分任务类型归到页面上的分类。
 CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends"}
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
+                 "consistency_stage": "consistency",
                  "trends": "topics", "world_template": "worldbuilding"}
 STATUSES = {"all", "running", "completed", "failed"}
 
@@ -347,6 +348,15 @@ class JobStore:
             self._tasks.pop(job.id, None)
         task.add_done_callback(finished)
         return job
+
+    async def wait(self, job: GenerationJob):
+        """等待一个内部子任务结束，并返回其序列化结果。"""
+        while job.status not in TERMINAL:
+            await asyncio.sleep(0.05)
+        if job.status == "failed":
+            error = job.error or {"message": "子任务失败", "status": 500}
+            raise HTTPException(error.get("status") or 500, error.get("message") or "子任务失败")
+        return job.result
 
 
 store = JobStore()

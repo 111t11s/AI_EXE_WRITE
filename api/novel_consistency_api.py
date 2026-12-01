@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 from copy import deepcopy
+from uuid import uuid4
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
@@ -392,7 +393,7 @@ def merge_consistency_issues(*groups):
     return merged[:30]
 
 
-async def staged_consistency(context, payload):
+async def staged_consistency(context, payload, account_id):
     """Map-reduce consistency: chunk facts, cross-chunk compare, merge, verify."""
     chunks = split_consistency_chunks(context["selected_chapters"])
     chunk_reports = []
@@ -402,26 +403,31 @@ async def staged_consistency(context, payload):
         chunk_context = {**context, "selected_chapters": chunk,
                          "scope_notes": [*context.get("scope_notes", []),
                                          f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。"]}
-        try:
-            chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
-                                          WritingInput(model=payload.model, instruction=payload.instruction))
-            dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
-                                      issues=chunk_report.issues, limitations=chunk_report.limitations)
-            cleaned, _ = validate_report(dummy, chunk_context)
-            chunk_report = chunk_report.model_copy(update={"issues": cleaned.issues})
-        except Exception:
-            logger.exception("一致性分片取证失败，改回单分片核对：分片=%s/%s", index, len(chunks))
+        async def chunk_operation(index=index, chunk=chunk, chunk_context=chunk_context):
             try:
+                chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
+                                              WritingInput(model=payload.model, instruction=payload.instruction))
+                dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
+                                          issues=chunk_report.issues, limitations=chunk_report.limitations)
+                cleaned, _ = validate_report(dummy, chunk_context)
+                return chunk_report.model_copy(update={"issues": cleaned.issues})
+            except Exception:
+                logger.exception("一致性分片取证失败，改回单分片核对：分片=%s/%s", index, len(chunks))
                 fallback = await generate(agents.CONSISTENCY, chunk_context,
                                           WritingInput(model=payload.model, instruction=payload.instruction))
                 fallback, _ = validate_report(fallback, chunk_context)
-                chunk_report = ConsistencyChunkReport(
+                return ConsistencyChunkReport(
                     chunk_id=f"chunk-{index}", chapter_ids=[row["id"] for row in chunk],
                     facts=[], issues=fallback.issues, limitations=[
                         *fallback.limitations, "该分片的结构化事实生成失败，已退回单分片核对。"])
-            except Exception:
-                raise
-        chunk_reports.append(chunk_report)
+
+        job = generation_jobs.store.start(
+            account_id=account_id, key=f"consistency-chunk:{context['project']['id']}:{uuid4().hex}",
+            kind="consistency_stage", title=f"一致性分片取证 · {index}/{len(chunks)}",
+            project_id=context['project']['id'], resource_id=context['outline']['id'],
+            operation=chunk_operation)
+        emit_generation_event("status", message=f"第一阶段子任务已发起：{job.title}")
+        chunk_reports.append(ConsistencyChunkReport.model_validate(await generation_jobs.store.wait(job)))
 
     chunk_payload = [{
         "chunk_id": row.chunk_id,
@@ -440,9 +446,16 @@ async def staged_consistency(context, payload):
         "scope_notes": [*context.get("scope_notes", []),
                         "跨片对照只使用分片事实和候选问题，不重新读取未选章节。"],
     }
+    async def compare_operation():
+        return await generate(agents.CONSISTENCY_COMPARE, compare_context,
+                              WritingInput(model=payload.model, instruction=payload.instruction))
+    compare_job = generation_jobs.store.start(
+        account_id=account_id, key=f"consistency-compare:{context['project']['id']}:{uuid4().hex}",
+        kind="consistency_stage", title="一致性跨片对照", project_id=context['project']['id'],
+        resource_id=context['outline']['id'], operation=compare_operation)
+    emit_generation_event("status", message="第二阶段子任务已发起：一致性跨片对照")
     try:
-        comparison = await generate(agents.CONSISTENCY_COMPARE, compare_context,
-                                    WritingInput(model=payload.model, instruction=payload.instruction))
+        comparison = ConsistencyReport.model_validate(await generation_jobs.store.wait(compare_job))
     except Exception:
         logger.exception("一致性跨片对照失败，保留分片候选继续生成报告")
         comparison = ConsistencyReport(
@@ -483,7 +496,7 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     chunk_count = len(split_consistency_chunks(context["selected_chapters"]))
     if len(context["selected_chapters"]) > STAGED_CHAPTER_LIMIT or (
             sum(len(row["content"]) for row in context["selected_chapters"]) > STAGED_TEXT_LIMIT and chunk_count > 1):
-        report, references, chunk_count = await staged_consistency(context, payload)
+        report, references, chunk_count = await staged_consistency(context, payload, user.id)
     else:
         report = await generate(agents.CONSISTENCY, context, payload)
         emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")

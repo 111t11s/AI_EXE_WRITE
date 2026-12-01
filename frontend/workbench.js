@@ -108,7 +108,7 @@ const jobStatuses = {running: '生成中', completed: '已完成', failed: '未�
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
-  kind === 'batch_draft' ? 'draft' : kind === 'consistency_repair' ? 'consistency' :
+  kind === 'batch_draft' ? 'draft' : kind === 'consistency_repair' ? 'consistency' : kind === 'consistency_stage' ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
@@ -703,6 +703,13 @@ function renderTaskResult(job, result) {
   else if (job.kind === 'trends' || job.kind === 'topics') content.push(trendReportView(result));
   else if (job.kind === 'analysis') content.push(analysisReportView(result));
   else if (job.kind === 'setting') content.push(settingExpansionView(result));
+  else if (job.kind === 'consistency_stage') {
+    const chunks = Array.isArray(result.facts) ? result.facts.length : 0;
+    const issues = Array.isArray(result.issues) ? result.issues.length : 0;
+    content.push(panel('一致性阶段完成', stack(
+      prose(result.summary || `已处理 ${chunks} 条结构化事实，保留 ${issues} 条候选问题。`),
+      element('div', {class: 'hero-meta'}, pill(`事实 ${chunks}`), pill(`候选 ${issues}`, issues > 0)))));
+  }
   else if (job.kind === 'world_template') {
     const template = result.template || {};
     content.push(panel('AI 世界观拆解结果', stack(
