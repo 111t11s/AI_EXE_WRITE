@@ -680,10 +680,10 @@ def test_large_selection_uses_staged_chunks_and_parent_job(selection, monkeypatc
                 facts=[ConsistencyChunkFact(chapter_id=first["id"], chapter_number=first["chapter_number"],
                                             summary="林川在渡口继续行动", characters=["林川"],
                                             plot_events=["渡河"], foreshadows=[])],
-                issues=[report(data).issues[0]], limitations=[])
+                issues=[report(data).issues[0]], limitations=[f"分片限制{number}" for number in range(8)])
         if role is agents.CONSISTENCY_COMPARE:
             assert context["selected_chapters"] == [] and context["chunk_reports"]
-            return report(data)
+            return report(data).model_copy(update={"limitations": [f"对照限制{number}" for number in range(12)]})
         if role in (agents.CONSISTENCY_MERGE, agents.CONSISTENCY_VERIFY):
             return report(data)
         raise AssertionError(f"unexpected role {role.title}")

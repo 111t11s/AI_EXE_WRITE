@@ -20,3 +20,6 @@ description: 一致性核对第三阶段技能：对跨片候选问题做语义�
 - `summary` 说明合并后的整体状态；
 - `issues` 为去重后的问题；
 - `limitations` 说明被合并、证据不足或无法确认的内容。
+
+## 编号规则
+不要把 chapter_id、olume_id、eat.id 当作章节号或卷号，也不要把未选章节写进问题证据。

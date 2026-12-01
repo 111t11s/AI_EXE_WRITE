@@ -94,7 +94,7 @@ def _basis_values(issues) -> tuple[set, set, set, dict, str]:
             continue
         if kind == "character":
             character_ids.add(record_id)
-        elif kind in {"volume", "volume_character", "plot_beat"}:
+        elif kind == "volume":
             volume_ids.add(record_id)
         elif kind == "foreshadow":
             foreshadow_ids.add(record_id)
@@ -108,6 +108,7 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
     """只保留当前阶段需要的项目事实，避免把全部档案复制进每次模型调用。"""
     chapters = chapters or []
     chapter_ids = {row.get("id") for row in chapters if row.get("id") is not None}
+    chapter_numbers = {row.get("id"): row.get("chapter_number") for row in chapters}
     volume_ids = {row.get("volume_id") for row in chapters if row.get("volume_id") is not None}
     if include_content:
         text = "\n".join([text, *(row.get("content") or "" for row in chapters)])
@@ -149,13 +150,14 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
         relevant = (
             row.get("planted_chapter_id") in chapter_ids
             or row.get("consumed_chapter_id") in chapter_ids
-            or row.get("planted_volume_id") in volume_ids
-            or row.get("consumed_volume_id") in volume_ids
             or row.get("id") in basis_foreshadows
             or (row.get("title") and row["title"] in text)
         )
         if relevant:
-            foreshadows.append(_compact_foreshadow(row))
+            item = _compact_foreshadow(row)
+            item["planted_chapter_number"] = chapter_numbers.get(row.get("planted_chapter_id"))
+            item["consumed_chapter_number"] = chapter_numbers.get(row.get("consumed_chapter_id"))
+            foreshadows.append(item)
     foreshadows = foreshadows[:20]
 
     faction_ids = {row.get("faction_id") for row in chosen if row.get("faction_id")}
@@ -205,6 +207,9 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
              **({"content": row.get("content") or ""} if include_content else {})}
             for row in chapters
         ],
+        "selected_chapter_count": len(chapters),
+        "selected_chapter_numbers": [row.get("chapter_number") for row in chapters],
+        "id_note": "id 是数据库内部主键，不是章节号或卷号；章节顺序只看 selected_chapters 的 chapter_number，卷顺序只看 volumes 的 volume_number。未出现在 selected_chapters 的 chapter_id 不属于本次核对范围。",
         "scope_notes": list(context.get("scope_notes") or []) + [
             "本阶段只加载当前分片相关的人物、分卷、剧情节点、伏笔和世界规则，未加载无关档案。"],
     }

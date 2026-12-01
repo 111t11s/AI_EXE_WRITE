@@ -31,3 +31,6 @@ description: 一致性核对第二阶段技能：把多个分片的事实与候�
 ## 输出
 
 只返回 `ConsistencyReport` JSON，`issues` 只包含有原文 evidence 和档案 basis 的问题。
+
+## 编号规则
+chapter_id、olume_id、eat.id 是数据库主键，不是章节号或卷号。只依据 chapter_number 判断章节位置；未出现在本次分片报告和 selected_chapters 的章节不属于本次范围。

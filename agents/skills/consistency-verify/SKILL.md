@@ -26,3 +26,6 @@ description: 一致性核对第四阶段技能：逐条检查候选问题的正�
 ## 输出
 
 返回验证后的 `ConsistencyReport` JSON，只保留已确认问题。
+
+## 编号规则
+chapter_id 是数据库主键，不是章节号；验证问题前先确认该 ID 属于 selected_chapters。未选章节的 ID 只能作为未覆盖限制，不能作为问题证据。

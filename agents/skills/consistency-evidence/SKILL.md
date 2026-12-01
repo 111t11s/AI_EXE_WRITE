@@ -35,3 +35,6 @@ description: 一致性核对第一阶段技能：在单个章节分片内提取�
 ## 输出
 
 只返回 `ConsistencyChunkReport` JSON。facts 和 issues 都必须使用当前分片内的章节 ID。
+
+## 编号规则
+chapter_id、olume_id、eat.id 是数据库主键，不是章节号或卷号。判断章节顺序只看 chapter_number；未出现在 selected_chapters 的章节不属于本次范围，不得当成已读章节。

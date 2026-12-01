@@ -529,7 +529,7 @@ async def staged_consistency(context, payload, account_id):
                 return ConsistencyChunkReport(
                     chunk_id=f"chunk-{index}", chapter_ids=[row["id"] for row in chunk],
                     facts=[], issues=fallback.issues, limitations=[
-                        *fallback.limitations, "该分片的结构化事实生成失败，已退回单分片核对。"])
+                        *fallback.limitations[:7], "该分片的结构化事实生成失败，已退回单分片核对。"])
 
         job = generation_jobs.store.start(
             account_id=account_id, key=f"consistency-chunk:{context['project']['id']}:{uuid4().hex}",
@@ -631,7 +631,7 @@ async def staged_consistency(context, payload, account_id):
 
     verdict = "drifted" if issues else comparison.verdict
     draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
-                              issues=issues, limitations=limitations[:20])
+                              issues=issues, limitations=limitations[:12])
     mark_consistency_plan("stage3", "completed", merge_job.id)
     mark_consistency_plan("stage4", "running")
     emit_generation_event("status", message=f"第四阶段：由验证智能体逐条校对 {len(issues)} 条候选问题…")
@@ -661,12 +661,12 @@ async def staged_consistency(context, payload, account_id):
     try:
         verified = ConsistencyReport.model_validate(await generation_jobs.store.wait(verify_job))
         draft = ConsistencyReport(verdict=verified.verdict, summary=verified.summary,
-                                  issues=verified.issues, limitations=verified.limitations[:20])
+                                  issues=verified.issues, limitations=verified.limitations[:12])
     except Exception:
         logger.exception("一致性逐条验证智能体失败，退回程序校验")
         limitations.append("逐条验证智能体失败，已退回程序校验。")
         draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
-                                  issues=issues, limitations=limitations[:20])
+                                  issues=issues, limitations=limitations[:12])
     final, references = validate_report(draft, context)
     mark_consistency_plan("stage4", "completed", verify_job.id)
     return final, references, len(chunks)
