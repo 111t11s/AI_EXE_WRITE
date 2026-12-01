@@ -425,6 +425,7 @@ async def staged_consistency(context, payload, account_id):
             account_id=account_id, key=f"consistency-chunk:{context['project']['id']}:{uuid4().hex}",
             kind="consistency_stage", title=f"一致性分片取证 · {index}/{len(chunks)}",
             project_id=context['project']['id'], resource_id=context['outline']['id'],
+            request={"parent_job_id": generation_jobs.current_job_id()},
             operation=chunk_operation)
         emit_generation_event("status", message=f"第一阶段子任务已发起：{job.title}")
         chunk_reports.append(ConsistencyChunkReport.model_validate(await generation_jobs.store.wait(job)))
@@ -452,7 +453,8 @@ async def staged_consistency(context, payload, account_id):
     compare_job = generation_jobs.store.start(
         account_id=account_id, key=f"consistency-compare:{context['project']['id']}:{uuid4().hex}",
         kind="consistency_stage", title="一致性跨片对照", project_id=context['project']['id'],
-        resource_id=context['outline']['id'], operation=compare_operation)
+        resource_id=context['outline']['id'], request={"parent_job_id": generation_jobs.current_job_id()},
+        operation=compare_operation)
     emit_generation_event("status", message="第二阶段子任务已发起：一致性跨片对照")
     try:
         comparison = ConsistencyReport.model_validate(await generation_jobs.store.wait(compare_job))

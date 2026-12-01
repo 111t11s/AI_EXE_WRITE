@@ -131,12 +131,27 @@ let progressId = null;
 let progressAbort = null;
 let consistencyProgress = null;
 let noticeTimer = null;
+let taskChildrenTimer = null;
+let childTaskTimer = null;
+let childTaskId = null;
+let childTaskToken = null;
+
+function stopTaskChildren() {
+  if (taskChildrenTimer) clearInterval(taskChildrenTimer);
+  taskChildrenTimer = null;
+  if (childTaskTimer) clearInterval(childTaskTimer);
+  childTaskTimer = null;
+  childTaskId = null;
+  childTaskToken = null;
+  if ($('task-child-dialog').open) $('task-child-dialog').close();
+}
 
 function stopProgress() {
   progressAbort?.abort();
   progressAbort = null;
   progressId = null;
   consistencyProgress = null;
+  stopTaskChildren();
 }
 
 function jobRow(job) {
@@ -812,6 +827,87 @@ function renderTaskResult(job, result) {
   $('task-progress-result').replaceChildren(...content);
 }
 
+async function loadTaskChildren(parentId) {
+  const requestingAccount = account;
+  if (!parentId || progressId !== parentId) return;
+  try {
+    const data = await api(`/generation-jobs/${parentId}/children`);
+    if (progressId !== parentId || account !== requestingAccount) return;
+    renderTaskChildren(data.items || []);
+  } catch {
+    // The parent page remains usable if the child list endpoint is unavailable.
+  }
+}
+
+function renderTaskChildren(items) {
+  const box = $('task-children');
+  const list = $('task-children-list');
+  if (!items.length) {
+    box.hidden = true;
+    list.replaceChildren();
+    return;
+  }
+  box.hidden = false;
+  $('task-children-note').textContent = `${items.filter(item => item.status === 'running').length} 个进行中`;
+  list.replaceChildren(...items.map(item => {
+    const status = jobStatuses[item.status] || '等待中';
+    const barClass = item.status === 'completed' ? 'completed' : item.status === 'failed' ? 'failed' : 'running';
+    return element('div', {class: 'task-child-row'},
+      element('div', {class: 'task-child-info'},
+        element('strong', {}, item.title || '子任务'),
+        element('span', {class: 'task-child-meta'}, `${status} · ${item.message || '正在执行'}`)),
+      element('div', {class: `task-child-bar ${barClass}`, role: 'progressbar',
+        'aria-valuemin': '0', 'aria-valuemax': '100',
+        'aria-valuenow': item.status === 'completed' ? '100' : item.status === 'failed' ? '100' : '45'},
+        element('span')),
+      button('查看', () => openChildTask(item.id), 'secondary'));
+  }));
+}
+
+async function loadChildTask(id, token) {
+  const detail = await api(`/generation-jobs/${id}`);
+  if (childTaskId !== id || childTaskToken !== token) return;
+  $('task-child-title').textContent = detail.title || '子任务';
+  $('task-child-status').textContent = `${jobStatuses[detail.status] || '进行中'} · ${detail.message || ''}`;
+  const thinking = detail.thinking || '';
+  $('task-child-thinking-wrap').hidden = !thinking;
+  $('task-child-thinking').textContent = thinking;
+  let content = detail.text || '';
+  if (!content && detail.error?.message) content = `错误：${detail.error.message}`;
+  if (!content && detail.result) content = JSON.stringify(detail.result, null, 2);
+  $('task-child-content').textContent = content || '等待模型返回内容…';
+  $('task-child-content').scrollTop = $('task-child-content').scrollHeight;
+  if (['completed', 'failed'].includes(detail.status) && childTaskTimer) {
+    clearInterval(childTaskTimer);
+    childTaskTimer = null;
+  }
+}
+
+async function openChildTask(id) {
+  childTaskId = id;
+  const token = {};
+  childTaskToken = token;
+  if (childTaskTimer) clearInterval(childTaskTimer);
+  childTaskTimer = null;
+  $('task-child-title').textContent = '子任务';
+  $('task-child-status').textContent = '正在连接子任务…';
+  $('task-child-content').textContent = '等待模型返回内容…';
+  $('task-child-thinking').textContent = '';
+  $('task-child-thinking-wrap').hidden = true;
+  $('task-child-dialog').showModal();
+  try {
+    await loadChildTask(id, token);
+    if (childTaskId === id && childTaskToken === token && !['completed', 'failed'].includes(
+      (await api(`/generation-jobs/${id}`)).status)) {
+      childTaskTimer = setInterval(() => {
+        void loadChildTask(id, token).catch(() => {});
+      }, 800);
+    }
+  } catch (error) {
+    $('task-child-status').textContent = `子任务读取失败：${error.message}`;
+  }
+}
+
 async function openProgress(id) {
   notify();
   stopProgress();
@@ -824,9 +920,13 @@ async function openProgress(id) {
   $('task-progress-title').textContent = job.title || '正在打开任务…';
   $('task-progress-description').textContent = '正在连接进度…';
   $('task-progress-result').replaceChildren();
+  $('task-children').hidden = true;
+  $('task-children-list').replaceChildren();
   $('reconnect-progress').hidden = true;
   render();
   progressGeneration.begin();
+  void loadTaskChildren(id);
+  taskChildrenTimer = setInterval(() => void loadTaskChildren(id), 1200);
   try {
     const result = await watchGeneration(`${API_BASE_URL}/generation-jobs/${id}/events`, (event, data) => {
       if (progressId !== id || progressAbort !== controller || account !== requestingAccount) return;
@@ -842,6 +942,9 @@ async function openProgress(id) {
     // 非流式返回（或模型没有输出分片）时不留一个空的“等待模型返回内容”框。
     if (progressGeneration.isEmpty()) progressGeneration.hide();
     $('task-progress-description').textContent = '已完成';
+    if (taskChildrenTimer) clearInterval(taskChildrenTimer);
+    taskChildrenTimer = null;
+    void loadTaskChildren(id);
     renderTaskResult(job, result);
     void loadJobs();
   } catch (error) {
@@ -850,6 +953,9 @@ async function openProgress(id) {
     $('task-progress-description').textContent = '任务未完成或进度连接中断，请查看提示。';
     $('task-progress-result').replaceChildren(failureRecoveryView(job, error.message));
     $('reconnect-progress').hidden = false;
+    if (taskChildrenTimer) clearInterval(taskChildrenTimer);
+    taskChildrenTimer = null;
+    void loadTaskChildren(id);
     void loadJobs();
   }
 }

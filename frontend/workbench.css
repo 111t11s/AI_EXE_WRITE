@@ -413,3 +413,29 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .ai-field{position:relative}.ai-field .outline-ai{position:absolute;right:8px;top:26px;z-index:2}.ai-field>small{display:block;margin-top:4px;font-size:.72rem;line-height:1.5;color:#6e6880}.ai-field textarea{padding-right:96px}
 .ai-field textarea.input-invalid{border:2px solid #c94f45;background:#fff6f4;box-shadow:0 0 0 2px #c94f4522}.ai-field textarea.input-invalid:focus{outline-color:#c94f45}
 .dialog.dialog-head-left .dialog-head{justify-content:flex-start;text-align:left;padding-left:22px}.dialog.dialog-head-left .dialog-head .eyebrow{text-align:left}.dialog.dialog-head-left .dialog-head h2{font-size:clamp(1.25rem,2.2vw,1.62rem)}@media(max-width:620px){.dialog.dialog-head-left .dialog-head{padding-left:16px}}
+.task-children{margin-top:14px;padding:15px 17px;border:1px solid #e3dff0;border-radius:12px;background:#fffdfa}
+.task-children-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.task-children-head h2{font-size:1rem}
+.task-children-head .muted{font-size:.74rem}
+#task-children-list{display:grid;gap:9px}
+.task-child-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,.45fr) auto;align-items:center;gap:12px;padding:10px 0;border-top:1px solid #eeeaf5}
+.task-child-row:first-child{border-top:0}
+.task-child-info{display:grid;gap:3px;min-width:0}
+.task-child-info strong{font-size:.82rem;overflow-wrap:anywhere}
+.task-child-meta{color:#807b8b;font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task-child-bar{height:7px;border-radius:999px;background:#eeeaf5;overflow:hidden}
+.task-child-bar span{display:block;height:100%;width:0;border-radius:inherit;background:#6f5bd3;transition:width .3s ease}
+.task-child-bar.running span{width:45%;background:linear-gradient(90deg,#8c78e8,#5b8ff0);animation:task-bar-pulse 1.2s ease-in-out infinite alternate}
+.task-child-bar.completed span{width:100%;background:#4b9b70}
+.task-child-bar.failed span{width:100%;background:#c65c4d}
+@keyframes task-bar-pulse{from{opacity:.48}to{opacity:1}}
+.task-child-dialog{width:min(780px,calc(100% - 28px))}
+.task-child-head{position:relative;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:4px 0 12px;border-bottom:1px solid #eeeaf5}
+.task-child-head .icon-button{position:absolute;right:0;top:0}
+.task-child-head h2{font-size:1.25rem}
+.task-child-live{display:grid;gap:10px;margin-top:12px}
+.task-child-content{max-height:55vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#f7f5ff;border:1px solid #e8e3f7;border-radius:9px;padding:12px;font: .84rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;color:#393449;margin:0}
+.task-child-dialog .generation-thinking{margin:0}
+.task-child-dialog .generation-thinking pre{max-height:22vh;overflow:auto;white-space:pre-wrap}
+@media(max-width:700px){.task-child-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.task-child-bar{grid-column:1/-1;grid-row:2}.task-child-row>.button{grid-column:2;grid-row:1}}
+.task-child-head{position:sticky;top:0;z-index:3;background:var(--surface)}

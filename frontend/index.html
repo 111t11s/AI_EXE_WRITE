@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=consistency-subagents-20261202">
-  <script src="/runtime-config.js?v=consistency-subagents-20261202"></script>
+  <link rel="stylesheet" href="/workbench.css?v=subtask-progress-20261202">
+  <script src="/runtime-config.js?v=subtask-progress-20261202"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=consistency-subagents-20261202",
-      "/api-client.js": "/api-client.js?v=consistency-subagents-20261202",
-      "/generation-stream.js": "/generation-stream.js?v=consistency-subagents-20261202"
+      "/workbench.js": "/workbench.js?v=subtask-progress-20261202",
+      "/api-client.js": "/api-client.js?v=subtask-progress-20261202",
+      "/generation-stream.js": "/generation-stream.js?v=subtask-progress-20261202"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=consistency-subagents-20261202"></script>
+  <script defer src="/bootstrap.js?v=subtask-progress-20261202"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -55,12 +55,22 @@
           <details class="generation-thinking" hidden open><summary>模型思考</summary><pre tabindex="0" aria-label="模型思考过程"></pre></details>
           <pre class="generation-output" tabindex="0" aria-label="模型正在生成的内容"></pre>
         </section>
+        <section class="task-children" id="task-children" aria-label="子任务进度" hidden>
+          <div class="task-children-head"><h2>子任务</h2><span class="muted" id="task-children-note"></span></div>
+          <div id="task-children-list"></div>
+        </section>
         <div class="actions progress-actions"><button class="button secondary" type="button" id="reconnect-progress" hidden>重新连接进度</button></div>
         <div class="stack" id="task-progress-result"></div>
       </section>
       <div id="view" aria-busy="true"><section class="panel empty"><h1>正在打开书架</h1><p>正在加载可用的小说项目。</p></section></div>
     </main>
   </div>
+
+  <dialog class="dialog task-child-dialog" id="task-child-dialog" aria-labelledby="task-child-title">
+    <header class="task-child-head"><div><p class="eyebrow">一致性子任务</p><h2 id="task-child-title">子任务</h2><p class="muted" id="task-child-status"></p></div><button class="icon-button" type="button" id="close-task-child" aria-label="关闭">×</button></header>
+    <div class="task-child-live"><details class="generation-thinking" id="task-child-thinking-wrap" hidden open><summary>模型思考</summary><pre id="task-child-thinking" tabindex="0"></pre></details><pre id="task-child-content" class="task-child-content" tabindex="0"></pre></div>
+    <footer class="dialog-foot"><button class="button primary" type="button" id="close-task-child-foot">关闭</button></footer>
+  </dialog>
 
   <dialog class="dialog account-dialog" id="account-dialog" aria-labelledby="account-title">
     <form id="account-form">

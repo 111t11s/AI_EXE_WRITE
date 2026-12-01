@@ -3,6 +3,7 @@
 import asyncio
 from collections import deque
 from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -30,6 +31,11 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
                  "consistency_stage": "consistency",
                  "trends": "topics", "world_template": "worldbuilding"}
 STATUSES = {"all", "running", "completed", "failed"}
+CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("current_generation_job_id", default=None)
+
+
+def current_job_id():
+    return CURRENT_JOB_ID.get()
 
 
 def _database_error_summary(exc: Exception) -> str:
@@ -312,6 +318,7 @@ class JobStore:
 
         async def run():
             token = GENERATION_EVENTS.set(publish)
+            job_token = CURRENT_JOB_ID.set(job.id)
             try:
                 job.result = jsonable_encoder(await operation())
                 if kind == "worldbuilding":
@@ -337,6 +344,7 @@ class JobStore:
                 job.finished_at = datetime.now(timezone.utc)
                 final = job_db.snapshot(job)
                 self._persist(lambda engine: job_db.save_values(engine, final))
+                CURRENT_JOB_ID.reset(job_token)
                 GENERATION_EVENTS.reset(token)
 
         # create_task copies the request's account/MCP context before it closes.
@@ -395,6 +403,20 @@ def delete_job(job_id: str, user: CurrentAccount):
 def delete_jobs(payload: DeleteJobsRequest, user: CurrentAccount) -> dict:
     removed = store.delete(payload.ids, user.id)
     return {"deleted": len(removed), "job_ids": removed}
+
+
+@router.get("/{job_id}/children")
+def list_job_children(job_id: str, user: CurrentAccount):
+    parent = store.owned(job_id, user.id)
+    items = []
+    for job in store.jobs.values():
+        if job.account_id != user.id:
+            continue
+        if not isinstance(job.request, dict) or job.request.get("parent_job_id") != parent.id:
+            continue
+        items.append(job.summary())
+    items.sort(key=lambda row: (row.get("created_at") or "", row.get("id") or ""))
+    return {"items": items}
 
 
 @router.get("/{job_id}")

@@ -719,3 +719,47 @@ def test_staged_chunk_failure_falls_back_to_single_chunk_check(selection, monkey
     assert response.status_code == 200, response.text
     assert calls.count(agents.CONSISTENCY) >= 2
     assert response.json()["verdict"] == "drifted"
+
+
+def test_parent_task_exposes_child_subagents(selection, monkeypatch):
+    data = selection
+    for number in range(5, 9):
+        data["chapter_ids"].append(data["create"](
+            "chapters", project_id=data["project"], volume_id=data["volume"], chapter_number=number,
+            title=f"行舟{number}", summary="继续渡河", status="draft",
+            content=f"第{number}章正文，林川继续感知水脉。"))
+    data["payload"] = {"outline_id": data["outline"], "chapter_ids": data["chapter_ids"]}
+
+    def staged(role, context, profile=None):
+        if role is agents.ENTITY_DISCOVERY:
+            return EntityDiscoveryReport()
+        if role is agents.CONSISTENCY_EVIDENCE:
+            first = context["selected_chapters"][0]
+            return ConsistencyChunkReport(
+                chunk_id="chunk", chapter_ids=[row["id"] for row in context["selected_chapters"]],
+                facts=[ConsistencyChunkFact(chapter_id=first["id"], chapter_number=first["chapter_number"],
+                                            summary="林川继续行动", characters=["林川"],
+                                            plot_events=["渡河"], foreshadows=[])],
+                issues=[], limitations=[])
+        if role is agents.CONSISTENCY_COMPARE:
+            return report(data)
+        raise AssertionError(f"unexpected role {role.title}")
+
+    monkeypatch.setattr(agents, "generate", staged)
+    response = data["client"].post(data["path"] + "/tasks", json=data["payload"],
+                                   headers=data["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    parent_id = response.json()["id"]
+    for _ in range(200):
+        detail = data["client"].get(f"/api/v1/generation-jobs/{parent_id}",
+                                    headers=data["headers"]["writer"]).json()
+        if detail["status"] != "running":
+            break
+        import time
+        time.sleep(0.02)
+    assert detail["status"] == "completed", detail
+    children = data["client"].get(f"/api/v1/generation-jobs/{parent_id}/children",
+                                  headers=data["headers"]["writer"]).json()["items"]
+    assert len(children) >= 2
+    assert all(item["kind"] == "consistency_stage" for item in children)
+    assert any("分片取证" in item["title"] for item in children)
