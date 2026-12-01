@@ -690,3 +690,32 @@ def test_large_selection_uses_staged_chunks_and_parent_job(selection, monkeypatc
     assert agents.CONSISTENCY_EVIDENCE in calls and agents.CONSISTENCY_COMPARE in calls
     assert calls.count(agents.CONSISTENCY_EVIDENCE) >= 2
     assert response.json()["verdict"] == "drifted"
+
+
+def test_staged_chunk_failure_falls_back_to_single_chunk_check(selection, monkeypatch):
+    data = selection
+    for number in range(5, 9):
+        data["chapter_ids"].append(data["create"](
+            "chapters", project_id=data["project"], volume_id=data["volume"], chapter_number=number,
+            title=f"行舟{number}", summary="继续渡河", status="draft",
+            content=f"第{number}章正文，林川继续感知水脉。"))
+    data["payload"] = {"outline_id": data["outline"], "chapter_ids": data["chapter_ids"]}
+    calls = []
+
+    def fallback(role, context, profile=None):
+        calls.append(role)
+        if role is agents.ENTITY_DISCOVERY:
+            return EntityDiscoveryReport()
+        if role is agents.CONSISTENCY_EVIDENCE:
+            raise RuntimeError("分片结构化输出失败")
+        if role is agents.CONSISTENCY:
+            return report(data)
+        if role is agents.CONSISTENCY_COMPARE:
+            return report(data)
+        raise AssertionError(f"unexpected role {role.title}")
+
+    monkeypatch.setattr(agents, "generate", fallback)
+    response = data["client"].post(data["path"], json=data["payload"], headers=data["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert calls.count(agents.CONSISTENCY) >= 2
+    assert response.json()["verdict"] == "drifted"

@@ -24,7 +24,7 @@ from api.novel_writing_api import (all_context_rows, chapter_context, character_
 from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
 from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, ConsistencyRequest,
-                                 ConsistencyReport, ConsistencySuggestion, EntityDiscoveryReport,
+                                 ConsistencyChunkReport, ConsistencyReport, ConsistencySuggestion, EntityDiscoveryReport,
                                  ExistingEntityRequest, WritingInput)
 from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
@@ -143,8 +143,10 @@ def reference_label(kind, row, context):
     if kind == "character_relationship":
         return f"{characters[row['source_character_id']]} → {characters[row['target_character_id']]}"
     if kind == "volume_character":
-        volume = next(volume for volume in context["volumes"] if volume["id"] == row["volume_id"])
-        return f"{characters.get(row['character_id'], '未找到人物')} · 第 {volume['volume_number']} 卷 · {volume['title']}"
+        volume = next((volume for volume in context["volumes"] if volume["id"] == row.get("volume_id")), None)
+        if volume is None:
+            return f"{characters.get(row.get('character_id'), '未找到人物')} · 角色阶段档案"
+        return f"{characters.get(row.get('character_id'), '未找到人物')} · 第 {volume['volume_number']} 卷 · {volume['title']}"
     return row.get("name") or row.get("title") or f"大纲 v{context['outline']['version_no']}"
 
 
@@ -175,7 +177,11 @@ def validate_report(report, context):
     references = reference_records(context)
     used, valid, dropped = {}, [], 0
     for index, issue in enumerate(report.issues):
-        problem = issue_problem(issue, chapters, references)
+        try:
+            problem = issue_problem(issue, chapters, references)
+        except Exception:
+            logger.exception("核对问题引用校验异常：序号=%s，标题=%s", index + 1, issue.title)
+            problem = "引用校验异常，已忽略该问题"
         if problem:
             dropped += 1
             logger.warning("核对问题未通过引用校验：序号=%s，标题=%s，原因=%s",
@@ -396,12 +402,26 @@ async def staged_consistency(context, payload):
         chunk_context = {**context, "selected_chapters": chunk,
                          "scope_notes": [*context.get("scope_notes", []),
                                          f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。"]}
-        chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
-                                      WritingInput(model=payload.model, instruction=payload.instruction))
-        dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
-                                  issues=chunk_report.issues, limitations=chunk_report.limitations)
-        cleaned, _ = validate_report(dummy, chunk_context)
-        chunk_reports.append(chunk_report.model_copy(update={"issues": cleaned.issues}))
+        try:
+            chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
+                                          WritingInput(model=payload.model, instruction=payload.instruction))
+            dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
+                                      issues=chunk_report.issues, limitations=chunk_report.limitations)
+            cleaned, _ = validate_report(dummy, chunk_context)
+            chunk_report = chunk_report.model_copy(update={"issues": cleaned.issues})
+        except Exception:
+            logger.exception("一致性分片取证失败，改回单分片核对：分片=%s/%s", index, len(chunks))
+            try:
+                fallback = await generate(agents.CONSISTENCY, chunk_context,
+                                          WritingInput(model=payload.model, instruction=payload.instruction))
+                fallback, _ = validate_report(fallback, chunk_context)
+                chunk_report = ConsistencyChunkReport(
+                    chunk_id=f"chunk-{index}", chapter_ids=[row["id"] for row in chunk],
+                    facts=[], issues=fallback.issues, limitations=[
+                        *fallback.limitations, "该分片的结构化事实生成失败，已退回单分片核对。"])
+            except Exception:
+                raise
+        chunk_reports.append(chunk_report)
 
     chunk_payload = [{
         "chunk_id": row.chunk_id,
@@ -420,8 +440,16 @@ async def staged_consistency(context, payload):
         "scope_notes": [*context.get("scope_notes", []),
                         "跨片对照只使用分片事实和候选问题，不重新读取未选章节。"],
     }
-    comparison = await generate(agents.CONSISTENCY_COMPARE, compare_context,
-                                WritingInput(model=payload.model, instruction=payload.instruction))
+    try:
+        comparison = await generate(agents.CONSISTENCY_COMPARE, compare_context,
+                                    WritingInput(model=payload.model, instruction=payload.instruction))
+    except Exception:
+        logger.exception("一致性跨片对照失败，保留分片候选继续生成报告")
+        comparison = ConsistencyReport(
+            verdict="drifted" if emitted else "insufficient",
+            summary="跨片对照未完成，已保留分片候选供核对。",
+            issues=[],
+            limitations=["跨片对照阶段异常，报告只包含分片取证阶段已确认的候选问题。"])
 
     emit_generation_event("status", message="第三阶段：程序合并、去重和排序核对结果…")
     issues = merge_consistency_issues(emitted, comparison.issues)
