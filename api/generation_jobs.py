@@ -38,6 +38,11 @@ def current_job_id():
     return CURRENT_JOB_ID.get()
 
 
+def current_job():
+    job_id = CURRENT_JOB_ID.get()
+    return store.jobs.get(job_id) if job_id else None
+
+
 def _database_error_summary(exc: Exception) -> str:
     """Return a short driver error code/message without logging SQL parameters."""
     original = getattr(exc, "orig", None)
@@ -214,7 +219,9 @@ class JobStore:
 
     def page(self, account_id, *, category="all", project_id="all", status="all", limit=50, offset=0):
         """按分类/项目/状态筛选并分页，返回当前页与各层筛选计数。"""
-        jobs = [job for job in self.jobs.values() if job.account_id == account_id]
+        # 一致性分片由父任务统一展示，不进入普通任务中心列表。
+        jobs = [job for job in self.jobs.values()
+                if job.account_id == account_id and job.kind != "consistency_stage"]
 
         def in_category(job):
             return category == "all" or task_category(job.kind) == category
@@ -416,7 +423,8 @@ def list_job_children(job_id: str, user: CurrentAccount):
             continue
         items.append(job.summary())
     items.sort(key=lambda row: (row.get("created_at") or "", row.get("id") or ""))
-    return {"items": items}
+    plan = parent.request.get("children_plan") if isinstance(parent.request, dict) else []
+    return {"items": items, "plan": plan or []}
 
 
 @router.get("/{job_id}")

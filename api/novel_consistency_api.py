@@ -351,6 +351,49 @@ CHUNK_MAX_CHARS = 28000
 CHUNK_MAX_CHAPTERS = 6
 
 
+def consistency_plan_entries(chunks=None, chapter_ids=None):
+    if chunks is None:
+        count = max(1, (len(chapter_ids or []) + CHUNK_MAX_CHAPTERS - 1) // CHUNK_MAX_CHAPTERS)
+        chunks = [None] * count
+    entries = []
+    for index, chunk in enumerate(chunks, 1):
+        title = f"一致性分片取证 · {index}/{len(chunks)}"
+        if chunk:
+            title += f"（第 {chunk[0]['chapter_number']}—{chunk[-1]['chapter_number']} 章）"
+        entries.append({"id": f"stage1-{index}", "stage": 1, "stage_label": "第一阶段 · 分片取证",
+                        "title": title, "status": "pending", "job_id": None, "kind": "chunk"})
+    entries.extend([
+        {"id": "stage2", "stage": 2, "stage_label": "第二阶段 · 跨片对照",
+         "title": "一致性跨片对照", "status": "pending", "job_id": None, "kind": "compare"},
+        {"id": "stage3", "stage": 3, "stage_label": "第三阶段 · 程序合并",
+         "title": "核对结果合并、去重与排序", "status": "pending", "job_id": None, "kind": "parent"},
+        {"id": "stage4", "stage": 4, "stage_label": "第四阶段 · 逐条验证",
+         "title": "逐条校验原文与档案依据", "status": "pending", "job_id": None, "kind": "parent"},
+    ])
+    return entries
+
+
+def set_consistency_plan(entries):
+    parent = generation_jobs.current_job()
+    if parent is not None:
+        parent.request = {**(parent.request or {}), "children_plan": entries}
+
+
+def mark_consistency_plan(entry_id, status, job_id=None):
+    parent = generation_jobs.current_job()
+    if parent is None or not isinstance(parent.request, dict):
+        return
+    entries = parent.request.get("children_plan")
+    if not isinstance(entries, list):
+        return
+    for entry in entries:
+        if entry.get("id") == entry_id:
+            entry["status"] = status
+            if job_id:
+                entry["job_id"] = job_id
+            break
+
+
 def split_consistency_chunks(chapters):
     """Split selected chapters by a character budget, with one-chapter overlap."""
     chunks = []
@@ -396,6 +439,7 @@ def merge_consistency_issues(*groups):
 async def staged_consistency(context, payload, account_id):
     """Map-reduce consistency: chunk facts, cross-chunk compare, merge, verify."""
     chunks = split_consistency_chunks(context["selected_chapters"])
+    set_consistency_plan(consistency_plan_entries(chunks=chunks))
     chunk_reports = []
     for index, chunk in enumerate(chunks, 1):
         emit_generation_event("status", message=f"第一阶段：分片取证 {index}/{len(chunks)}，"
@@ -427,8 +471,11 @@ async def staged_consistency(context, payload, account_id):
             project_id=context['project']['id'], resource_id=context['outline']['id'],
             request={"parent_job_id": generation_jobs.current_job_id()},
             operation=chunk_operation)
+        mark_consistency_plan(f"stage1-{index}", "running", job.id)
         emit_generation_event("status", message=f"第一阶段子任务已发起：{job.title}")
-        chunk_reports.append(ConsistencyChunkReport.model_validate(await generation_jobs.store.wait(job)))
+        chunk_report = ConsistencyChunkReport.model_validate(await generation_jobs.store.wait(job))
+        mark_consistency_plan(f"stage1-{index}", "completed", job.id)
+        chunk_reports.append(chunk_report)
 
     chunk_payload = [{
         "chunk_id": row.chunk_id,
@@ -438,6 +485,7 @@ async def staged_consistency(context, payload, account_id):
         "limitations": row.limitations,
     } for row in chunk_reports]
     emitted = [issue for row in chunk_reports for issue in row.issues]
+    mark_consistency_plan("stage2", "running")
     emit_generation_event("status", message=f"第二阶段：跨片对照，正在核对 {len(chunk_reports)} 个分片的事实与偏差…")
     compare_context = {
         **context,
@@ -455,6 +503,7 @@ async def staged_consistency(context, payload, account_id):
         kind="consistency_stage", title="一致性跨片对照", project_id=context['project']['id'],
         resource_id=context['outline']['id'], request={"parent_job_id": generation_jobs.current_job_id()},
         operation=compare_operation)
+    mark_consistency_plan("stage2", "running", compare_job.id)
     emit_generation_event("status", message="第二阶段子任务已发起：一致性跨片对照")
     try:
         comparison = ConsistencyReport.model_validate(await generation_jobs.store.wait(compare_job))
@@ -466,6 +515,8 @@ async def staged_consistency(context, payload, account_id):
             issues=[],
             limitations=["跨片对照阶段异常，报告只包含分片取证阶段已确认的候选问题。"])
 
+    mark_consistency_plan("stage2", "completed", compare_job.id)
+    mark_consistency_plan("stage3", "running")
     emit_generation_event("status", message="第三阶段：程序合并、去重和排序核对结果…")
     issues = merge_consistency_issues(emitted, comparison.issues)
     verdict = "drifted" if issues else comparison.verdict
@@ -477,8 +528,11 @@ async def staged_consistency(context, payload, account_id):
     ]))
     draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
                               issues=issues, limitations=limitations[:20])
+    mark_consistency_plan("stage3", "completed")
+    mark_consistency_plan("stage4", "running")
     emit_generation_event("status", message=f"第四阶段：逐条校验 {len(issues)} 条候选问题的原文和档案依据…")
     final, references = validate_report(draft, context)
+    mark_consistency_plan("stage4", "completed")
     return final, references, len(chunks)
 
 
@@ -528,8 +582,11 @@ async def start_consistency(project_id: RowId, payload: ConsistencyRequest, user
             [issue.model_dump(mode="json") for issue in report.issues])
         return report
 
-    job = generation_jobs.store.start(account_id=user.id, key=f"consistency:{project_id}:{signature}", kind="consistency",
+    job = generation_jobs.store.start(
+        account_id=user.id, key=f"consistency:{project_id}:{signature}", kind="consistency",
         title=f"一致性核对 · {len(payload.chapter_ids)} 章", project_id=project_id, resource_id=payload.outline_id,
+        request={"selection": selection,
+                 "children_plan": consistency_plan_entries(chapter_ids=payload.chapter_ids)},
         operation=operation)
     return job.summary()
 

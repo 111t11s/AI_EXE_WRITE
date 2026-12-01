@@ -439,3 +439,5 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .task-child-dialog .generation-thinking pre{max-height:22vh;overflow:auto;white-space:pre-wrap}
 @media(max-width:700px){.task-child-row{grid-template-columns:minmax(0,1fr) auto;gap:8px}.task-child-bar{grid-column:1/-1;grid-row:2}.task-child-row>.button{grid-column:2;grid-row:1}}
 .task-child-head{position:sticky;top:0;z-index:3;background:var(--surface)}
+.task-stage-heading{margin:11px 0 2px;color:#6b5a9a;font-size:.72rem;font-weight:750;letter-spacing:.06em}.task-stage-heading:first-child{margin-top:0}.task-child-bar.pending span{width:0;background:#d8d2e6}.task-child-row{padding:9px 0}
+.task-child-overall{padding:0 0 11px;border-bottom:1px solid #eeeaf5}.task-child-overall .task-child-bar span{background:linear-gradient(90deg,#7d63dc,#5b8ff0)}

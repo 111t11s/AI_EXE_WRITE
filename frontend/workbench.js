@@ -714,7 +714,11 @@ function renderTaskResult(job, result) {
   if (job.kind === 'draft') state.reviews.delete(job.resource_id);
   const content = [];
   if (job.kind === 'review') content.push(reviewView(result));
-  else if (job.kind === 'consistency') content.push(consistencyReportView(result));
+  else if (job.kind === 'consistency') {
+    content.push(consistencyReportView(result));
+    content.push(actions(button('打开审批中心', openApprovals, 'secondary')));
+    void loadApprovals();
+  }
   else if (job.kind === 'trends' || job.kind === 'topics') content.push(trendReportView(result));
   else if (job.kind === 'analysis') content.push(analysisReportView(result));
   else if (job.kind === 'setting') content.push(settingExpansionView(result));
@@ -789,7 +793,9 @@ function renderTaskResult(job, result) {
   }
   if (result.warning || result.persistence?.error) content.push(prose(result.warning || result.persistence.error));
   const projectId = job.project_id || result.project_id || result.persistence?.project_id;
-  if (projectId) content.push(actions(button('打开小说查看结果', async () => {
+  if (job.kind === 'consistency_stage') {
+    content.push(muted('这是父任务的分阶段子任务，不单独生成最终报告；请返回父任务查看汇总结果。'));
+  } else if (projectId) content.push(actions(button('打开小说查看结果', async () => {
     const requestingAccount = account;
     stopProgress();
     state.screen = 'project';
@@ -833,34 +839,60 @@ async function loadTaskChildren(parentId) {
   try {
     const data = await api(`/generation-jobs/${parentId}/children`);
     if (progressId !== parentId || account !== requestingAccount) return;
-    renderTaskChildren(data.items || []);
+    renderTaskChildren(data.plan || [], data.items || []);
   } catch {
     // The parent page remains usable if the child list endpoint is unavailable.
   }
 }
 
-function renderTaskChildren(items) {
+function renderTaskChildren(plan, items) {
   const box = $('task-children');
   const list = $('task-children-list');
-  if (!items.length) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const entries = plan.length ? plan : items.map(item => ({
+    id: item.id, title: item.title, stage_label: '子任务', status: item.status,
+    job_id: item.id, kind: item.kind,
+  }));
+  if (!entries.length) {
     box.hidden = true;
     list.replaceChildren();
     return;
   }
   box.hidden = false;
-  $('task-children-note').textContent = `${items.filter(item => item.status === 'running').length} 个进行中`;
-  list.replaceChildren(...items.map(item => {
-    const status = jobStatuses[item.status] || '等待中';
-    const barClass = item.status === 'completed' ? 'completed' : item.status === 'failed' ? 'failed' : 'running';
-    return element('div', {class: 'task-child-row'},
-      element('div', {class: 'task-child-info'},
-        element('strong', {}, item.title || '子任务'),
-        element('span', {class: 'task-child-meta'}, `${status} · ${item.message || '正在执行'}`)),
-      element('div', {class: `task-child-bar ${barClass}`, role: 'progressbar',
-        'aria-valuemin': '0', 'aria-valuemax': '100',
-        'aria-valuenow': item.status === 'completed' ? '100' : item.status === 'failed' ? '100' : '45'},
-        element('span')),
-      button('查看', () => openChildTask(item.id), 'secondary'));
+  const running = entries.filter(item => item.status === 'running').length;
+  $('task-children-note').textContent = `${running} 个进行中 · 共 ${entries.length} 个阶段`;
+  const completed = entries.filter(item => item.status === 'completed').length;
+  const overall = element('div', {class: 'task-child-row task-child-overall'},
+    element('div', {class: 'task-child-info'}, element('strong', {}, '总进度'),
+      element('span', {class: 'task-child-meta'}, `已完成 ${completed}/${entries.length} 个阶段`)),
+    element('div', {class: `task-child-bar ${completed === entries.length ? 'completed' : 'running'}`,
+      role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100',
+      'aria-valuenow': String(Math.round(completed / entries.length * 100))},
+      element('span', {style: `width: ${Math.round(completed / entries.length * 100)}%`})),
+    button('查看', () => openChildTask(progressId), 'secondary'));
+  let lastStage = '';
+  list.replaceChildren(overall, ...entries.map(entry => {
+    const child = entry.job_id ? byId.get(entry.job_id) : null;
+    const status = child?.status || entry.status || 'pending';
+    const barClass = status === 'completed' ? 'completed' : status === 'failed' ? 'failed'
+      : status === 'running' ? 'running' : 'pending';
+    const stage = entry.stage_label || '';
+    const stageHeading = stage && stage !== lastStage ? element('div', {class: 'task-stage-heading'}, stage) : null;
+    lastStage = stage || lastStage;
+    const targetJob = entry.job_id || (entry.kind === 'parent' ? progressId : null);
+    const message = child?.message || (status === 'pending' ? '等待前一阶段完成' :
+      status === 'completed' ? '阶段已完成' : '正在执行');
+    return stack(stageHeading,
+      element('div', {class: 'task-child-row'},
+        element('div', {class: 'task-child-info'},
+          element('strong', {}, entry.title || '子任务'),
+          element('span', {class: 'task-child-meta'}, `${message}`)),
+        element('div', {class: `task-child-bar ${barClass}`, role: 'progressbar',
+          'aria-valuemin': '0', 'aria-valuemax': '100',
+          'aria-valuenow': status === 'completed' ? '100' : status === 'failed' ? '100' : status === 'running' ? '45' : '0'},
+          element('span')),
+        button('查看', () => targetJob ? openChildTask(targetJob) : notify('该阶段尚未开始。', 'error'),
+          'secondary', !targetJob)));
   }));
 }
 
