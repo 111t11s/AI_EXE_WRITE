@@ -136,6 +136,18 @@ let childTaskTimer = null;
 let childTaskId = null;
 let childTaskToken = null;
 
+const taskChildDialog = $('task-child-dialog');
+const closeTaskChild = () => {
+  if (childTaskTimer) clearInterval(childTaskTimer);
+  childTaskTimer = null;
+  childTaskId = null;
+  childTaskToken = null;
+  if (taskChildDialog.open) taskChildDialog.close();
+};
+$('close-task-child').onclick = closeTaskChild;
+$('close-task-child-foot').onclick = closeTaskChild;
+taskChildDialog.addEventListener('cancel', closeTaskChild);
+
 function stopTaskChildren() {
   if (taskChildrenTimer) clearInterval(taskChildrenTimer);
   taskChildrenTimer = null;
