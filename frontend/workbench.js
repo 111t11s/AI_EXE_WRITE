@@ -2144,8 +2144,9 @@ function worldTemplateView(world) {
       line('失败后果', tpl.failure_consequences), line('反制方式', tpl.countermeasures)));
 }
 
-function overviewParameterDialog(title, body) {
+function overviewParameterDialog(title, body, options = {}) {
   openAction({title, description: '', submit: '关闭', fields: [], extra: stack(body), wide: true,
+    leftHeader: Boolean(options.leftHeader),
     send: async () => ({}), success: () => ' ', after: () => {}});
 }
 
@@ -3007,13 +3008,17 @@ function volumeDetailDialog(volume) {
     ...(wordRange ? [['目标字数', wordRange]] : []),
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
+  const topActions = actions(
+    mutationButton('生成本卷配角', () => closeActionThen(() => supportingCharacterDialog(volume)), 'secondary',
+      state.busy || state.worlds.length !== 1),
+    mutationButton('生成已有角色阶段档案', () => closeActionThen(() => characterProfileDialog(volume)), 'secondary',
+      state.busy || state.worlds.length !== 1),
+    planButton);
   overviewParameterDialog(`第 ${volume.volume_number} 卷 · ${volume.title}`, stack(
+    topActions,
     details(['分卷摘要', volume.summary], ['主角目标', volume.protagonist_goal], ['主要冲突', volume.main_conflict],
       ['高潮', volume.climax], ['结尾悬念', volume.ending_hook], ...planningDetails),
-    rule(), element('h3', {}, '剧情节点'), beats, cast,
-    actions(mutationButton('生成本卷配角', () => closeActionThen(() => supportingCharacterDialog(volume)), 'secondary', state.busy || state.worlds.length !== 1),
-      mutationButton('生成已有角色阶段档案', () => closeActionThen(() => characterProfileDialog(volume)), 'secondary', state.busy || state.worlds.length !== 1),
-      planButton)));
+    rule(), element('h3', {}, '剧情节点'), beats, cast), {leftHeader: true});
 }
 
 function outlineView() {
@@ -3205,6 +3210,7 @@ function openAction(options) {
   }));
   if (options.extra) $('action-fields').append(options.extra);
   action.classList.toggle('detail-dialog', Boolean(options.wide));
+  action.classList.toggle('dialog-head-left', Boolean(options.leftHeader));
   action.showModal();
 }
 

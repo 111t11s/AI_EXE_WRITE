@@ -24,8 +24,8 @@ from api.novel_writing_api import (all_context_rows, chapter_context, character_
 from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
 from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, ConsistencyRequest,
-                                 ConsistencySuggestion, EntityDiscoveryReport, ExistingEntityRequest,
-                                 WritingInput)
+                                 ConsistencyReport, ConsistencySuggestion, EntityDiscoveryReport,
+                                 ExistingEntityRequest, WritingInput)
 from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
 from db import foreshadows as foreshadow_db
@@ -338,6 +338,107 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
         return {"saved": 0, "auto_approved": 0, "pending": 0, "misc": 0}
 
 
+STAGED_CHAPTER_LIMIT = 5
+STAGED_TEXT_LIMIT = 30000
+CHUNK_MAX_CHARS = 28000
+CHUNK_MAX_CHAPTERS = 6
+
+
+def split_consistency_chunks(chapters):
+    """Split selected chapters by a character budget, with one-chapter overlap."""
+    chunks = []
+    current = []
+    chars = 0
+    for chapter in chapters:
+        size = len(chapter.get("content") or "")
+        if current and (len(current) >= CHUNK_MAX_CHAPTERS or chars + size > CHUNK_MAX_CHARS):
+            chunks.append(current)
+            # Keep the boundary chapter in both chunks so cross-chapter issues
+            # at the split point remain visible. The final merge deduplicates.
+            current = [current[-1]]
+            chars = len(current[0].get("content") or "")
+        current.append(chapter)
+        chars += size
+    if current:
+        chunks.append(current)
+    covered = {row["id"] for chunk in chunks for row in chunk}
+    if covered != {row["id"] for row in chapters}:
+        raise HTTPException(500, "分片覆盖不完整，已停止核对")
+    return chunks
+
+
+def issue_key(issue):
+    return (
+        issue.category, issue.title.strip().casefold(), issue.basis.kind,
+        int(issue.basis.record_id), issue.basis.field,
+        tuple(evidence.quote for evidence in issue.evidence),
+    )
+
+
+def merge_consistency_issues(*groups):
+    merged, seen = [], set()
+    for issues in groups:
+        for issue in issues:
+            key = issue_key(issue)
+            if key not in seen:
+                seen.add(key)
+                merged.append(issue)
+    return merged[:30]
+
+
+async def staged_consistency(context, payload):
+    """Map-reduce consistency: chunk facts, cross-chunk compare, merge, verify."""
+    chunks = split_consistency_chunks(context["selected_chapters"])
+    chunk_reports = []
+    for index, chunk in enumerate(chunks, 1):
+        emit_generation_event("status", message=f"第一阶段：分片取证 {index}/{len(chunks)}，"
+                                               f"第 {chunk[0]['chapter_number']}—{chunk[-1]['chapter_number']} 章…")
+        chunk_context = {**context, "selected_chapters": chunk,
+                         "scope_notes": [*context.get("scope_notes", []),
+                                         f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。"]}
+        chunk_report = await generate(agents.CONSISTENCY_EVIDENCE, chunk_context,
+                                      WritingInput(model=payload.model, instruction=payload.instruction))
+        dummy = ConsistencyReport(verdict="insufficient", summary="分片取证",
+                                  issues=chunk_report.issues, limitations=chunk_report.limitations)
+        cleaned, _ = validate_report(dummy, chunk_context)
+        chunk_reports.append(chunk_report.model_copy(update={"issues": cleaned.issues}))
+
+    chunk_payload = [{
+        "chunk_id": row.chunk_id,
+        "chapter_ids": row.chapter_ids,
+        "facts": [fact.model_dump(mode="json") for fact in row.facts],
+        "issues": [issue.model_dump(mode="json") for issue in row.issues],
+        "limitations": row.limitations,
+    } for row in chunk_reports]
+    emitted = [issue for row in chunk_reports for issue in row.issues]
+    emit_generation_event("status", message=f"第二阶段：跨片对照，正在核对 {len(chunk_reports)} 个分片的事实与偏差…")
+    compare_context = {
+        **context,
+        "selected_chapters": [],
+        "chunk_reports": chunk_payload,
+        "candidate_issues": [issue.model_dump(mode="json") for issue in emitted],
+        "scope_notes": [*context.get("scope_notes", []),
+                        "跨片对照只使用分片事实和候选问题，不重新读取未选章节。"],
+    }
+    comparison = await generate(agents.CONSISTENCY_COMPARE, compare_context,
+                                WritingInput(model=payload.model, instruction=payload.instruction))
+
+    emit_generation_event("status", message="第三阶段：程序合并、去重和排序核对结果…")
+    issues = merge_consistency_issues(emitted, comparison.issues)
+    verdict = "drifted" if issues else comparison.verdict
+    limitations = list(dict.fromkeys([
+        *context.get("scope_notes", []),
+        *[item for row in chunk_reports for item in row.limitations],
+        *comparison.limitations,
+        f"本次分 {len(chunks)} 片取证，再进行跨片对照；分片边界章节会重叠一次。",
+    ]))
+    draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
+                              issues=issues, limitations=limitations[:20])
+    emit_generation_event("status", message=f"第四阶段：逐条校验 {len(issues)} 条候选问题的原文和档案依据…")
+    final, references = validate_report(draft, context)
+    return final, references, len(chunks)
+
+
 @router.post("/projects/{project_id}/consistency", response_model=ConsistencyReceipt, summary="核对所选章节的一致性")
 async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_selection, engine, project_id, payload, user.id)
@@ -351,12 +452,17 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     emit_generation_event("status", message=f"已读取大纲 v{context['outline']['version_no']}、{len(context['volumes'])} 卷、"
         f"{len(context['characters'])} 份人物档案、{len(context['character_relationships'])} 份关系档案及相关设定，正在逐项对照原文…")
     checked_at = datetime.now(timezone.utc).isoformat()
-    report = await generate(agents.CONSISTENCY, context, payload)
-    emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")
-    report, references = validate_report(report, context)
+    chunk_count = len(split_consistency_chunks(context["selected_chapters"]))
+    if len(context["selected_chapters"]) > STAGED_CHAPTER_LIMIT or (
+            sum(len(row["content"]) for row in context["selected_chapters"]) > STAGED_TEXT_LIMIT and chunk_count > 1):
+        report, references, chunk_count = await staged_consistency(context, payload)
+    else:
+        report = await generate(agents.CONSISTENCY, context, payload)
+        emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")
+        report, references = validate_report(report, context)
     entity_result = await discover_new_entities(engine, project_id, user, context, payload.model)
     values = report.model_dump()
-    values["limitations"] = list(dict.fromkeys([*context["scope_notes"], *report.limitations]))
+    values["limitations"] = list(dict.fromkeys([*context["scope_notes"], *report.limitations]))[:20]
     return ConsistencyReceipt(**values, project_id=project_id, outline_id=payload.outline_id,
         outline_version=context["outline"]["version_no"], checked_at=checked_at,
         chapters=[dict(chapter_id=row["id"], chapter_number=row["chapter_number"], title=row["title"])

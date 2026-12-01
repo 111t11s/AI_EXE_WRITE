@@ -15,7 +15,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineD
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
-                                 CreationSuggestion, OutlineSuggestion)
+                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport)
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -293,6 +293,25 @@ CONSISTENCY = WritingRole(
     ConsistencyReport, (),
 )
 
+CONSISTENCY_EVIDENCE = WritingRole(
+    "一致性分片取证智能体",
+    "只处理 selected_chapters 提供的一个分片，不推断未选章节。先按章提取可核实的结构化事实：人物、关键行动、剧情事件、伏笔状态；"
+    "再对照已提供的 outline、volumes、characters、world、faction、foreshadows 等档案，找出该分片内有原文证据的候选偏差。"
+    "每个候选问题必须提供本章逐字 evidence（chapter_id、quote）和档案逐字 basis（kind、record_id、field、quote），"
+    "不能引用未选择章节，不能用正文自身作为本章偏移的对照，不能把未来计划或工作流字段当作已发生事实。"
+    "没有证据的事实不要补写；没有有效对照原文时不要硬报问题，在 limitations 说明资料缺口。"
+    "facts 每章最多一条，保留可支撑后续跨片对照的关键事实。输出 ConsistencyChunkReport JSON。",
+    ConsistencyChunkReport, (),
+)
+CONSISTENCY_COMPARE = WritingRole(
+    "一致性跨片对照智能体",
+    "读取 chunk_reports 中的分片事实和候选问题，以及已保存的大纲、人物、世界观、伏笔档案，进行跨分片对照。"
+    "重点检查：人物目标/动机/能力是否前后偏移，剧情节点和分卷规划是否被违反，跨章因果是否断裂，伏笔埋设与回收是否冲突，"
+    "相邻分片是否对同一事件给出矛盾事实。可以合并重复候选，也可以补充跨片问题；不得凭空新增正文事实。"
+    "每个最终问题都必须使用 chunk_reports 中已有的章节 evidence，并引用档案原文 basis；无法确认时不要列为问题，只在 limitations 说明。"
+    "未选章节没有正文，不推断缺失事件；不评价整本小说。输出 ConsistencyReport JSON。",
+    ConsistencyReport, (),
+)
 TREND_ANALYST = WritingRole(
     "网文热点选题策划",
     "阅读本次提供的最新热点标题和用户偏好，输出可直接开写的中文网文题材方案，数量与 preferences.idea_count 一致。"

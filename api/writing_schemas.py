@@ -462,6 +462,23 @@ class ConsistencyIssue(Generated):
     suggestion: Detail
 
 
+class ConsistencyChunkFact(Generated):
+    chapter_id: RowId
+    chapter_number: Sequence
+    summary: Detail
+    characters: list[Annotated[str, Field(max_length=160)]] = Field(default_factory=list, max_length=20)
+    plot_events: list[Annotated[str, Field(max_length=400)]] = Field(default_factory=list, max_length=12)
+    foreshadows: list[Annotated[str, Field(max_length=300)]] = Field(default_factory=list, max_length=12)
+
+
+class ConsistencyChunkReport(Generated):
+    chunk_id: str = Field(min_length=1, max_length=40)
+    chapter_ids: list[RowId] = Field(min_length=1, max_length=10)
+    facts: list[ConsistencyChunkFact] = Field(default_factory=list, max_length=10)
+    issues: list[ConsistencyIssue] = Field(default_factory=list, max_length=10)
+    limitations: list[Detail] = Field(default_factory=list, max_length=8)
+
+
 class ConsistencyReport(Generated):
     verdict: Literal["consistent", "drifted", "insufficient"]
     summary: Detail

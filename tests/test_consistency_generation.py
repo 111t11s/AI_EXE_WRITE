@@ -16,7 +16,8 @@ from agents.llm_streaming import emit_generation_event
 from agents.mcp.server import create_server
 from agents.mcp.worldbuilding import NovelToolError
 from api import novel_writing_api as writing
-from api.writing_schemas import ChapterContentDraft, ConsistencyReport, EntityDiscoveryReport
+from api.writing_schemas import (ChapterContentDraft, ConsistencyChunkFact, ConsistencyChunkReport,
+                                 ConsistencyReport, EntityDiscoveryReport)
 from core.config import Settings
 from test_character_generation import novel
 from main import app
@@ -654,3 +655,38 @@ def test_concurrent_repairs_never_overwrite_a_saved_repair(selection, monkeypatc
     finally:
         for event in release:
             event.set()
+
+
+def test_large_selection_uses_staged_chunks_and_parent_job(selection, monkeypatch):
+    data = selection
+    for number in range(5, 9):
+        data["chapter_ids"].append(data["create"](
+            "chapters", project_id=data["project"], volume_id=data["volume"], chapter_number=number,
+            title=f"行舟{number}", summary="继续渡河", status="draft",
+            content=f"第{number}章正文，林川继续感知水脉。"))
+    data["payload"] = {"outline_id": data["outline"], "chapter_ids": data["chapter_ids"]}
+    calls = []
+
+    def staged(role, context, profile=None):
+        calls.append(role)
+        if role is agents.ENTITY_DISCOVERY:
+            return EntityDiscoveryReport()
+        if role is agents.CONSISTENCY_EVIDENCE:
+            first = context["selected_chapters"][0]
+            return ConsistencyChunkReport(
+                chunk_id="chunk-1", chapter_ids=[row["id"] for row in context["selected_chapters"]],
+                facts=[ConsistencyChunkFact(chapter_id=first["id"], chapter_number=first["chapter_number"],
+                                            summary="林川在渡口继续行动", characters=["林川"],
+                                            plot_events=["渡河"], foreshadows=[])],
+                issues=[report(data).issues[0]], limitations=[])
+        if role is agents.CONSISTENCY_COMPARE:
+            assert context["selected_chapters"] == [] and context["chunk_reports"]
+            return report(data)
+        raise AssertionError(f"unexpected role {role.title}")
+
+    monkeypatch.setattr(agents, "generate", staged)
+    response = data["client"].post(data["path"], json=data["payload"], headers=data["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert agents.CONSISTENCY_EVIDENCE in calls and agents.CONSISTENCY_COMPARE in calls
+    assert calls.count(agents.CONSISTENCY_EVIDENCE) >= 2
+    assert response.json()["verdict"] == "drifted"
