@@ -682,6 +682,8 @@ def test_large_selection_uses_staged_chunks_and_parent_job(selection, monkeypatc
         if role is agents.CONSISTENCY_COMPARE:
             assert context["selected_chapters"] == [] and context["chunk_reports"]
             return report(data)
+        if role in (agents.CONSISTENCY_MERGE, agents.CONSISTENCY_VERIFY):
+            return report(data)
         raise AssertionError(f"unexpected role {role.title}")
 
     monkeypatch.setattr(agents, "generate", staged)
@@ -711,6 +713,8 @@ def test_staged_chunk_failure_falls_back_to_single_chunk_check(selection, monkey
         if role is agents.CONSISTENCY:
             return report(data)
         if role is agents.CONSISTENCY_COMPARE:
+            return report(data)
+        if role in (agents.CONSISTENCY_MERGE, agents.CONSISTENCY_VERIFY):
             return report(data)
         raise AssertionError(f"unexpected role {role.title}")
 
@@ -742,6 +746,8 @@ def test_parent_task_exposes_child_subagents(selection, monkeypatch):
                                             plot_events=["渡河"], foreshadows=[])],
                 issues=[], limitations=[])
         if role is agents.CONSISTENCY_COMPARE:
+            return report(data)
+        if role in (agents.CONSISTENCY_MERGE, agents.CONSISTENCY_VERIFY):
             return report(data)
         raise AssertionError(f"unexpected role {role.title}")
 

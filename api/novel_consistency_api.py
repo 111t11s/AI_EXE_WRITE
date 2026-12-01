@@ -517,22 +517,71 @@ async def staged_consistency(context, payload, account_id):
 
     mark_consistency_plan("stage2", "completed", compare_job.id)
     mark_consistency_plan("stage3", "running")
-    emit_generation_event("status", message="第三阶段：程序合并、去重和排序核对结果…")
+    emit_generation_event("status", message="第三阶段：由合并智能体去重、排序并检查候选问题…")
     issues = merge_consistency_issues(emitted, comparison.issues)
-    verdict = "drifted" if issues else comparison.verdict
     limitations = list(dict.fromkeys([
         *context.get("scope_notes", []),
         *[item for row in chunk_reports for item in row.limitations],
         *comparison.limitations,
         f"本次分 {len(chunks)} 片取证，再进行跨片对照；分片边界章节会重叠一次。",
     ]))
+    merge_context = {
+        **context, "selected_chapters": [],
+        "candidate_issues": [issue.model_dump(mode="json") for issue in issues],
+        "scope_notes": limitations,
+    }
+
+    async def merge_operation():
+        return await generate(agents.CONSISTENCY_MERGE, merge_context,
+                              WritingInput(model=payload.model, instruction=payload.instruction))
+
+    merge_job = generation_jobs.store.start(
+        account_id=account_id, key=f"consistency-merge:{context['project']['id']}:{uuid4().hex}",
+        kind="consistency_stage", title="一致性结果合并", project_id=context['project']['id'],
+        resource_id=context['outline']['id'], request={"parent_job_id": generation_jobs.current_job_id()},
+        operation=merge_operation)
+    mark_consistency_plan("stage3", "running", merge_job.id)
+    try:
+        merge_report = ConsistencyReport.model_validate(await generation_jobs.store.wait(merge_job))
+        issues = merge_consistency_issues(merge_report.issues) or issues
+        limitations.extend(merge_report.limitations)
+    except Exception:
+        logger.exception("一致性结果合并智能体失败，保留程序合并候选")
+        limitations.append("结果合并智能体失败，已保留程序合并候选。")
+
+    verdict = "drifted" if issues else comparison.verdict
     draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
                               issues=issues, limitations=limitations[:20])
-    mark_consistency_plan("stage3", "completed")
+    mark_consistency_plan("stage3", "completed", merge_job.id)
     mark_consistency_plan("stage4", "running")
-    emit_generation_event("status", message=f"第四阶段：逐条校验 {len(issues)} 条候选问题的原文和档案依据…")
+    emit_generation_event("status", message=f"第四阶段：由验证智能体逐条校对 {len(issues)} 条候选问题…")
+    verify_context = {
+        **context, "selected_chapters": [],
+        "issues_to_verify": [issue.model_dump(mode="json") for issue in issues],
+        "scope_notes": [*limitations, "只验证 candidate issues，不新增事实。"],
+    }
+
+    async def verify_operation():
+        return await generate(agents.CONSISTENCY_VERIFY, verify_context,
+                              WritingInput(model=payload.model, instruction=payload.instruction))
+
+    verify_job = generation_jobs.store.start(
+        account_id=account_id, key=f"consistency-verify:{context['project']['id']}:{uuid4().hex}",
+        kind="consistency_stage", title="一致性逐条验证", project_id=context['project']['id'],
+        resource_id=context['outline']['id'], request={"parent_job_id": generation_jobs.current_job_id()},
+        operation=verify_operation)
+    mark_consistency_plan("stage4", "running", verify_job.id)
+    try:
+        verified = ConsistencyReport.model_validate(await generation_jobs.store.wait(verify_job))
+        draft = ConsistencyReport(verdict=verified.verdict, summary=verified.summary,
+                                  issues=verified.issues, limitations=verified.limitations[:20])
+    except Exception:
+        logger.exception("一致性逐条验证智能体失败，退回程序校验")
+        limitations.append("逐条验证智能体失败，已退回程序校验。")
+        draft = ConsistencyReport(verdict=verdict, summary=comparison.summary,
+                                  issues=issues, limitations=limitations[:20])
     final, references = validate_report(draft, context)
-    mark_consistency_plan("stage4", "completed")
+    mark_consistency_plan("stage4", "completed", verify_job.id)
     return final, references, len(chunks)
 
 
