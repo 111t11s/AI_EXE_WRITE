@@ -11,8 +11,9 @@ from agents.mcp.worldbuilding import crewai_tools
 from agents.outline_skills import outline_skill_prompt
 from agents.prose_skills import opening_skill_prompt, prose_skill_prompt
 from agents.consistency_skills import consistency_skill_prompt
+from agents.chapter_conformance_skills import chapter_conformance_skill_prompt
 from agents.webnovel_skills import webnovel_skill_prompt
-from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport,
+from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport, ChapterConformanceReport,
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
@@ -313,6 +314,13 @@ CONSISTENCY_COMPARE = WritingRole(
     "未选章节没有正文，不推断缺失事件；不评价整本小说。输出 ConsistencyReport JSON。",
     ConsistencyReport, (),
 )
+CHAPTER_CONFORMANCE = WritingRole(
+    "章节符合度审查员",
+    "只对照当前章节正文与 chapter_contract，检查本章目标、必须事件、禁止事件、人物状态、出场人物和伏笔是否落实。"
+    "不检查全书其他章节，不评价文笔，不把契约未写全的合理创作判成错误；无法确认的写入 limitations。"
+    "每条问题必须引用本章正文连续原文，并给出可执行修改建议。输出 ChapterConformanceReport JSON。",
+    ChapterConformanceReport, (),
+)
 CONSISTENCY_MERGE = WritingRole(
     "一致性结果合并智能体",
     "只整理 candidate_issues 和分片 limitations，不新增正文事实，不重新读取章节。合并同一冲突、去重、按影响范围判断严重程度；"
@@ -517,7 +525,9 @@ def generate(role: WritingRole, context: dict, profile=None) -> BaseModel:
     analysis_prompt = novel_analysis_skill_prompt() if role is NOVEL_ANALYST else ""
     setting_prompt = setting_expansion_skill_prompt() if role is SETTING_EXPANDER else ""
     consistency_prompt = ""
-    if role is CONSISTENCY_EVIDENCE:
+    if role is CHAPTER_CONFORMANCE:
+        consistency_prompt = chapter_conformance_skill_prompt()
+    elif role is CONSISTENCY_EVIDENCE:
         consistency_prompt = consistency_skill_prompt("evidence")
     elif role is CONSISTENCY_COMPARE:
         consistency_prompt = consistency_skill_prompt("compare")

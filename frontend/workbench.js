@@ -108,7 +108,7 @@ const jobStatuses = {running: '生成中', completed: '已完成', failed: '未�
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
-  kind === 'batch_draft' ? 'draft' : kind === 'consistency_repair' ? 'consistency' : kind === 'consistency_stage' ? 'consistency' :
+  kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
@@ -736,6 +736,7 @@ function renderTaskResult(job, result) {
   if (job.kind === 'draft') state.reviews.delete(job.resource_id);
   const content = [];
   if (job.kind === 'review') content.push(reviewView(result));
+  else if (job.kind === 'chapter_conformance') content.push(chapterConformanceView(result));
   else if (job.kind === 'consistency') {
     content.push(consistencyReportView(result));
     content.push(actions(button('打开审批中心', openApprovals, 'secondary')));
@@ -3240,6 +3241,42 @@ async function loadChapter(id) {
   } finally { if (current('chapter', token)) render(); }
 }
 
+function chapterConformanceView(report) {
+  const verdicts = {aligned: '与本章契约一致', partial: '部分符合，需要调整', off_track: '偏离本章契约'};
+  const categories = {missing_event: '缺失计划事件', extra_event: '新增未计划事件', forbidden_event: '出现禁止事件',
+    state: '人物状态不符', foreshadow: '伏笔未落实', goal: '章节目标偏移', other: '其他'};
+  return panel('章节符合度核对', stack(
+    prose(report.summary || verdicts[report.verdict] || '核对完成'),
+    element('div', {class: 'hero-meta'}, pill(verdicts[report.verdict] || '需关注', report.verdict !== 'aligned'),
+      pill(`问题 ${report.issues?.length || 0} 项`)),
+    ...(report.issues || []).map(issue => element('div', {class: 'report-issue'},
+      element('div', {class: 'hero-meta'}, pill(categories[issue.category] || '符合度问题'),
+        pill(issue.severity === 'major' ? '主要问题' : '细节建议', issue.severity === 'major')),
+      prose(`文中依据：${issue.evidence}`), prose(`修改建议：${issue.suggestion}`))),
+    ...(report.limitations || []).map(item => muted(item))));
+}
+
+function chapterContractView(contract) {
+  return stack(
+    prose(`第 ${contract.chapter_number} 章 · ${contract.title || '未命名章节'}`),
+    element('div', {class: 'hero-meta'}, pill(contract.confirmed ? '作者已确认' : '由章节计划推导'),
+      pill(`人物 ${contract.cast?.length || 0}`), pill(`伏笔 ${contract.foreshadows?.length || 0}`)),
+    details(['章节目标', contract.goal || '未填写'],
+      ['必须发生', (contract.must_events || []).join('；') || '未填写'],
+      ['人物进入状态', (contract.entry_state || []).map(row => `${row.name}：${row.current_state || '未记录'}`).join('；') || '未记录'],
+      ['关联伏笔', (contract.foreshadows || []).map(row => `${row.title}（${row.status}）`).join('；') || '未关联'],
+      ['限制', (contract.limitations || []).join('；') || '无']));
+}
+
+async function openChapterContract(chapter) {
+  try {
+    const contract = await api(`/writing/chapters/${chapter.id}/contract`);
+    overviewParameterDialog('章节契约', chapterContractView(contract));
+  } catch (error) {
+    notify(`章节契约读取失败：${error.message}`, 'error');
+  }
+}
+
 function reviewView(report) {
   return panel('审读建议', stack(prose(report.summary), report.issues.map((issue) =>
     element('div', {class: 'report-issue'}, pill(issue.severity === 'major' ? '主要问题' : '细节建议', true),
@@ -3273,8 +3310,11 @@ function chapterDetailDialog(chapter) {
       canEdit ? mutationButton('编辑章节', () => closeActionThen(() => editDialog(chapter)), 'secondary', state.busy) : null,
       hasContent ? mutationButton('分析人物进展', () => closeActionThen(() => progressAnalysisDialog(chapter)), 'secondary',
         state.busy || state.worlds.length !== 1) : null,
+      hasContent ? mutationButton('符合度核对', () => closeActionThen(() => conformanceDialog(chapter)), 'secondary',
+        state.busy || state.worlds.length !== 1) : null,
       hasContent ? mutationButton('审读本章', () => closeActionThen(() => reviewDialog(chapter)), 'secondary',
-        state.busy || state.worlds.length !== 1) : null));
+        state.busy || state.worlds.length !== 1) : null,
+      button('查看章节契约', () => openChapterContract(chapter), 'secondary')));
   overviewParameterDialog(`第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`, body);
 }
 
@@ -3939,6 +3979,13 @@ function reviewDialog(chapter) {
     submit: '开始审读', fields: [noteField], useModel: true,
     taskPath: `/writing/chapters/${chapter.id}/review/tasks`,
   });
+}
+
+function conformanceDialog(chapter) {
+  openAction({title: '章节符合度核对',
+    description: `对照第 ${chapter.chapter_number} 章的契约，检查本章目标、必须事件、人物状态和伏笔是否落实。只核对本章，不修改正文。`,
+    submit: '开始核对', fields: [noteField], useModel: true,
+    taskPath: `/writing/chapters/${chapter.id}/conformance/tasks`});
 }
 
 function consistencyDialog() {

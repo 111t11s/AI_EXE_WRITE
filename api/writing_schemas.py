@@ -352,6 +352,45 @@ class ReviewReport(Generated):
     issues: list[ReviewIssue] = Field(max_length=12)
 
 
+class ChapterContract(BaseModel):
+    schema_version: int = 1
+    chapter_id: RowId
+    chapter_number: Sequence
+    title: str = ""
+    goal: str = ""
+    must_events: list[str] = Field(default_factory=list, max_length=12)
+    forbidden_events: list[str] = Field(default_factory=list, max_length=12)
+    cast: list[dict] = Field(default_factory=list, max_length=40)
+    foreshadows: list[dict] = Field(default_factory=list, max_length=30)
+    entry_state: list[dict] = Field(default_factory=list, max_length=40)
+    exit_state: list[dict] = Field(default_factory=list, max_length=40)
+    reader_learns: list[str] = Field(default_factory=list, max_length=12)
+    emotion_target: str = ""
+    word_range: dict = Field(default_factory=dict)
+    hook: str = ""
+    volume: dict | None = None
+    previous_chapter: dict | None = None
+    source: str = "derived_from_chapter_plan"
+    confirmed: bool = False
+    limitations: list[str] = Field(default_factory=list, max_length=12)
+    manifest: dict = Field(default_factory=dict)
+
+
+class ChapterConformanceIssue(Generated):
+    severity: Literal["minor", "major"]
+    category: Literal["missing_event", "extra_event", "forbidden_event", "state", "foreshadow", "goal", "other"]
+    title: Title
+    evidence: Detail
+    suggestion: Detail
+
+
+class ChapterConformanceReport(Generated):
+    verdict: Literal["aligned", "partial", "off_track"]
+    summary: Detail
+    issues: list[ChapterConformanceIssue] = Field(default_factory=list, max_length=12)
+    limitations: list[Detail] = Field(default_factory=list, max_length=8)
+
+
 class CharacterVolumeProfile(Generated):
     volume_id: RowId
     plot_beat_ids: list[RowId] = Field(default_factory=list, max_length=30)

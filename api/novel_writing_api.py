@@ -37,13 +37,14 @@ from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
     OutlineSuggestRequest,
     FORESHADOW_CATEGORY_LABELS,
-    ReviewReport, WritingInput,
+    ReviewReport, ChapterConformanceReport, WritingInput,
     CoreCharacterRequest, SupportingCharacterRequest, CharacterReceipt, WorldGenerateRequest,
     CharacterProgressReceipt,
     BatchDraftRequest, BatchDraftReceipt, BatchDraftChapterReceipt,
     CharacterFactionDraft, CharacterRelationshipDraft,
 )
 from api.character_profiles import validate_profiles
+from api.chapter_contract import build_chapter_contract
 from core.app_logging import get_logger
 from core.models import ModelProfileError, endpoint_host, resolve_profile, safe_error_reason
 
@@ -1025,6 +1026,75 @@ async def review_chapter(chapter_id: RowId, payload: WritingInput, user: Current
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, True)
     return await generate(agents.REVIEW, context, payload)
+
+
+async def chapter_conformance_context(session, chapter_id, contract):
+    chapter = await read(session, "chapter", chapter_id)
+    content = chapter.get("content") or ""
+    if not content.strip():
+        raise HTTPException(409, "该章节还没有可核对的正文")
+    if len(content) > 30000:
+        raise HTTPException(422, "正文超过单章符合度核对上限 30000 字符")
+    return {
+        "project": contract.get("project"),
+        "chapter": {"id": chapter["id"], "chapter_number": chapter["chapter_number"],
+                    "title": chapter["title"], "summary": chapter["summary"], "content": content},
+        "contract": contract,
+        "volume": contract.get("volume"),
+        "cast": contract.get("cast") or [],
+        "foreshadows": contract.get("foreshadows") or [],
+        "previous_chapter": contract.get("previous_chapter"),
+        "limitations": contract.get("limitations") or [],
+    }
+
+
+def validate_conformance(report, content):
+    valid, dropped = [], 0
+    normalized = "".join(content.split())
+    for issue in report.issues:
+        quote = "".join((issue.evidence or "").split())
+        if not quote or quote not in normalized:
+            dropped += 1
+            continue
+        valid.append(issue)
+    limitations = list(report.limitations)
+    if dropped:
+        limitations.append(f"另有 {dropped} 条问题未能在本章正文中逐字核对，已忽略。")
+    verdict = report.verdict
+    if verdict == "aligned" and valid:
+        verdict = "partial"
+        limitations.append("报告声称符合，但给出了可核对的问题，已按问题判定为部分符合。")
+    if verdict == "off_track" and not valid:
+        verdict = "partial"
+        limitations.append("报告声称偏离，但问题依据无法核对，未能确认偏离。")
+    return report.model_copy(update={"verdict": verdict, "issues": valid, "limitations": limitations})
+
+
+@router.get("/chapters/{chapter_id}/contract", summary="读取由章节计划推导的章节契约")
+async def chapter_contract(chapter_id: RowId, user: CurrentAccount, engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_chapter", chapter_id, user.id)
+    return await run_in_threadpool(build_chapter_contract, engine, project_id, chapter_id)
+
+
+@router.post("/chapters/{chapter_id}/conformance", response_model=ChapterConformanceReport,
+             summary="核对本章正文是否符合章节契约")
+async def check_chapter_conformance(chapter_id: RowId, payload: WritingInput, user: CurrentAccount, engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_chapter", chapter_id, user.id)
+    contract = await run_in_threadpool(build_chapter_contract, engine, project_id, chapter_id)
+    async with novel_session() as session:
+        context = await chapter_conformance_context(session, chapter_id, contract)
+    report = await generate(agents.CHAPTER_CONFORMANCE, context, payload)
+    return validate_conformance(report, context["chapter"]["content"])
+
+
+@router.post("/chapters/{chapter_id}/conformance/tasks", status_code=202,
+             summary="后台核对本章正文是否符合章节契约")
+async def start_chapter_conformance(chapter_id: RowId, payload: WritingInput, user: CurrentAccount, engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_chapter", chapter_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"chapter-conformance:{chapter_id}:{payload.instruction or ''}",
+        kind="chapter_conformance", title="章节符合度核对", project_id=project_id, resource_id=chapter_id,
+        operation=lambda: check_chapter_conformance(chapter_id, payload, user, engine)).summary()
 
 
 @router.post("/projects/{project_id}/outline/stream", summary="实时生成并保存小说大纲")

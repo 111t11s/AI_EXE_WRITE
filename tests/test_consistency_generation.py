@@ -16,7 +16,8 @@ from agents.llm_streaming import emit_generation_event
 from agents.mcp.server import create_server
 from agents.mcp.worldbuilding import NovelToolError
 from api import novel_writing_api as writing
-from api.writing_schemas import (ChapterContentDraft, ConsistencyChunkFact, ConsistencyChunkReport,
+from api.writing_schemas import (ChapterContentDraft, ChapterConformanceIssue, ChapterConformanceReport,
+                                 ConsistencyChunkFact, ConsistencyChunkReport,
                                  ConsistencyReport, EntityDiscoveryReport)
 from core.config import Settings
 from test_character_generation import novel
@@ -806,3 +807,38 @@ def test_repair_accepts_whitespace_normalized_quotes(selection, monkeypatch):
     result = repair_result(data, response)
     assert result["status"] == "completed", result
     assert result["result"]["completed_count"] == 1
+
+
+def test_chapter_contract_and_conformance_task(selection, monkeypatch):
+    data = selection
+    chapter_id = data["chapter_ids"][0]
+    contract = data["client"].get(f"/api/v1/writing/chapters/{chapter_id}/contract",
+                                   headers=data["headers"]["writer"])
+    assert contract.status_code == 200, contract.text
+    assert contract.json()["chapter_number"] == 1
+    assert contract.json()["goal"]
+
+    def fake(role, context, profile=None):
+        assert role is agents.CHAPTER_CONFORMANCE
+        assert context["contract"]["chapter_id"] == chapter_id
+        assert context["chapter"]["content"]
+        return ChapterConformanceReport(verdict="partial", summary="本章缺一个契约要求的动作",
+            issues=[ChapterConformanceIssue(severity="major", category="missing_event",
+                title="缺少渡河动作", evidence="林川凭空造出河流。", suggestion="补写林川感知并引导河水。")],
+            limitations=[])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = data["client"].post(f"/api/v1/writing/chapters/{chapter_id}/conformance/tasks",
+                                    json={"instruction": "重点看渡河"}, headers=data["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    for _ in range(200):
+        detail = data["client"].get(f"/api/v1/generation-jobs/{job_id}",
+                                     headers=data["headers"]["writer"]).json()
+        if detail["status"] != "running":
+            break
+        import time
+        time.sleep(0.02)
+    assert detail["kind"] == "chapter_conformance"
+    assert detail["result"]["verdict"] == "partial"
+    assert detail["result"]["issues"][0]["category"] == "missing_event"
