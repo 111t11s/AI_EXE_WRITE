@@ -1,5 +1,6 @@
 """Consistency checks and explicitly adopted repairs of cited chapters."""
 
+import asyncio
 import hashlib
 import json
 import re
@@ -39,6 +40,15 @@ from core.app_logging import get_logger
 router = APIRouter(prefix="/writing", tags=["小说一致性核对"])
 logger = get_logger("novel_consistency")
 MAX_CHAPTER_TEXT = 120000
+
+
+_REPAIR_LOCKS = {}
+
+
+def repair_lock(project_id):
+    """同一本书的采纳修复串行执行，前一个修复保存后后一个再读取最新快照。"""
+    loop = asyncio.get_running_loop()
+    return _REPAIR_LOCKS.setdefault((id(loop), int(project_id)), asyncio.Lock())
 MAX_CONTEXT = 200000
 CHAPTER_FIELDS = ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "content", "status")
 
@@ -159,14 +169,14 @@ def issue_problem(issue, chapters, references):
         chapter = chapters.get(evidence.chapter_id)
         if chapter is None:
             return f"引用了未选择的章节 {evidence.chapter_id}"
-        if evidence.quote not in chapter["content"]:
+        if not _quote_in(chapter["content"], evidence.quote):
             return "章节引文无法逐字匹配"
     basis = issue.basis
     if basis.field not in BASIS_FIELDS[basis.kind]:
         return f"不允许引用字段 {basis.field}"
     row = references.get((basis.kind, basis.record_id))
     value = row.get(basis.field) if row is not None else None
-    if not isinstance(value, str) or basis.quote not in value:
+    if not isinstance(value, str) or not _quote_in(value, basis.quote):
         return "对照依据引文无法逐字匹配"
     if basis.kind == "chapter" and (
             issue.category != "continuity" or any(evidence.chapter_id == basis.record_id for evidence in issue.evidence)):
@@ -929,16 +939,21 @@ async def edit_suggestion(project_id: RowId, job_id: str, issue_index: int, payl
     return issue
 
 
-def validate_repair_chapters(engine, project_id, report, account_id, lock=False, connection=None):
-    """Compare with the checked snapshot, including chapters used for continuity."""
+def validate_repair_chapters(engine, project_id, report, account_id, lock=False, connection=None,
+                             chapter_ids=None):
+    """Validate only chapters touched by the selected issue, not the whole check snapshot."""
     if connection is None:
         require_resource(engine, "novel_project", project_id, account_id)
         with transaction(engine) as connection:
-            return validate_repair_chapters(engine, project_id, report, account_id, lock, connection)
+            return validate_repair_chapters(engine, project_id, report, account_id, lock, connection,
+                                            chapter_ids=chapter_ids)
     relation = tables["novel_chapter"]
     json_columns = legacy_json_columns(connection, relation.name)
+    wanted = {int(value) for value in chapter_ids} if chapter_ids is not None else None
     rows = []
     for entry in sorted(report["chapters"], key=lambda row: row["chapter_id"]):
+        if wanted is not None and int(entry["chapter_id"]) not in wanted:
+            continue
         row = response_row(get_row(connection, relation, entry["chapter_id"], lock=lock), json_columns)
         if row["project_id"] != project_id:
             raise HTTPException(404, "对应章节不存在或不属于当前小说")
@@ -948,12 +963,13 @@ def validate_repair_chapters(engine, project_id, report, account_id, lock=False,
     return rows
 
 
-def save_repairs(engine, project_id, report, generated, account_id):
+def save_repairs(engine, project_id, report, generated, account_id, chapter_ids=None):
     require_resource(engine, "novel_project", project_id, account_id)
     with transaction(engine) as connection:
         # Lock and validate every source before writing, so multi-chapter repairs
         # either all save or leave every chapter unchanged.
-        rows = validate_repair_chapters(engine, project_id, report, account_id, True, connection)
+        rows = validate_repair_chapters(engine, project_id, report, account_id, True, connection,
+                                        chapter_ids=chapter_ids)
         relation = tables["novel_chapter"]
         json_columns = legacy_json_columns(connection, relation.name)
         completed, fingerprints = [], {}
@@ -971,6 +987,7 @@ def save_repairs(engine, project_id, report, generated, account_id):
 
 
 async def repair_issue(engine, project_id, report, approved, user, model=None):
+    targets = {entry["chapter_id"] for entry in approved["evidence"]}
     await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
     payload = ConsistencyRequest(outline_id=report["outline_id"], chapter_ids=[row["chapter_id"] for row in report["chapters"]])
     emit_generation_event("status", message="正在读取核对范围的正文与档案，按采纳的意见修复…")
@@ -982,10 +999,10 @@ async def repair_issue(engine, project_id, report, approved, user, model=None):
     references = reference_records(context)
     basis = approved["basis"]
     source = references.get((basis["kind"], basis["record_id"]), {}).get(basis["field"])
-    if (any(entry["quote"] not in chapters[entry["chapter_id"]]["content"] for entry in approved["evidence"])
-            or not isinstance(source, str) or basis["quote"] not in source):
+    if (any(not _quote_in(chapters[entry["chapter_id"]]["content"], entry["quote"])
+            for entry in approved["evidence"])
+            or not isinstance(source, str) or not _quote_in(source, basis["quote"])):
         raise HTTPException(409, "该意见的正文或档案依据已变化，请重新核对后修复")
-    targets = {entry["chapter_id"] for entry in approved["evidence"]}
     generated = {}
     for row in context["selected_chapters"]:
         if row["id"] not in targets:
@@ -1020,24 +1037,28 @@ async def start_bulk_repair(project_id: RowId, job_id: str, payload: Consistency
 
     async def operation():
         completed, results = {}, []
-        for index in indexes:
-            issue = report["issues"][index]
-            approved = {key: value for key, value in issue.items() if not key.startswith("repair_")}
-            try:
-                receipt, fingerprints = await repair_issue(engine, project_id, repair_report, approved, user,
-                                                           payload.model)
-            except Exception as exc:
-                issue["repair_status"] = "failed"
-                results.append({"issue_index": index, "status": "failed",
-                                "message": exc.detail if isinstance(exc, HTTPException) else "修复过程异常"})
-                continue
-            issue["repair_status"] = "completed"
-            issue["repair_job_id"] = job_ref["job"].id
-            # 后续问题以本次修复后的正文为新的核对快照。
-            repair_report["chapter_fingerprints"].update(fingerprints)
-            for row in receipt["chapters"]:
-                completed[row["chapter_id"]] = row
-            results.append({"issue_index": index, "status": "completed", "chapters": receipt["chapters"]})
+        async with repair_lock(project_id):
+            current_report, _ = report_issue(project_id, job_id, indexes[0], user.id)
+            repair_snapshot = deepcopy(current_report)
+            for index in indexes:
+                issue = current_report["issues"][index]
+                approved = {key: value for key, value in issue.items() if not key.startswith("repair_")}
+                try:
+                    receipt, fingerprints = await repair_issue(
+                        engine, project_id, repair_snapshot, approved, user, payload.model)
+                except Exception as exc:
+                    issue["repair_status"] = "failed"
+                    results.append({"issue_index": index, "status": "failed",
+                                    "message": exc.detail if isinstance(exc, HTTPException) else "修复过程异常"})
+                    continue
+                issue["repair_status"] = "completed"
+                issue["repair_job_id"] = job_ref["job"].id
+                # 后续问题和后续采纳都以本次修复后的正文为新的核对快照。
+                repair_snapshot["chapter_fingerprints"].update(fingerprints)
+                current_report["chapter_fingerprints"].update(fingerprints)
+                for row in receipt["chapters"]:
+                    completed[row["chapter_id"]] = row
+                results.append({"issue_index": index, "status": "completed", "chapters": receipt["chapters"]})
         return {"project_id": project_id, "completed_count": len(completed),
                 "chapters": list(completed.values()), "issues": results,
                 "failed_count": sum(1 for row in results if row["status"] == "failed")}
@@ -1062,8 +1083,8 @@ async def start_repair(project_id: RowId, job_id: str, issue_index: int, payload
     if issue.get("repair_status") == "running" and issue["suggestion"] == payload.suggestion:
         return generation_jobs.store.owned(issue["repair_job_id"], user.id).summary()
     require_editable_issue(issue)
-    rows = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
     targets = {entry["chapter_id"] for entry in issue["evidence"]}
+    rows = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
     if any(len(row["content"]) > 30000 for row in rows if row["id"] in targets):
         raise HTTPException(422, "对应章节超过单次修复上限 30000 字符，请精简后重新核对")
     # Recheck after database IO, before mutating the process-local report.
@@ -1073,17 +1094,22 @@ async def start_repair(project_id: RowId, job_id: str, issue_index: int, payload
     approved["suggestion"] = payload.suggestion
 
     async def operation():
-        try:
-            receipt, fingerprints = await repair_issue(engine, project_id, repair_report, approved, user, payload.model)
-        except Exception:
-            issue["repair_status"] = "failed"
-            raise
-        issue["repair_status"] = "completed"
-        # Allow the other suggestions to be adopted against our own saved
-        # revisions. Each running task keeps its independent snapshot so a
-        # concurrent repair cannot overwrite an earlier repair.
-        report["chapter_fingerprints"].update(fingerprints)
-        return receipt
+        async with repair_lock(project_id):
+            current_report, current_issue = report_issue(project_id, job_id, issue_index, user.id)
+            current_approved = {key: value for key, value in current_issue.items() if not key.startswith("repair_")}
+            current_approved["suggestion"] = payload.suggestion
+            repair_snapshot = deepcopy(current_report)
+            try:
+                receipt, fingerprints = await repair_issue(
+                    engine, project_id, repair_snapshot, current_approved, user, payload.model)
+            except Exception:
+                current_issue["repair_status"] = "failed"
+                raise
+            current_issue["repair_status"] = "completed"
+            current_issue["repair_job_id"] = generation_jobs.current_job_id()
+            # 之后的采纳读取这里更新的最新快照。
+            current_report["chapter_fingerprints"].update(fingerprints)
+            return receipt
 
     repair = generation_jobs.store.start(account_id=user.id, key=f"consistency-repair:{job_id}:{issue_index}",
         kind="consistency_repair", title=f"一致性修复 · {issue['title']}", project_id=project_id,

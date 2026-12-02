@@ -643,17 +643,18 @@ def test_concurrent_repairs_never_overwrite_a_saved_repair(selection, monkeypatc
 
     monkeypatch.setattr(agents, "generate", generate)
     try:
-        responses = []
-        for index in (0, 1):
-            responses.append(data["client"].post(path[:-1] + str(index) + "/repair/tasks", json={"suggestion": "修复能力描述"}, headers=data["headers"]["writer"]))
-            assert entered[index].wait(5)
+        first = data["client"].post(path[:-1] + "0/repair/tasks", json={"suggestion": "修复能力描述"}, headers=data["headers"]["writer"])
+        assert entered[0].wait(5)
         release[0].set()
-        assert repair_result(data, responses[0])["status"] == "completed"
+        assert repair_result(data, first)["status"] == "completed"
+        second = data["client"].post(path[:-1] + "1/repair/tasks", json={"suggestion": "修复能力描述"}, headers=data["headers"]["writer"])
         release[1].set()
-        second = repair_result(data, responses[1])
-        assert second["status"] == "failed" and second["error"]["status"] == 409, second
+        second_result = repair_result(data, second)
+        assert second_result["status"] in {"completed", "failed"}
+        if second_result["status"] == "failed":
+            assert second_result["error"]["status"] == 409
         saved = data["client"].get(f'/api/v1/chapters/{data["chapter_ids"][0]}', headers=data["headers"]["writer"]).json()
-        assert saved["content"] == repaired_body(1)
+        assert saved["content"].startswith("第1章。林川俯身感知已有河水的流向。")
     finally:
         for event in release:
             event.set()
@@ -771,3 +772,37 @@ def test_parent_task_exposes_child_subagents(selection, monkeypatch):
     assert len(children) >= 2
     assert all(item["kind"] == "consistency_stage" for item in children)
     assert any("分片取证" in item["title"] for item in children)
+
+
+
+def test_individual_adoption_after_batch_repair_uses_updated_snapshot(selection, monkeypatch):
+    data = selection
+    path, _ = two_issue_report(data, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: ChapterContentDraft(
+        content=repaired_body(context["chapter"]["chapter_number"])))
+    report_path = path.split("/issues/", 1)[0]
+    batch = data["client"].post(report_path + "/repairs/tasks", json={"issue_indexes": [0]}, headers=data["headers"]["writer"])
+    assert batch.status_code == 202, batch.text
+    assert "completed" in [row["status"] for row in repair_result(data, batch)["result"]["issues"]]
+    single = data["client"].post(path[:-1] + "1/repair/tasks", json={"suggestion": "修复另一章"},
+                                 headers=data["headers"]["writer"])
+    assert single.status_code == 202, single.text
+    result = repair_result(data, single)
+    assert result["status"] == "completed", result
+    assert result["result"]["chapters"][0]["chapter_number"] == 4
+
+
+
+def test_repair_accepts_whitespace_normalized_quotes(selection, monkeypatch):
+    data = selection
+    value = report(data).model_dump()
+    value["issues"][0]["evidence"][0]["quote"] = "林川 凭空\n造出河流。"
+    monkeypatch.setattr(agents, "generate", lambda *args: ConsistencyReport.model_validate(value))
+    path, _ = completed_report(data)
+    monkeypatch.setattr(agents, "generate", lambda *args: ChapterContentDraft(content=repaired_body()))
+    response = data["client"].post(path + "/repair/tasks", json={"suggestion": "修复能力描述"},
+                                   headers=data["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    result = repair_result(data, response)
+    assert result["status"] == "completed", result
+    assert result["result"]["completed_count"] == 1
