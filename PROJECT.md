@@ -339,7 +339,18 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 仍然**显式传 `outline_id` 也能用**（MCP 工具与旧客户端不必改），`check_consistency` / `start_consistency` 会先补全再校验。
 - 前端用 `consistencyOutlineMatch()` 做同样的推断并显示「将对照：大纲 v3（按所选章节的分卷自动匹配）」，跨版本时禁用核对按钮。
 
-### 9.1 两条路径
+### 9.1 伏笔回收的双重核对
+
+若所选章节里存在**伏笔回收**（某条伏笔的 `consumed_chapter_id` 在所选范围内、`planted_chapter_id` 在范围外），系统会自动补读该伏笔的**预埋章节**，用于「回收是否兑现了预埋」的双重核对：
+
+- 上限：最多 8 条伏笔、单章正文 4000 字符、合计 18000 字符（`MAX_PAYOFF_PAIRS` / `PAYOFF_CHAPTER_CHARS` / `TOTAL_PAYOFF_CHARS`）。
+- 上下文新增 `foreshadow_payoffs`（伏笔 id、标题、类别、简介、预埋/回收章号）与 `auxiliary_chapters`（预埋章的 id/章号/标题/正文/对应伏笔标题）。
+- **辅助章节不算核对范围**：只用于伏笔前后比对，不能据此判定人物、世界规则等其他偏移；报告若引用了它们，`limitations` 会补一句「辅助章节仅用于伏笔前后比对」。
+- 引文校验：`validate_report` 的可用章节 = `selected_chapters ∪ payoff_chapters`，引文仍须逐字命中；`reference_records` 同步收录这些章节，允许 `basis.kind=chapter` 指向前一章。
+- 分片路径同样生效：每个分片的 scope 都带这批辅助章节；预算不够时按 3000 → 1500 → 600 字符逐级压缩，最后才丢弃正文、只留章号。
+- 技能措辞在 `agents/skills/consistency-evidence`（如何比对）和 `consistency-verify`（只放行伏笔类问题引用辅助章节）。
+
+### 9.2 两条路径
 
 - **简单路径**：选中章数 ≤5 **且**能装进一个分片（分片上限 22000 字符 / 6 章）→ 单次 `CONSISTENCY` 智能体。判定在 `api/novel_consistency_api.py:698-700`。（常量 `STAGED_TEXT_LIMIT=30000` 已定义但当前分支没用上，别拿它当阈值。）
 - **分片路径**：否则四阶段 map-reduce，每个阶段是独立子任务、独立技能、独立进度条。
@@ -360,14 +371,14 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 每一阶段都**可降级**、不拖垮整体：阶段1 失败 → 该片退回单分片核对；阶段2 失败 → 只保留分片候选；阶段3 失败 → 保留程序合并结果；阶段4 失败 → 退回程序校验。降级原因写进 `limitations`。
 - 父任务的 `request.children_plan` 驱动前端 4 条进度条；`GET /generation-jobs/{id}/children` 取子任务。
 
-### 9.2 防幻觉的硬校验
+### 9.3 防幻觉的硬校验
 
 - 每条问题的 `evidence[].quote` 必须在本次读取的正文里**逐字**出现；`basis` 必须是白名单字段且引文在对应档案里逐字出现；章节不能用自身正文自证矛盾。
 - 核对不上的问题逐条丢弃并在 limitations 注明条数；若报告声称有偏移但问题全被丢弃 → 结论降级为"资料不足"。
 - 上下文按实体检索并限预算（`consistency_scope.py`），只加载当前分片相关的人物/分卷/伏笔/规则，不是全书灌进去。
 - 报告明确标注"数据库主键不是章节号/卷号"、不连续章号的范围限制。
 
-### 9.3 修复与审批联动
+### 9.4 修复与审批联动
 
 - 报告里的问题可编辑修复意见 → 采纳 → 后台修复任务（按书籍串行，`repair_lock`）。
 - 修复前校验 `chapter_fingerprints`：核对之后被改过的章节拒绝覆盖。
@@ -538,7 +549,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 43 个 `test_*.py`，约 600 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 44 个 `test_*.py`，约 604 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（604 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 

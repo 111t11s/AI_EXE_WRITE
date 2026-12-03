@@ -40,6 +40,10 @@ from core.app_logging import get_logger
 router = APIRouter(prefix="/writing", tags=["小说一致性核对"])
 logger = get_logger("novel_consistency")
 MAX_CHAPTER_TEXT = 120000
+# 伏笔回收的双重核对：最多额外读取几章预埋正文，以及单章/合计字符上限。
+MAX_PAYOFF_PAIRS = 8
+PAYOFF_CHAPTER_CHARS = 4000
+TOTAL_PAYOFF_CHARS = 18000
 
 
 _REPAIR_LOCKS = {}
@@ -125,6 +129,56 @@ def validate_bodies(chapters):
         raise HTTPException(422, "所选正文超过单次核对上限 120000 字符，请分批选择章节")
 
 
+def payoff_pairs(foreshadows, chapter_ids):
+    """找出「回收章节在本次范围内、预埋章节在范围外」的伏笔，供双重核对使用。"""
+    pairs, seen = [], set()
+    selected = {int(value) for value in chapter_ids}
+    for row in foreshadows or []:
+        planted = row.get("planted_chapter_id")
+        consumed = row.get("consumed_chapter_id")
+        if not planted or consumed is None or int(consumed) not in selected or int(planted) in selected:
+            continue
+        key = (row.get("id"), int(planted), int(consumed))
+        if key in seen:
+            continue
+        seen.add(key)
+        pairs.append({
+            "foreshadow_id": row.get("id"), "title": row.get("title") or "未命名伏笔",
+            "category": row.get("category") or "other", "summary": row.get("summary") or "",
+            "planted_chapter_id": int(planted), "consumed_chapter_id": int(consumed),
+            "status": row.get("status") or "",
+        })
+    return pairs[:MAX_PAYOFF_PAIRS]
+
+
+async def payoff_chapters(session, project_id, pairs):
+    """读取伏笔的预埋章节正文；这些章节不计入核对范围，只用于伏笔前后比对。"""
+    grouped = {}
+    for pair in pairs:
+        grouped.setdefault(pair["planted_chapter_id"], []).append(pair)
+    rows, used = [], 0
+    for chapter_id, related in grouped.items():
+        remaining = TOTAL_PAYOFF_CHARS - used
+        if remaining <= 0:
+            break
+        try:
+            row = await read(session, "chapter", chapter_id)
+        except Exception:
+            # 预埋章节可能已被删除或无权读取；跳过不影响本次核对。
+            logger.warning("伏笔预埋章节读取失败，已跳过：chapter_id=%s", chapter_id)
+            continue
+        if row.get("project_id") != project_id:
+            continue
+        snippet = (row.get("content") or "")[:min(PAYOFF_CHAPTER_CHARS, remaining)]
+        used += len(snippet)
+        rows.append({
+            **{key: row[key] for key in CHAPTER_FIELDS[:-1]}, "content": snippet,
+            "foreshadow_ids": [item["foreshadow_id"] for item in related],
+            "foreshadow_titles": [item["title"] for item in related],
+        })
+    return rows
+
+
 async def consistency_context(session, project_id, payload):
     context, _ = await character_context(session, project_id, payload.outline_id, max_chars=None)
     if not context["characters"]:
@@ -171,7 +225,7 @@ def reference_records(context):
                            ("region", "region"), ("power_system", "power_system"), ("power_rank", "power_ranks"),
                            ("cheat_system", "cheat_system"), ("faction", "faction"),
                            ("foreshadow", "foreshadows"))),
-                       ("chapter", context["selected_chapters"])):
+                       ("chapter", [*context["selected_chapters"], *(context.get("payoff_chapters") or [])])):
         references.update({(kind, row["id"]): row for row in rows})
     return references
 
@@ -214,11 +268,14 @@ def issue_problem(issue, chapters, references):
 def validate_report(report, context):
     """逐条校验问题引文，丢弃无法核对的问题，避免一条坏引文作废整次核对。"""
     chapters = {row["id"]: row for row in context["selected_chapters"]}
+    auxiliary = {row["id"]: row for row in context.get("payoff_chapters") or []}
+    # 预埋章节可作为伏笔回收的对照来源，但不能替代所选章节本身。
+    sources = {**auxiliary, **chapters}
     references = reference_records(context)
     used, valid, dropped = {}, [], 0
     for index, issue in enumerate(report.issues):
         try:
-            problem = issue_problem(issue, chapters, references)
+            problem = issue_problem(issue, sources, references)
         except Exception:
             logger.exception("核对问题引用校验异常：序号=%s，标题=%s", index + 1, issue.title)
             problem = "引用校验异常，已忽略该问题"
@@ -243,6 +300,14 @@ def validate_report(report, context):
         limitations.append("模型报告的问题依据无法在本次资料中逐字核对，未能确认偏移。")
     if dropped:
         limitations.append(f"另有 {dropped} 条问题因章节或档案引文无法逐字核对已忽略。")
+    cited_auxiliary = {evidence.chapter_id for issue in valid for evidence in issue.evidence
+                       if evidence.chapter_id in auxiliary}
+    if cited_auxiliary:
+        numbers = "、".join(str(auxiliary[chapter_id].get("chapter_number"))
+                            for chapter_id in sorted(cited_auxiliary))
+        limitations.append(
+            f"部分问题引用了为核对伏笔回收而额外读取的预埋章节（第 {numbers} 章）；"
+            "这些章节不在所选范围内，只用于伏笔前后比对。")
     cleaned = report.model_copy(update={
         "verdict": verdict, "issues": valid, "limitations": list(dict.fromkeys(limitations))})
     return cleaned, list(used.values())
@@ -718,6 +783,16 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     volume_ids = sorted({row["volume_id"] for row in context["selected_chapters"] if row["volume_id"] is not None})
     context["foreshadows"] = await run_in_threadpool(
         foreshadow_db.list_for_chapters, engine, project_id, payload.chapter_ids, volume_ids)
+    # 伏笔回收的双重核对：回收章节在范围内、预埋章节在范围外时，额外读取预埋章节。
+    pairs = payoff_pairs(context["foreshadows"], payload.chapter_ids)
+    context["payoff_pairs"] = pairs
+    context["payoff_chapters"] = await load_context(payoff_chapters, project_id, pairs) if pairs else []
+    if context["payoff_chapters"]:
+        numbers = "、".join(str(row["chapter_number"]) for row in context["payoff_chapters"])
+        context["scope_notes"] = [*context["scope_notes"],
+            f"本次所选章节包含伏笔回收，已额外读取预埋章节（第 {numbers} 章）做双重核对；"
+            "辅助章节只用于比对伏笔前后是否一致，不据此单独判定其他偏移。"]
+        emit_generation_event("status", message=f"已读取 {len(context['payoff_chapters'])} 章预埋正文，用于伏笔回收的双重核对。")
     materials = [dict(kind=kind, record_id=record_id, label=reference_label(kind, row, context))
                  for (kind, record_id), row in reference_records(context).items() if kind != "chapter"]
     emit_generation_event("status", message=f"已读取大纲 v{context['outline']['version_no']}、{len(context['volumes'])} 卷、"

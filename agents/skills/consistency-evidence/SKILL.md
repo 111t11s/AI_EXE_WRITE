@@ -32,6 +32,15 @@ description: 一致性核对第一阶段技能：在单个章节分片内提取�
 
 不把未来计划、工作流状态、人物尚未写到的成长判为偏差。资料不足时只写 limitation，不硬报问题。
 
+## 伏笔回收的双重核对
+
+如果输入里有 `foreshadow_payoffs` 和 `auxiliary_chapters`（非空），说明本次所选章节里出现了伏笔回收，系统已额外读取这些伏笔的预埋章节：
+
+- `auxiliary_chapters` 不在 `selected_chapters` 范围内，只能用于比对伏笔本身，不得据此判定人物、世界规则等其他偏移，也不计入事实账本的 chapter 列表。
+- 核对要点：回收时兑现的内容、代价、触发条件、人物知情范围，是否与预埋时写明的设定一致；伏笔是否真的被兑现，而不是被含糊带过或改写成另一件事。
+- 这类问题的 `basis` 用 `kind=foreshadow`，引用伏笔档案的 `summary`/`details`；引用预埋章节原文时，`evidence.chapter_id` 填 `auxiliary_chapters[].id`，引文必须逐字来自该章正文。
+- 引用了辅助章节的问题，会在报告里注明「辅助章节仅用于伏笔前后比对」，不要因为这条限制而回避真正的不一致。
+
 ## 输出
 
 只返回 `ConsistencyChunkReport` JSON。facts 和 issues 都必须使用当前分片内的章节 ID。

@@ -109,6 +109,10 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
     chapters = chapters or []
     chapter_ids = {row.get("id") for row in chapters if row.get("id") is not None}
     chapter_numbers = {row.get("id"): row.get("chapter_number") for row in chapters}
+    # 伏笔回收的辅助章节：不在本次核对范围，只用于比对伏笔前后。
+    payoff_rows = [row for row in context.get("payoff_chapters") or []
+                   if row.get("id") not in chapter_ids]
+    chapter_numbers.update({row.get("id"): row.get("chapter_number") for row in payoff_rows})
     volume_ids = {row.get("volume_id") for row in chapters if row.get("volume_id") is not None}
     if include_content:
         text = "\n".join([text, *(row.get("content") or "" for row in chapters)])
@@ -209,9 +213,23 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
         ],
         "selected_chapter_count": len(chapters),
         "selected_chapter_numbers": [row.get("chapter_number") for row in chapters],
-        "id_note": "id 是数据库内部主键，不是章节号或卷号；章节顺序只看 selected_chapters 的 chapter_number，卷顺序只看 volumes 的 volume_number。未出现在 selected_chapters 的 chapter_id 不属于本次核对范围。",
+        "foreshadow_payoffs": [
+            {**{key: pair.get(key) for key in ("foreshadow_id", "title", "category", "summary", "status")},
+             "planted_chapter_number": chapter_numbers.get(pair.get("planted_chapter_id")),
+             "consumed_chapter_number": chapter_numbers.get(pair.get("consumed_chapter_id"))}
+            for pair in context.get("payoff_pairs") or []
+        ],
+        "auxiliary_chapters": [
+            {**{key: row.get(key) for key in ("id", "chapter_number", "title")},
+             "foreshadow_titles": row.get("foreshadow_titles") or [],
+             **({"content": row.get("content") or ""} if include_content else {})}
+            for row in payoff_rows
+        ],
+        "id_note": "id 是数据库内部主键，不是章节号或卷号；章节顺序只看 selected_chapters 的 chapter_number，卷顺序只看 volumes 的 volume_number。未出现在 selected_chapters 的 chapter_id 不属于本次核对范围；auxiliary_chapters 是为核对伏笔回收而额外读取的预埋章节，不算核对范围。",
         "scope_notes": list(context.get("scope_notes") or []) + [
-            "本阶段只加载当前分片相关的人物、分卷、剧情节点、伏笔和世界规则，未加载无关档案。"],
+            "本阶段只加载当前分片相关的人物、分卷、剧情节点、伏笔和世界规则，未加载无关档案。",
+            *(["伏笔回收的双重核对：auxiliary_chapters 只用于比对伏笔前后是否一致，不能据此判定其他偏移。"]
+              if payoff_rows else [])],
     }
     scope = fit_scope_budget(scope, max_chars=max_chars)
     return scope
@@ -245,6 +263,18 @@ def fit_scope_budget(scope: dict, *, max_chars=MAX_STAGE_CONTEXT) -> dict:
     scope["outline"] = _pick(scope.get("outline") or {}, ("id", "version_no", "summary", "central_conflict"),
                              {"summary": 400, "central_conflict": 250})
     scope["character_relationships"] = (scope.get("character_relationships") or [])[:10]
+    if size(scope) <= max_chars:
+        return scope
+    # 最后才压缩伏笔回收的辅助章节正文：它只用于前后比对，正文可以逐级变短。
+    for limit in (3000, 1500, 600):
+        for row in scope.get("auxiliary_chapters") or []:
+            row["content"] = _text(row.get("content"), limit)
+        if size(scope) <= max_chars:
+            return scope
+    for row in scope.get("auxiliary_chapters") or []:
+        row.pop("content", None)
+    scope["scope_notes"] = [*(scope.get("scope_notes") or []),
+                            "辅助章节正文因上下文预算被省略，仅保留章节号与伏笔标题。"]
     if size(scope) <= max_chars:
         return scope
     raise ConsistencyContextError(

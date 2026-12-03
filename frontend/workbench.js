@@ -2679,6 +2679,7 @@ function consistencyView() {
       button('清空选择', () => { state.consistencySelection.clear(); render(); }, 'secondary', !selected.length),
       button('刷新章节', () => loadConsistencyChapters(page?.offset || 0), 'secondary', state.consistencyLoading)),
     muted('最多选择 20 章、正文合计 120000 字符；可跨页勾选，翻页保留选择。只核对所选范围，报告基于读取时的资料。'),
+    muted('所选章节若包含伏笔回收，系统会额外读取对应预埋章节做双重核对，辅助章节不计入核对范围。'),
     selected.length ? muted(`已选：${selected.map(row => `第 ${row.chapter_number} 章`).join('、')}`) : null,
     match.label ? muted(match.label) : null,
     match.mixed ? muted('请只选择同一大纲版本分卷下的章节。') : null,
