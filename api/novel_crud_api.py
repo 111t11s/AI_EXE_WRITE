@@ -5,7 +5,7 @@ from typing import Annotated
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query, Response
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 
 from api.novel_contracts import CRUD_RESOURCES, CrudResource
 from api.account_api import CurrentAccount
@@ -130,14 +130,17 @@ def add_resource(resource: CrudResource):
             statement = statement.where(relation.c.deleted_at.is_(None))
         for key, value in query.model_dump(exclude={"limit", "offset"}, exclude_none=True).items():
             statement = statement.where(relation.c[key] == value)
+        # 总数用于前端分页器（第 N / M 页），在加排序和分页前统计。
+        count_statement = select(func.count()).select_from(statement.subquery())
         ordering = (*resource.order, "id")
         statement = statement.order_by(*(relation.c[key] for key in ordering))
         statement = statement.offset(query.offset).limit(query.limit + 1)
         with transaction(engine) as connection:
             rows = connection.execute(statement).mappings().all()
+            total = connection.scalar(count_statement) or 0
             json_columns = legacy_json_columns(connection, table_name)
         return {"items": [response_row(row, json_columns) for row in rows[:query.limit]],
-                "limit": query.limit, "offset": query.offset,
+                "limit": query.limit, "offset": query.offset, "total": int(total),
                 "has_more": len(rows) > query.limit}
 
     def create_row(payload: create_schema, user: CurrentAccount, engine: Database):

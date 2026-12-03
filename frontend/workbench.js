@@ -11,10 +11,10 @@ const labels = {genre: '小说类型', setting: '时代与背景', power_system:
 const modelStorageKey = 'aitxt.currentModel';
 const savedModelChoice = () => { try { return localStorage.getItem(modelStorageKey) || ''; } catch { return ''; } };
 const pageSize = 15;
-// 分卷目录每页显示的卷数；分卷详情在固定高度的卡片内滚动。
-const volumePageSize = 3;
+// 正文创作的章节栏每页条数；比通用列表更小，便于配合“第 N / M 页”跳转。
+const chapterPageSize = 10;
 const initialState = () => ({projects: [], project: null, libraryOwner: 'all', worlds: [], outlines: [], tab: 'overview',
-  outline: null, volumes: null, volume: null, volumePage: 0, volumeChapters: null, beats: null, page: null, chapter: null, chapterId: null,
+  outline: null, volumes: null, volume: null, volumeChapters: null, beats: null, page: null, chapter: null, chapterId: null,
   characters: null, characterProfiles: null, characterProgress: null, factions: null, characterRelationships: null,
   characterError: null, characterLoading: false, characterOutlineId: null,
   consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
@@ -29,7 +29,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   trash: null, trashLoading: false, trashError: null,
   trends: null, trendsLoading: false, trendsError: null, trendsSelection: new Map(), trendsSelectedSources: null,
   trendsQuery: '', trendsSearched: null, trendsSearchedSelection: new Map(), documentFiles: [], documentText: '',
-  documentHistory: null, documentReport: null,
+  fileSection: 'compose', documentHistory: null, documentReport: null,
   settingHistory: null, settingReport: null, settingLoading: false,
   expansionNote: '保留已有核心概念和力量来源，只补充细节，不要重新拆题。',
   analysisFiles: [], analysisHistory: null, analysisReport: null, analysisLibrary: null,
@@ -38,7 +38,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   trendSearchLoading: false, trendsGenre: '都市、玄幻、言情、悬疑等网文类型', trendsAudience: '关注热门网络小说的读者',
   trendsNote: '根据上传文本提炼可写题材；不得照搬原文、原有人物或情节。',
   taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
-  taskMenuOpen: false, tasksLoaded: false, tasksError: null, taskSelection: new Set(),
+  tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   modelOptions: [], modelChoice: savedModelChoice(),
   busy: false, screen: 'project', reviews: new Map()});
@@ -217,29 +217,90 @@ async function deleteJobs(ids) {
   }
 }
 
-function renderTaskMenu() {
-  const expanded = state.taskMenuOpen;
-  $('generation-tasks').setAttribute('aria-expanded', String(expanded));
-  $('generation-tasks').setAttribute('aria-current', ['tasks', 'progress'].includes(state.screen) ? 'page' : 'false');
-  const menu = $('task-submenus');
-  const counts = state.taskMeta?.counts?.category || {};
-  const runningCounts = state.taskMeta?.counts?.category_running || {};
-  menu.hidden = !expanded;
-  menu.replaceChildren(...taskCategories.filter(([kind]) => kind !== 'other' || counts.other)
-    .map(([kind, title]) => {
-      const total = counts[kind] || 0;
-      const running = runningCounts[kind] || 0;
-      return element('button', {type: 'button', class: 'task-menu-item', 'data-task-category': kind,
-        'aria-current': ['tasks', 'progress'].includes(state.screen) && state.taskCategory === kind ? 'page' : null,
-        click: () => openTasks(kind)}, element('span', {}, title),
-      element('span', {class: 'task-menu-count', 'aria-label': `${running} 个生成中，共 ${total} 项任务`}, String(total)));
-    }));
+// 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
+const topNavSections = [['library', 'open-library'], ['files', 'open-trends'], ['analysis', 'open-analysis'],
+  ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
+const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
+const analysisMenu = [['analysis', '小说拆解'], ['analysis-library', '写作技法库'], ['analysis-review', '技法审核']];
+
+function activeSection() {
+  const screen = state.screen;
+  if (['trends', 'document-report', 'setting-report'].includes(screen)) return 'files';
+  if (['analysis', 'analysis-report', 'analysis-library', 'analysis-review'].includes(screen)) return 'analysis';
+  if (['tasks', 'progress'].includes(screen)) return 'tasks';
+  if (screen === 'approvals') return 'approvals';
+  // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
+  return 'library';
+}
+
+function renderTopNav() {
+  const section = activeSection();
+  for (const [name, id] of topNavSections) {
+    const node = $(id);
+    if (node) node.setAttribute('aria-current', name === section ? 'page' : 'false');
+  }
+}
+
+function sectionMenuItem(label, current, click, count) {
+  return element('button', {type: 'button', class: 'section-menu-item',
+    'aria-current': current ? 'page' : null, click},
+  element('span', {}, label),
+  count == null ? null : element('span', {class: 'section-menu-count'}, String(count)));
+}
+
+function renderSectionMenu() {
+  const nav = $('section-submenu');
+  const section = activeSection();
+  const onShelf = section === 'library';
+  // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
+  nav.hidden = onShelf;
+  $('library-block').hidden = !onShelf;
+  if (onShelf) {
+    nav.replaceChildren();
+    return;
+  }
+  const items = [];
+  if (section === 'files') {
+    const current = state.screen === 'document-report' ? 'history'
+      : state.screen === 'setting-report' ? 'setting' : state.fileSection;
+    for (const [name, label] of fileMenu) items.push(sectionMenuItem(label, name === current, () => openFileSection(name)));
+  } else if (section === 'analysis') {
+    const current = state.screen === 'analysis-report' ? 'analysis' : state.screen;
+    for (const [name, label] of analysisMenu) items.push(sectionMenuItem(label, name === current, () => openAnalysisSection(name)));
+  } else if (section === 'tasks') {
+    const counts = state.taskMeta?.counts?.category || {};
+    for (const [kind, title] of taskCategories.filter(([key]) => key !== 'other' || counts.other)) {
+      items.push(sectionMenuItem(title, state.taskCategory === kind, () => openTasks(kind), counts[kind] || 0));
+    }
+  } else {
+    items.push(sectionMenuItem('待审批', true, openApprovals, state.approvals?.counts?.total ?? 0));
+  }
+  nav.replaceChildren(...items);
+}
+
+function openFileSection(name) {
+  if (name === 'compose') return openTrends();
+  stopProgress();
+  state.fileSection = name;
+  state.screen = 'trends';
+  if (name === 'history' && state.documentHistory === null) void loadDocumentHistory();
+  if (name === 'setting' && state.settingHistory === null) void loadSettingHistory();
+  render();
+}
+
+function openAnalysisSection(name) {
+  if (name === 'analysis') return openAnalysis();
+  if (name === 'analysis-library') return void openAnalysisLibrary();
+  return void openAnalysisReview();
 }
 
 function renderJobSummary() {
   const active = state.taskMeta?.running ?? jobList.filter(job => job.status === 'running').length;
-  $('generation-task-count').textContent = `${active} 进行中`;
-  renderTaskMenu();
+  $('generation-task-count').textContent = String(active);
+  $('generation-task-count').setAttribute('aria-label', `${active} 个任务进行中`);
+  $('generation-task-count').title = `${active} 个任务进行中`;
+  renderTopNav();
+  renderSectionMenu();
   const summary = $('task-summary');
   summary.hidden = true;
   summary.replaceChildren();
@@ -309,7 +370,6 @@ function openTasks(category = state.taskCategory, projectId = state.taskProjectI
   if (category !== state.taskCategory || String(projectId) !== String(state.taskProjectId)) state.taskPage = 1;
   state.taskCategory = category;
   state.taskProjectId = projectId;
-  state.taskMenuOpen = true;
   state.screen = 'tasks';
   render();
   void loadJobs(false);
@@ -348,12 +408,44 @@ async function loadApprovals(quiet = true) {
 function openApprovals() {
   stopProgress();
   state.screen = 'approvals';
-  state.taskMenuOpen = false;
   state.approvalSelection = new Set();
   state.approvalTechniqueCategories = new Map();
-  renderTaskMenu();
   render();
   void loadApprovals(false);
+}
+
+function openLibrary() {
+  stopProgress();
+  state.project = null;
+  state.screen = 'project';
+  state.tab = 'overview';
+  state.projectError = null;
+  renderLibrary();
+  render();
+}
+
+function libraryView() {
+  if (state.libraryError) {
+    return empty('暂时打不开书架', '连接恢复后刷新，即可继续上次的创作。',
+      button('刷新书架', () => loadLibrary(), 'primary'));
+  }
+  const projects = state.projects || [];
+  const cards = projects.map(project => {
+    const name = project.title || '未命名小说';
+    const subtitle = [project.genre || '小说', account?.is_admin ? projectOwner(project) : '',
+      project.is_public ? '已公开' : ''].filter(Boolean).join(' · ');
+    return element('button', {type: 'button', class: 'library-card', title: `${name} · ${subtitle}`,
+      disabled: state.busy, click: () => openProject(project.id)},
+    element('span', {class: 'library-card-mark', 'aria-hidden': 'true'}, Array.from(name)[0]),
+    element('span', {class: 'library-card-copy'}, element('strong', {}, name), element('small', {}, subtitle)));
+  });
+  return stack(
+    panel('项目书架', muted(projects.length ? `共 ${projects.length} 本小说，点开任意一本继续创作。` : '还没有小说项目。'),
+      actions(button('＋ 新建小说', openWizard, 'primary'), button('回收站', openTrash, 'secondary'),
+        button('刷新', () => loadLibrary(), 'secondary'))),
+    projects.length ? element('div', {class: 'library-grid'}, ...cards)
+      : empty('开始一本新小说', '先和世界观助手聊聊，也可以从左侧打开已有项目。',
+        button('新建小说', openWizard, 'primary')));
 }
 
 async function decideEntityApproval(item, action) {
@@ -1053,12 +1145,7 @@ async function resumeWorldbuilding(jobId) {
   }
 }
 
-$('generation-tasks').onclick = () => {
-  if (state.taskMenuOpen) {
-    state.taskMenuOpen = false;
-    renderTaskMenu();
-  } else openTasks('all');
-};
+$('generation-tasks').onclick = () => openTasks('all');
 $('approval-center').onclick = openApprovals;
 $('back-to-tasks').onclick = () => openTasks();
 $('reconnect-progress').onclick = () => { if (progressId) void openProgress(progressId); };
@@ -1242,6 +1329,7 @@ function trashView() {
 function openTrends() {
   stopProgress();
   state.screen = 'trends';
+  state.fileSection = 'compose';
   state.trendsError = null;
   state.documentReport = null;
   state.settingReport = null;
@@ -1342,6 +1430,7 @@ async function openDocumentReport(id) {
   try {
     const data = await api(`/document-topics/${id}`);
     state.documentReport = {...data, report: {...data.report, record_id: data.id}};
+    state.fileSection = 'history';
     state.screen = 'document-report';
     render();
   } catch (error) {
@@ -1365,6 +1454,7 @@ async function openSettingReport(id) {
   try {
     const data = await api(`/document-topics/expansions/${id}`);
     state.settingReport = {...data, report: {...data.report, record_id: data.id}};
+    state.fileSection = 'setting';
     state.screen = 'setting-report';
     render();
   } catch (error) {
@@ -1626,6 +1716,8 @@ function trendsView() {
         muted(` · ${item.input_chars || 0} 字符 · ${new Date(item.created_at).toLocaleString()}`)),
       button('查看', () => openSettingReport(item.id), 'secondary')))) :
     muted('还没有保存的设定补全稿。'), '补全稿会保存在数据库，可随时回来查看。');
+  if (state.fileSection === 'history') return stack(history);
+  if (state.fileSection === 'setting') return stack(settingHistory);
   return element('div', {}, stack(
     panel('文件选题', muted('把已经写过的文稿、废稿、参考文本或一段素材交给系统，可以提炼原创选题，也可以在你已有设定上直接补全细节。')),
     element('div', {class: 'layout'}, left, right),
@@ -1640,8 +1732,9 @@ function documentReportView() {
     : data.source_type === 'mixed' ? '文件与粘贴文本' : (data.file_names || []).join('、');
   return stack(
     panel('历史选题', muted(`来源：${origin} · ${data.input_chars || 0} 字符`),
-      actions(button('返回文件选题', () => {
+      actions(button('返回历史选题', () => {
         state.documentReport = null;
+        state.fileSection = 'history';
         state.screen = 'trends';
         render();
       }, 'secondary'))),
@@ -1689,8 +1782,9 @@ function settingReportView() {
   const origin = (data.file_names || []).join('、') || '粘贴文本';
   return stack(
     panel('设定补全稿', muted(`来源：${origin} · ${data.input_chars || 0} 字符`),
-      actions(button('返回文件选题', () => {
+      actions(button('返回设定补全', () => {
         state.settingReport = null;
+        state.fileSection = 'setting';
         state.screen = 'trends';
         render();
       }, 'secondary'))),
@@ -2393,15 +2487,16 @@ function overview() {
 
 function render() {
   const taskScreen = ['tasks', 'approvals'].includes(state.screen);
-  $('approval-center').setAttribute('aria-current', state.screen === 'approvals' ? 'page' : 'false');
   renderProjectNavigation();
   $('workspace').classList.toggle('task-workspace', taskScreen);
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'project' ?
-    (pageTitles[state.tab] || '创作空间') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
-  $('topline-back').hidden = state.screen !== 'project' || state.tab === 'overview';
+    (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
+  $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
+  // 快捷入口只对打开的作品有意义，书架页隐藏。
+  $('workspace').querySelector('.topline-quick').hidden = state.screen === 'project' && !state.project;
   document.querySelectorAll('[data-quick-tab]').forEach(item => {
     item.setAttribute('aria-current', state.screen === 'project' && state.tab === item.dataset.quickTab ? 'page' : 'false');
   });
@@ -2456,9 +2551,7 @@ function render() {
   }
   view.setAttribute('aria-busy', String(Boolean(state.projectLoading)));
   if (!state.project) {
-    view.replaceChildren(empty(state.libraryError ? '暂时打不开书架' : '开始一本新小说',
-      state.libraryError ? '连接恢复后刷新，即可继续上次的创作。' : '先和世界观助手聊聊，也可以从左侧打开已有项目。',
-      state.libraryError ? button('刷新书架', () => loadLibrary(), 'primary') : button('新建小说', openWizard, 'primary')));
+    view.replaceChildren(libraryView());
     return;
   }
   let content;
@@ -3099,7 +3192,7 @@ async function loadOutline(id, preferredVolume) {
   const token = key('outline');
   key('volume');
   Object.assign(state, {outlines: state.outlines || [], outline: null, volumes: null, volume: null,
-    volumePage: 0, beats: null, volumeCast: null, volumeChapters: null, outlineError: null});
+    beats: null, volumeCast: null, volumeChapters: null, outlineError: null});
   render();
   try {
     let outlines = [...(state.outlines || [])];
@@ -3123,6 +3216,9 @@ async function loadOutline(id, preferredVolume) {
     state.volumes = volumes;
     state.volume = null;
     render();
+    // 默认选中指定卷或第一卷，让右栏一进页面就有内容。
+    const target = volumes.find(row => row.id === preferredVolume) ?? volumes[0];
+    if (target) await loadVolume(target.id);
   } catch (error) {
     if (current('outline', token)) {
       state.outlineError = error.message;
@@ -3133,8 +3229,6 @@ async function loadOutline(id, preferredVolume) {
 
 async function loadVolume(id) {
   const token = key('volume');
-  const index = state.volumes.findIndex((item) => item.id === id);
-  if (index >= 0) state.volumePage = Math.floor(index / volumePageSize);
   Object.assign(state, {volume: state.volumes.find((item) => item.id === id), beats: null, volumeCast: null,
     volumeChapters: null, volumeError: null});
   render();
@@ -3154,60 +3248,66 @@ async function loadVolume(id) {
   } finally { if (current('volume', token)) render(); }
 }
 
-async function openVolumeDetail(volume) {
-  await loadVolume(volume.id);
-  if (state.volume?.id === volume.id) volumeDetailDialog(state.volume);
-}
-
-function volumeDetailDialog(volume) {
-  const beats = state.volumeError ? stack(muted(state.volumeError), button('重试节点', () => loadVolume(volume.id))) : state.beats === null ?
-    muted('正在读取剧情节点…') : state.beats.length ? element('ol', {class: 'numbered'}, state.beats.map((beat) =>
+function outlineVolumePane() {
+  const volume = state.volume;
+  if (!volume) return empty('选择一卷', '在左侧点选分卷，右侧显示本卷摘要、剧情节点与角色戏份。');
+  const beats = state.volumeError ? stack(muted(state.volumeError), button('重试节点', () => loadVolume(volume.id))) :
+    state.beats === null ? muted('正在读取剧情节点…') : state.beats.length ? element('ol', {class: 'numbered'}, state.beats.map((beat) =>
       element('li', {}, element('strong', {}, beat.title), prose(beat.summary), beat.foreshadowing ? prose(`伏笔：${beat.foreshadowing}`) : null))) : muted('这一卷暂无剧情节点。');
   const cast = state.volumeCast?.length ? stack(rule(), element('h3', {}, '本卷角色阶段档案'),
     ...state.volumeCast.map(row => stack(element('strong', {}, row.name), prose(row.scenes)))) : null;
   const chapters = state.volumeChapters;
   const planButton = chapters && !chapters.some(row => (row.content || '').trim())
-    ? mutationButton('规划章节 →', () => closeActionThen(() => planDialog(volume)), 'primary', state.busy || state.worlds.length !== 1) : null;
+    ? mutationButton('规划章节', () => planDialog(volume), 'primary', state.busy || state.worlds.length !== 1) : null;
   const wordRange = volume.target_word_min || volume.target_word_max
     ? `${volume.target_word_min || '未设'} — ${volume.target_word_max || '未设'} 字` : '';
   const planningDetails = [
-    ...(wordRange ? [['目标字数', wordRange]] : []),
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
-  const topActions = actions(
-    mutationButton('生成本卷配角', () => closeActionThen(() => supportingCharacterDialog(volume)), 'secondary',
-      state.busy || state.worlds.length !== 1),
-    mutationButton('生成已有角色阶段档案', () => closeActionThen(() => characterProfileDialog(volume)), 'secondary',
-      state.busy || state.worlds.length !== 1),
-    planButton);
-  overviewParameterDialog(`第 ${volume.volume_number} 卷 · ${volume.title}`, stack(
-    topActions,
-    details(['分卷摘要', volume.summary], ['主角目标', volume.protagonist_goal], ['主要冲突', volume.main_conflict],
-      ['高潮', volume.climax], ['结尾悬念', volume.ending_hook], ...planningDetails),
-    rule(), element('h3', {}, '剧情节点'), beats, cast), {leftHeader: true});
+  return element('section', {class: 'panel chapter-main'},
+    element('header', {class: 'chapter-main-head'},
+      element('h2', {class: 'chapter-main-title'}, `第 ${volume.volume_number} 卷 · ${volume.title || '未命名分卷'}`),
+      element('div', {class: 'hero-meta'},
+        wordRange ? pill(wordRange) : null,
+        pill(`剧情节点 ${state.beats?.length ?? 0}`),
+        state.volumeCast?.length ? pill(`角色 ${state.volumeCast.length}`) : null),
+      actions(
+        mutationButton('生成本卷配角', () => supportingCharacterDialog(volume), 'secondary',
+          state.busy || state.worlds.length !== 1),
+        mutationButton('生成已有角色阶段档案', () => characterProfileDialog(volume), 'secondary',
+          state.busy || state.worlds.length !== 1),
+        planButton)),
+    element('div', {class: 'chapter-main-body'}, stack(
+      details(['分卷摘要', volume.summary], ['主角目标', volume.protagonist_goal], ['主要冲突', volume.main_conflict],
+        ['高潮', volume.climax], ['结尾悬念', volume.ending_hook], ...planningDetails),
+      rule(), element('h3', {}, '剧情节点'), beats,
+      cast,
+      state.outline ? stack(rule(), element('h3', {}, '大纲总览'),
+        details(['主题', state.outline.themes], ['核心冲突', state.outline.central_conflict],
+          ['大纲摘要', state.outline.summary])) : null)));
 }
 
 function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
     '先规划第一卷主题，再生成单卷大纲；剧情节点会一并保存。' : '需要先为项目设置唯一的当前世界观。', create);
-  const summary = state.outline
-    ? details(['本卷摘要', state.outline.summary], ['核心冲突', state.outline.central_conflict],
-      ['主题', state.outline.themes])
-    : muted('正在读取大纲…');
-  const header = panel('全部大纲', summary, '所有分卷合并展示，不再区分大纲版本', actions(create));
-  if (state.outlineError) return stack(header, empty('分卷读取失败', state.outlineError,
-    button('重试', () => loadOutline(state.outline?.id))));
-  if (!state.volumes) return stack(header, empty('正在读取分卷', '请稍候。'));
-  if (!state.volumes.length) return stack(header, empty('还没有分卷', '可生成新一卷大纲。'));
-  const cards = element('div', {class: 'compact-card-grid'}, ...state.volumes.map(volume =>
-    element('button', {type: 'button', class: 'compact-card', click: () => openVolumeDetail(volume)},
-      element('strong', {}, `第 ${volume.volume_number} 卷 · ${volume.title}`),
-      element('div', {class: 'compact-card-meta'},
-        volume.target_word_min || volume.target_word_max
-          ? pill(`${volume.target_word_min || '未设'}—${volume.target_word_max || '未设'} 字`) : null),
-      element('small', {}, volume.summary || '点击查看分卷详情与剧情节点'))));
-  return stack(header, panel(`分卷目录 · ${state.volumes.length} 卷`, cards));
+  if (state.outlineError) return empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline?.id)));
+  if (!state.volumes) return empty('正在读取分卷', '请稍候。');
+  if (!state.volumes.length) return empty('还没有分卷', '可生成新一卷大纲。', create);
+  const list = element('div', {class: 'chapter-list'}, ...state.volumes.map(volume =>
+    element('button', {type: 'button', class: 'chapter-list-item',
+      'aria-current': String(volume.id === state.volume?.id),
+      click: () => loadVolume(volume.id)},
+    element('span', {class: 'chapter-list-no'}, `第 ${volume.volume_number} 卷`),
+    element('strong', {}, volume.title || '未命名分卷'),
+    element('small', {}, volume.target_word_min || volume.target_word_max
+      ? `${volume.target_word_min || '未设'}—${volume.target_word_max || '未设'} 字` : '未设目标字数'))));
+  const side = element('section', {class: 'panel chapter-side'},
+    element('header', {class: 'panel-head'},
+      element('div', {}, element('p', {class: 'eyebrow'}, '分卷目录'), element('h2', {}, `${state.volumes.length} 卷`)),
+      actions(create)),
+    list);
+  return element('div', {class: 'chapter-layout'}, side, outlineVolumePane());
 }
 
 async function loadChapters(offset = 0, selectedId = state.chapterId) {
@@ -3215,7 +3315,7 @@ async function loadChapters(offset = 0, selectedId = state.chapterId) {
   Object.assign(state, {chapterLoading: true, chapterListError: null});
   render();
   try {
-    const page = await api('/chapters', {filters: {project_id: state.project.id, limit: pageSize, offset}});
+    const page = await api('/chapters', {filters: {project_id: state.project.id, limit: chapterPageSize, offset}});
     if (!current('chapters', token)) return;
     state.page = page;
     const next = selectedId ?? page.items[0]?.id;
@@ -3280,38 +3380,37 @@ function reviewView(report) {
   '审读建议不会改动正文，可从任务中心再次查看。', pill(report.verdict === 'ready' ? '可以继续' : '建议修改', report.verdict !== 'ready'));
 }
 
-async function openChapterDetail(id) {
-  await loadChapter(id);
-  if (state.chapter?.id === id) chapterDetailDialog(state.chapter);
-}
-
-function chapterDetailDialog(chapter) {
-  const hasContent = Boolean(chapter.content.trim());
+function chapterReaderPane() {
+  if (!state.chapterId) return empty('选择一章', '在左侧点选章节，右侧显示正文与操作。');
+  if (state.chapterError) return empty('章节读取失败', state.chapterError, button('重试', () => loadChapter(state.chapterId)));
+  const chapter = state.chapter;
+  if (!chapter || chapter.id !== state.chapterId) return empty('正在读取章节', '请稍候。');
+  const hasContent = Boolean((chapter.content || '').trim());
   const canEdit = ['planned', 'draft'].includes(chapter.status);
   const report = state.reviews.get(chapter.id);
-  const body = stack(
-    details(['章节规划', chapter.summary]),
-    hasContent ? element('article', {class: 'reader reader-modal', 'aria-label': '章节正文'}, chapter.content) :
-      muted('正文还没开始。可以生成初稿，也可以手动写。'),
-    report ? reviewView(report) : null,
-    actions(
-      !hasContent && chapter.status === 'planned' ? mutationButton('生成正文', () => closeActionThen(() => draftDialog(chapter)), 'primary',
-        state.busy || state.worlds.length !== 1) : null,
-      hasContent ? mutationButton('润色正文', () => closeActionThen(() => draftDialog(chapter, 'polish')), 'primary',
-        state.busy || state.worlds.length !== 1) : null,
-      hasContent ? mutationButton('续写本章', () => closeActionThen(() => continueChapterDialog(chapter)), 'secondary',
-        state.busy || state.worlds.length !== 1) : null,
-      hasContent ? mutationButton('重写正文', () => closeActionThen(() => draftDialog(chapter, 'rewrite')), 'secondary',
-        state.busy || state.worlds.length !== 1) : null,
-      canEdit ? mutationButton('编辑章节', () => closeActionThen(() => editDialog(chapter)), 'secondary', state.busy) : null,
-      hasContent ? mutationButton('分析人物进展', () => closeActionThen(() => progressAnalysisDialog(chapter)), 'secondary',
-        state.busy || state.worlds.length !== 1) : null,
-      hasContent ? mutationButton('符合度核对', () => closeActionThen(() => conformanceDialog(chapter)), 'secondary',
-        state.busy || state.worlds.length !== 1) : null,
-      hasContent ? mutationButton('审读本章', () => closeActionThen(() => reviewDialog(chapter)), 'secondary',
-        state.busy || state.worlds.length !== 1) : null,
-      button('查看章节契约', () => openChapterContract(chapter), 'secondary')));
-  overviewParameterDialog(`第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`, body);
+  const locked = state.busy || state.worlds.length !== 1;
+  return element('section', {class: 'panel chapter-main'},
+    element('header', {class: 'chapter-main-head'},
+      element('h2', {class: 'chapter-main-title'}, `第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`),
+      element('div', {class: 'hero-meta'},
+        pill(statusNames[chapter.status] ?? '未知状态'), pill(`${chapter.word_count ?? 0} 字`),
+        readOnlyProject() ? pill('只读作品', true) : null),
+      details(['章节规划', chapter.summary || '未填写']),
+      actions(
+        mutationButton('批量生成正文', batchDraftDialog, 'primary', locked),
+        !hasContent ? mutationButton('生成正文', () => draftDialog(chapter), 'primary', locked) : null,
+        hasContent ? mutationButton('润色正文', () => draftDialog(chapter, 'polish'), 'secondary', locked) : null,
+        hasContent ? mutationButton('续写本章', () => continueChapterDialog(chapter), 'secondary', locked) : null,
+        hasContent ? mutationButton('重写正文', () => draftDialog(chapter, 'rewrite'), 'secondary', locked) : null,
+        canEdit ? mutationButton('编辑章节', () => editDialog(chapter), 'secondary', state.busy) : null,
+        hasContent ? mutationButton('分析人物进展', () => progressAnalysisDialog(chapter), 'secondary', locked) : null,
+        hasContent ? mutationButton('符合度核对', () => conformanceDialog(chapter), 'secondary', locked) : null,
+        hasContent ? mutationButton('审读本章', () => reviewDialog(chapter), 'secondary', locked) : null,
+        button('查看章节契约', () => openChapterContract(chapter), 'secondary'))),
+    element('div', {class: 'chapter-main-body'},
+      hasContent ? element('article', {class: 'reader reader-pane', 'aria-label': '章节正文'}, chapter.content) :
+        muted('正文还没开始。可以生成初稿，也可以手动写。'),
+      report ? reviewView(report) : null));
 }
 
 function chapterView() {
@@ -3320,19 +3419,42 @@ function chapterView() {
   const page = state.page;
   if (!page.items.length && !page.offset) return empty('还没有章节', '到「大纲与分卷」选中一卷，再让章节规划师生成章节。',
     button('前往大纲与分卷', () => activate('outline'), 'primary'));
-  const cards = element('div', {class: 'compact-card-grid'}, ...page.items.map(item =>
-    element('button', {type: 'button', class: 'compact-card', click: () => openChapterDetail(item.id)},
-      element('strong', {}, `第 ${item.chapter_number} 章 · ${item.title || '未命名'}`),
-      element('div', {class: 'compact-card-meta'}, pill(statusNames[item.status] ?? '未知状态'), pill(`${item.word_count ?? 0} 字`)),
-      element('small', {}, item.summary || '点击查看章节正文与操作'))));
-  const paging = element('div', {class: 'paging'},
-    button('上一页', () => loadChapters(page.offset - pageSize, null), 'secondary', !page.offset || state.chapterLoading),
-    `第 ${Math.floor(page.offset / pageSize) + 1} 页`,
-    button('下一页', () => loadChapters(page.offset + pageSize, null), 'secondary', !page.has_more || state.chapterLoading));
-  return stack(panel(`章节目录 · ${page.offset + page.items.length}${page.has_more ? '+' : ''} 章`,
-    stack(cards, page.offset || page.has_more ? paging : null),
-    null, actions(mutationButton('批量生成正文', batchDraftDialog, 'primary',
-      state.busy || state.worlds.length !== 1 || readOnlyProject()))));
+  const total = Math.max(page.total ?? 0, page.offset + page.items.length);
+  const totalPages = Math.max(1, Math.ceil(total / chapterPageSize));
+  const pageNo = Math.floor(page.offset / chapterPageSize) + 1;
+  const list = element('div', {class: 'chapter-list'}, ...page.items.map(item =>
+    element('button', {type: 'button', class: 'chapter-list-item',
+      'aria-current': String(item.id === state.chapterId),
+      click: () => loadChapter(item.id)},
+    element('span', {class: 'chapter-list-no'}, `第 ${item.chapter_number} 章`),
+    element('strong', {}, item.title || '未命名'),
+    element('small', {}, statusNames[item.status] ?? '未知状态'))));
+  const jump = element('input', {type: 'number', min: 1, max: totalPages, value: String(pageNo),
+    class: 'page-jump', 'aria-label': '跳转页码'});
+  const jumpTo = () => {
+    const wanted = Math.min(totalPages, Math.max(1, Number(jump.value) || 1));
+    jump.value = String(wanted);
+    if (wanted !== pageNo) loadChapters((wanted - 1) * chapterPageSize, null);
+  };
+  jump.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      jumpTo();
+    }
+  });
+  const paging = element('div', {class: 'chapter-paging'},
+    button('上一页', () => loadChapters(page.offset - chapterPageSize, null), 'secondary', pageNo <= 1 || state.chapterLoading),
+    element('span', {class: 'page-indicator'}, `${pageNo} / ${totalPages}`),
+    button('下一页', () => loadChapters(page.offset + chapterPageSize, null), 'secondary', pageNo >= totalPages || state.chapterLoading),
+    element('label', {class: 'page-jump-label'}, '跳转', jump),
+    button('前往', jumpTo, 'secondary', totalPages <= 1));
+  const side = element('section', {class: 'panel chapter-side'},
+    element('header', {class: 'panel-head'}, element('div', {},
+      element('p', {class: 'eyebrow'}, '章节目录'),
+      element('h2', {}, `${total} 章`))),
+    list,
+    paging);
+  return element('div', {class: 'chapter-layout'}, side, chapterReaderPane());
 }
 
 const action = $('action-dialog');
@@ -4496,6 +4618,7 @@ $('topline-back').onclick = () => { if (state.screen === 'project') void activat
 document.querySelectorAll('[data-quick-tab]').forEach(item => {
   item.onclick = () => { if (state.screen === 'project') void activate(item.dataset.quickTab); };
 });
+$('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
 $('open-analysis').onclick = openAnalysis;
 $('refresh').onclick = () => loadLibrary();

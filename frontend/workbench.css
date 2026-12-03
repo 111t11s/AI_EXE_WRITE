@@ -285,7 +285,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 
 
 .approval-center{display:grid;gap:14px;max-width:1040px;margin:0 auto;padding:22px 20px 48px;min-width:0}.approval-item{display:grid;gap:8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);padding:13px 15px;min-width:0}.approval-item-head{display:flex;align-items:center;flex-wrap:wrap;gap:7px}.approval-item-head strong{font-family:var(--serif);font-size:1.05rem}.approval-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.approval-actions select{max-width:240px}.approval-center .panel{margin:0}@media(max-width:620px){.approval-center{padding:12px 10px 36px}.approval-actions .button{flex:1 1 auto}}
-#approval-center[aria-current=page]{border-color:#dce8cb;background:#3b4c3e;color:#fffdf3}#approval-center .task-menu-count{margin-left:6px}
+
 .approval-select-all{display:inline-flex;align-items:center;gap:7px;width:fit-content;color:var(--muted);font-size:.82rem}.approval-select-all input{accent-color:var(--green);width:16px;height:16px}.approval-item-head>input[type=checkbox]{accent-color:var(--green);width:17px;height:17px}
 .story-row-actions{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}@media(max-width:720px){.story-row-actions{justify-content:flex-start}}
 .stat-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.stat-card{display:grid;gap:4px;border:1px solid var(--line);border-radius:9px;background:var(--soft);padding:12px 14px}.stat-card strong{font:700 1.35rem var(--serif);color:var(--green)}.stat-card .muted{font-size:.76rem}@media(max-width:760px){.stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -449,3 +449,75 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .task-row-time{font-size:.72rem!important}
 @keyframes task-row-pulse{from{opacity:.48}to{opacity:1}}
 .task-row .actions{flex-wrap:wrap;justify-content:flex-end}
+
+/* 顶部一级导航 + 左侧栏目子菜单（2026-12-03） */
+.topnav{display:flex;align-items:center;gap:6px;min-height:58px;border-bottom:1px solid var(--line);margin-bottom:6px;overflow-x:auto;scrollbar-width:none}
+.topnav::-webkit-scrollbar{height:0;width:0}
+.topnav-item{display:inline-flex;align-items:center;gap:6px;border:1px solid transparent;border-radius:999px;background:transparent;color:var(--muted);padding:8px 14px;font-size:.83rem;font-weight:680;text-decoration:none;white-space:nowrap}
+.topnav-item:hover{background:var(--soft);color:var(--green)}
+.topnav-item[aria-current=page]{background:var(--soft);border-color:var(--line);color:var(--green)}
+.topnav-count{min-width:18px;padding:1px 6px;border-radius:999px;background:#6544cf1a;color:#5b3fc4;font-size:.7rem;font-weight:750;text-align:center}
+.topnav-item[aria-current=page] .topnav-count{background:var(--surface);color:var(--green)}
+.task-workspace>.topnav{padding:0 20px}
+.section-submenu{display:grid;gap:4px;padding:10px 0;border-top:1px solid #ffffff1b;border-bottom:1px solid #ffffff1b}
+.section-menu-item{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-height:38px;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#ded9ea;font-size:.82rem;font-weight:650;text-align:left}
+.section-menu-item:hover:enabled{background:#ffffff10}
+.section-menu-item[aria-current=page]{background:#6544cf2a;border-color:#785be04d;color:#fffdf3}
+.section-menu-count{color:#b7b3c6;font-size:.72rem;font-weight:700}
+@media(max-width:620px){.topnav{min-height:0;padding:8px 0;flex-wrap:wrap}.section-submenu{grid-column:1/-1;padding:8px 0}}
+
+/* 书架：左栏书架块 + 主区书架页（2026-12-03） */
+.public-library-link{justify-content:flex-start}
+.library-block{display:flex;flex-direction:column;gap:10px;min-height:0;flex:1 1 auto}
+.library-block[hidden]{display:none!important}
+.library-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px}
+.library-card{display:flex;align-items:center;gap:10px;min-width:0;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);text-align:left;transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease}
+.library-card:hover:enabled{transform:translateY(-1px);border-color:#c9c2e6;box-shadow:0 6px 16px #21173d12}
+.library-card-mark{flex:none;display:grid;place-items:center;width:38px;height:44px;border-radius:6px;background:var(--soft);font-family:var(--serif);font-size:1.1rem;color:var(--green)}
+.library-card-copy{display:grid;gap:2px;min-width:0}
+.library-card-copy strong,.library-card-copy small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.library-card-copy strong{font-size:.9rem}
+.library-card-copy small{color:var(--muted);font-size:.75rem}
+@media(max-width:620px){.library-block{grid-column:1/-1}.library-grid{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}}
+
+/* 修正：margin:auto 会让工作区在网格里垂直居中，内容短时顶部被推下来 */
+.workspace{margin:0 auto;align-self:start}
+/* 顶部导航吸顶，内容滚动时从其下方穿过 */
+.topnav{position:sticky;top:0;z-index:6;background:var(--paper);border-bottom:1px solid var(--line);box-shadow:0 8px 14px -12px #1a16232e}
+@media(max-width:620px){.topnav{position:static}}
+
+/* 正文创作：左侧章节栏 + 右侧正文展示（2026-12-03） */
+.chapter-layout{display:grid;grid-template-columns:minmax(210px,290px) minmax(0,1fr);gap:16px;align-items:start}
+.chapter-side{position:sticky;top:84px;max-height:calc(100dvh - 104px);overflow:auto;padding:16px}
+.chapter-side .panel-head{margin-bottom:10px}
+.chapter-list{display:grid;gap:4px;margin-bottom:4px}
+.chapter-list-item{display:grid;gap:2px;min-width:0;text-align:left;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--ink)}
+.chapter-list-item:hover:enabled{background:var(--soft)}
+.chapter-list-item[aria-current=true]{background:var(--soft);border-color:var(--line)}
+.chapter-list-no{color:var(--muted);font-size:.7rem;font-weight:700;letter-spacing:.04em}
+.chapter-list-item strong{font-size:.85rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chapter-list-item small{color:var(--muted);font-size:.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reader-pane{max-height:none;overflow:visible;max-width:72ch}
+@media(max-width:900px){.chapter-layout{grid-template-columns:minmax(0,1fr)}.chapter-side{position:static;max-height:none}}
+
+/* 正文创作再排版：章节头（标题→按钮）吸顶固定，正文独立滚动；左栏分页器固定底部（2026-12-03） */
+.chapter-layout{grid-template-columns:minmax(210px,300px) minmax(0,1fr);align-items:start}
+.chapter-side{position:sticky;top:66px;display:flex;flex-direction:column;gap:8px;height:auto;max-height:calc(100dvh - 82px);overflow:hidden;padding:16px}
+.chapter-side .panel-head{margin-bottom:0}
+.chapter-list{flex:1 1 auto;min-height:0;overflow:auto;display:grid;gap:4px;align-content:start;margin:0}
+.chapter-main{padding:0;overflow:visible}
+.chapter-main-head{position:sticky;top:66px;z-index:5;display:grid;gap:8px;padding:16px 18px;background:var(--surface);border-bottom:1px solid var(--line);border-radius:12px 12px 0 0}
+.chapter-main-title{margin:0;font-size:clamp(1.1rem,1.7vw,1.45rem);line-height:1.35}
+.chapter-main-head .details{gap:6px}
+.chapter-main-head .details dt{font-size:.72rem;margin-bottom:2px}
+.chapter-main-head .details dd{max-height:5.6em;overflow:auto}
+.chapter-main-head .actions{gap:6px}
+.chapter-main-head .button{min-height:34px;padding:5px 11px;font-size:.8rem;border-radius:8px}
+.chapter-main-body{padding:16px 18px}
+.chapter-main-body .reader-pane{max-width:none}
+.chapter-paging{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:8px;border-top:1px solid var(--line)}
+.page-indicator{color:var(--muted);font-size:.78rem;font-weight:700;padding:0 2px}
+.page-jump{width:58px;padding:5px 6px;text-align:center}
+.page-jump-label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:.76rem}
+.chapter-paging .button{min-height:30px;padding:3px 9px;font-size:.76rem}
+@media(max-width:900px){.chapter-side{position:static;max-height:none}.chapter-main-head{position:static;top:auto}.chapter-main-body{overflow:visible}}

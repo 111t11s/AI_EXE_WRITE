@@ -44,8 +44,8 @@
 测试（**必须**用 `python -m pytest`，直接调 `pytest.exe` 会因 `sys.path` 缺少仓库根而 `ModuleNotFoundError: agents`）：
 
 ```powershell
-# 全量（当前有 3 个文件导入失败，先用 --continue-on-collection-errors 跳过）
-.\.venv\Scripts\python.exe -m pytest tests -q --continue-on-collection-errors
+# 全量（⚠️ 会卡在几个挂起用例上，见 §14.3；先按文件跑更稳）
+.\.venv\Scripts\python.exe -m pytest tests -q
 # 单文件
 .\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q
 # 根目录两个冒烟脚本（不属于 tests/）
@@ -123,7 +123,7 @@ FastAPI app (main.py)
 - **通用 CRUD 与契约**：`novel_contracts.py`（16 个资源的声明式定义）、`novel_crud_api.py`（据此自动生成 5×16 条路由）、`novel_schemas.py`、`novel_tables.py`、`ownership.py`（归属校验）、`database.py`（事务 + MySQL 错误码翻译）。
 - **写作与生成**：`novel_writing_api.py`（最大，78 KB，所有生成类接口）、`writing_schemas.py`（33 KB，请求/回执模型与长度校验）、`novel_writing_store.py`（落库：大纲/章节/正文/人物进展）、`chapter_contract.py`（从规划派生章节契约，不落库）、`character_progress.py`、`character_profiles.py`、`novel_assistant_api.py`（设定问答、新建作品、世界观模板解析）。
 - **核对与治理**：`novel_consistency_api.py`（66 KB，四阶段核对 + 修复 + 新实体审核）、`consistency_scope.py`（上下文预算与检索）、`generation_jobs.py`（任务中心 + SSE）、`generation_stream.py`（SSE 编码与心跳）、`approvals_api.py`（审批中心聚合）、`entity_reviews.py`。
-- **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`novel_analysis_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、**`trends_api.py`（定义了 `/trends` 但未在 main.py 挂载，见 §16）**。
+- **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`novel_analysis_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、`trends_api.py`（热点榜单/搜索/选题）。
 
 ### 4.4 `agents/`（无 `__init__.py`，是 namespace package）
 
@@ -161,6 +161,7 @@ FastAPI app (main.py)
 |---|---|---|
 | `/auth` | `account_api` | 注册/登录/登出/改密/`me`（`/api/v1/access` 为旧客户端兼容别名） |
 | `/models` | `model_api` | 可用模型清单（不下发密钥） |
+| `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表/详情/删除/子任务/SSE `events` |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
@@ -180,7 +181,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 **加一张可 CRUD 的表怎么做**：`novel_schemas.py` 加 Create 模型 → `novel_tables.py` 的 `tables` 注册表名 → `novel_contracts.py` 追加 `CrudResource` → `ownership.py` 的 `LINKS` 补父表关系（否则跨账号可越权）。不需要写路由。
 
 约定细节：
-- 列表默认 `limit=20, offset=0, has_more` 由 `limit+1` 判断；排序 `order + ("id",)`。
+- 列表默认 `limit=20, offset=0`；响应含 `total`（在加排序/分页前统计，供前端分页器）、`has_more`（由 `limit+1` 判断）；排序 `order + ("id",)`。
 - `PATCH` 只更新显式传入的字段（`exclude_unset`），空请求 422。
 - 删 `novel_project` 不是真删，是进回收站（`move_project_to_trash`）。
 - 世界观 `is_current` 有互斥逻辑（加行锁 + 清其它 current）。
@@ -436,22 +437,40 @@ description: <中文一句话>
 
 | 文件 | 职责 |
 |---|---|
-| `workbench.js` | 4669 行 / 240 KB，工作台全部行为 |
+| `workbench.js` | 4724 行 / 243 KB，工作台全部行为 |
 | `generation-stream.js` | SSE 增量解析（跨包 UTF-8/CRLF 都能拼）+ 生成视图组件（思考/正文/状态）+ 字段中文映射 |
 | `api-client.js` | base 解析、token 存取（`mojian-session`）、带 Bearer 的 fetch、401 广播 |
 | `public-library.js` / `public.html` / `public.css` | 公共书库 + 在线阅读器，独立入口，`?book=&chapter=&offset=` 路由，30 秒轮询 |
 | `workbench.css` | 全部样式，按功能块**增量追加**（同一选择器可能被后文覆盖，改样式要按文件顺序判断优先级） |
 
-### 11.2 `workbench.js` 的组织方式（改前端必读）
+### 11.2 导航结构（两级）
+
+- **顶部 `.topnav`**（`index.html` 内、`.topline` 之前）：项目书架 / 文件选题 / 小说拆解 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
+- **公共书架**是外链，放在左栏「新建小说」上方，不占顶部导航、不产生子菜单。
+- **左侧 `#section-submenu`**（原 5 个按钮的位置）：显示当前栏目的子菜单。
+  - `activeSection()` 把 `state.screen` 映射为栏目：`trends/document-report/setting-report → files`；`analysis/analysis-report/analysis-library/analysis-review → analysis`；`tasks/progress → tasks`；`approvals`；其余（项目页、回收站、未知状态）→ `library`。
+  - 文件选题 → 文件选题 / 历史选题 / 设定补全，由 `state.fileSection`（`compose|history|setting`）控制，`trendsView()` 按它只渲染对应区块。
+  - 小说拆解 → 小说拆解 / 写作技法库 / 技法审核。
+  - 任务中心 → 全部任务 + 各分类，计数来自 `state.taskMeta.counts.category`。
+  - 审批中心 → 待审批（带总数）。
+  - 项目书架 → 子菜单区隐藏，改用左栏的 `#library-block`（书架标题 + 回收站 + 刷新 + 小说列表），这两块由 `renderSectionMenu()` 互斥显示。
+- **书架页**：`state.project` 为空时主区渲染 `libraryView()`（书名卡片网格 + 新建/回收站/刷新），点顶部「项目书架」调用 `openLibrary()` 清空当前作品回到该页；打开作品后主区换成 `hero + xxxView()`。
+- 新增栏目要同时改三处：`topNavSections`、`activeSection()`、`renderSectionMenu()`；菜单渲染挂在 `renderJobSummary()` 里，因此 `render()` 一定会刷新它。
+- **顶栏吸顶**：`.topnav{position:sticky;top:0}` + 不透明背景，内容滚动时从其下方穿过（移动端 620px 以下改回 static）。
+- ⚠️ **`.workspace` 必须是 `margin:0 auto`，不能写 `margin:auto`**：`.shell` 是 grid，垂直方向的 auto 外边距会吸收剩余空间，把内容较短的工作区整体垂直居中——表现就是"打开书架页后顶部菜单掉到页面中部"。
+
+### 11.3 `workbench.js` 的组织方式（改前端必读）
 
 - 全局 `const state = initialState()` + 少量模块级变量；**所有视图从 state 同步读**。
 - 全量重绘：`render()` 按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用与滚动位置不保留。
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
-- 加一个新页面要同步改四处：`initialState()`、`render()` 分派、`activate()` 懒加载、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
-- `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效。
+- 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
+- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」排在章节操作之前，窄屏（≤900px）取消吸顶并堆叠单列。
+- 章节大纲**复用同一套两栏类**（`.chapter-layout/.chapter-side/.chapter-list/.chapter-main`）：左栏分卷目录（卷号/标题/字数区间，`loadVolume()` 点选），右栏 `outlineVolumePane()` 的吸顶头是「第 N 卷 · 标题 + 字数区间/节点数/角色数 + 生成本卷配角、角色阶段档案、规划章节」，正文区依次是分卷摘要与规划、剧情节点、本卷角色阶段档案、大纲总览；`loadOutline()` 会自动选中 `preferredVolume` 或第一卷，卷内动作不再走弹窗。
+- `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效（`$()` 返回 null 时后续赋值会抛错，整页起不来）。
 
-### 11.3 接口约定
+### 11.4 接口约定
 
 - 所有请求走 `api(path, {filters, method, body})`，拼 `${API_BASE_URL}${path}` + `URLSearchParams`，`cache:'no-store'`。
 - 错误统一取响应 `detail`（数组则拼 `.msg`）抛 `Error`（带 `status`），调用方 `notify(msg, 'error')`。
@@ -459,7 +478,7 @@ description: <中文一句话>
 - 进度：`GET /generation-jobs/{id}/events` 的 SSE，`Accept: text/event-stream`，`AbortController` 可取消；子任务进度仍是 1.2 s / 800 ms 轮询。
 - 静态文件由服务端强制 `Cache-Control: no-cache`（含 304），所以 `?v=` 只是辅助，真正保证新鲜的是响应头。
 
-### 11.4 组件复用
+### 11.5 组件复用
 
 - **唯一**通用表单弹窗 `openAction({title, description, fields, submit, taskPath|send, success, after, wide, leftHeader})`，字段描述符 `{name, label, type, value, choices, required, maxlength}` 自动生成控件；只读弹窗传空 `send`。
 - DOM 一律用 `element(tag, props, ...children)` 构造，配 `button/panel/empty/details/actions/stack/pill/muted` 语义助手。
@@ -477,7 +496,7 @@ description: <中文一句话>
 | 设定补全 | `POST /document-topics/expand/tasks` | 把输入当既定设定补全世界观，不重写核心概念 |
 | 小说拆解 | `POST /novel-analysis/analyze/tasks` | 五维提取技法（人物/职介/世界/剧情/文笔），每卡带原文证据；固定五维之外的新写法进 `app_analysis_candidate` 等审核 |
 | 技法库 | `GET /novel-analysis/techniques` | 审核通过的技法按世界观构造/大纲/正文三类使用 |
-| 热点选题 | `GET /trends/*` | ⚠️ **未挂载，当前会 404**，见 §16 |
+| 热点选题 | `GET /trends`、`/trends/sources`、`/trends/search`、`POST /trends/analyze*` | 后端接口完整（榜单抓取、站内搜作品、过滤政治内容、分析产 3–5 个方案，`kind=trends`）。⚠️ **当前前端没有入口**：热度面板已随"文件选题"改版移除，`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 都只有定义、无调用点，见 §16 |
 | 伏笔档案 | `/writing/projects/{id}/foreshadows` | 分类（身份/秘宝/事件/关系/能力/世界/预言/人情债/地点），记录预埋与消费章节；只在大纲/章节规划落表，核对不再自动新增 |
 | 杂记 | `/writing/projects/{id}/misc-notes` | 关键事件、物品、灵兽、路人、功法、地点；一致性核对会自动整理更新 |
 | 导出 | `GET/POST /projects/{id}/export` | ZIP，一章一文件（`第00001章_标题.txt`），可全量或按 `chapter_ids` 导出；TXT 带 BOM；不调模型 |
@@ -506,7 +525,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 45 个 `test_*.py`，共约 595 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（agent/prose/opening/webnovel/outline/auto_techniques）、数据与运维（sql_catalog、project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 42 个 `test_*.py`，约 596 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（604 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -518,9 +537,14 @@ description: <中文一句话>
 - 任务存储替换成新的 `JobStore()`，避免污染全局。
 - 断言的是"校验与落库行为"，不是模型文风。
 
-### 14.3 当前状态
+### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **3 个测试文件导入即失败**（引用已删除的模块）：`tests/test_agent_skills.py`（`agent.skill`）、`tests/test_chapter_flow.py`（`api.novel_chapter_api`）、`tests/test_sql_catalog.py`（`api.novel_story_memory_api`、`db.sql`）。所以全量跑要加 `--continue-on-collection-errors`。
+- **收集阶段干净**：`pytest tests` 收集 596 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
+  1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
+  2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。
+  3. **代码漂移型（真需要修）**：`tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响。
+- 跑单文件最稳：`.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q`；跑全量前先排除第 2 类，否则会一直卡住。
 - 无 `pytest.ini`/`pyproject.toml`/`conftest.py`，也没有 CI 跑测试；唯一的 workflow 是手动触发的 Android 打包。
 
 ---
@@ -554,15 +578,15 @@ description: <中文一句话>
 
 | # | 问题 | 证据 | 影响 |
 |---|---|---|---|
-| 1 | **`/trends/*` 未挂载**：`api/trends_api.py` 定义了榜单/搜索/分析 6 个接口（`GET /`、`/sources`、`/search`，`POST /analyze`、`/analyze/tasks`、`/analyze/stream`），`main.py` 从未 `include_router`；提交 `6f33a9e` 把 `trends_router` 换成了 `document_topics_router` | `main.py:107-123`；`frontend/workbench.js:1410,1444,1472` 仍在调 `/trends/*` | "文件选题"页的榜单面板会报"读取失败"，热点分析不可用；拆解/选题只用到 `trends_api` 的辅助函数所以其余功能正常 |
-| 2 | 3 个测试文件导入已删除模块 | `tests/test_chapter_flow.py:7`、`tests/test_sql_catalog.py:7,9`、`tests/test_agent_skills.py:5` | 全量 pytest 直接中断，只能用 `--continue-on-collection-errors` |
-| 3 | `数据架构新.md` 与代码严重不符（10 表 vs 32 表、根表 `novel_book` vs `novel_project`、`novel_story_memory` 等表不存在）；`db/README.md` 的表别名清单也缺 15 张表 | `数据架构新.md:7-24`；`db/README.md:57-75`；`db/schema.sql` | 误导新任务；以 `schema.sql` 为准，旧文档应标注废弃或重写 |
-| 4 | `.env.bak` 被 git 跟踪（`.gitignore` 里有 `!/.env.bak` 反向放行），内含 DB/模型凭据 | `git ls-files`；`.env.bak` | 密钥泄露风险，建议移除跟踪并轮换 |
-| 5 | 6 个 `pip-*` 临时目录（install/unpack/build-tracker/build-env，共 30 个文件）被误提交 | `git ls-files`；`.gitignore` 无对应规则 | 仓库噪音，增大克隆体积 |
-| 6 | README 写"登录默认 7 天"，实际 `AUTH_SESSION_HOURS` 默认 720 小时（30 天） | `core/config.py:35`；`README.md:69` | 文档与行为不一致 |
+| 1 | **测试套件非全绿**（细节见 §14.3）：13 例 `test_trends.py` 仍测已移除的百度热搜解析、`test_html_gateway.py` 断言过期文案 `PROXY_URL`、6 例 `test_model_profiles.py` 期望受 `.env` 影响；另有 `test_llm_streaming` 的原生 provider 用例挂起 | `tests/test_trends.py`；`tests/test_html_gateway.py:16`；`tests/test_llm_streaming.py` | 全量跑会卡住或大量标红，容易误判为新引入的回归 |
+| 2 | `数据架构新.md` 与代码严重不符（10 表 vs 32 表、根表 `novel_book` vs `novel_project`、`novel_story_memory` 等表不存在）；`db/README.md` 的表别名清单也缺 15 张表 | `数据架构新.md:7-24`；`db/README.md:57-75`；`db/schema.sql` | 误导新任务；以 `schema.sql` 为准，旧文档应标注废弃或重写 |
+| 3 | `.env.bak` 被 git 跟踪（`.gitignore` 里有 `!/.env.bak` 反向放行），内含 DB/模型凭据 | `git ls-files`；`.env.bak` | 密钥泄露风险，建议移除跟踪并轮换 |
+| 4 | 6 个 `pip-*` 临时目录（install/unpack/build-tracker/build-env，共 30 个文件）被误提交 | `git ls-files`；`.gitignore` 无对应规则 | 仓库噪音，增大克隆体积 |
+| 5 | README 写"登录默认 7 天"，实际 `AUTH_SESSION_HOURS` 默认 720 小时（30 天） | `core/config.py:35`；`README.md:69` | 文档与行为不一致 |
+| 6 | 前端残留热点选题 UI（死代码）：`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 无任何调用点，`$('trend-analysis-button')` 对应元素也不存在（有 null 保护所以不报错） | `frontend/workbench.js`；`frontend/index.html` | `/trends` 接口虽已挂载，界面却调不到；容易误以为页面有热点榜单。要么重建入口，要么删除这段死代码 |
 | 7 | `mobile/www/` 落后 `frontend/` | 目录修改时间；`.gitignore:120` | 直接打包 Android 会打出旧界面，需先 `sync:android` |
 | 8 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
-| 9 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（12 KB / 78 KB），前端 `workbench.js` 4669 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
+| 9 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（12 KB / 78 KB），前端 `workbench.js` 4724 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
 
 ---
 

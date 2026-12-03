@@ -57,7 +57,7 @@ class CrudResource:
     def page_schema(self):
         return create_model(
             f"{self.schema_prefix}Page", items=(list[self.read_schema], ...), limit=(int, ...), offset=(int, ...),
-            has_more=(bool, ...),
+            has_more=(bool, ...), total=(int, ...),
         )
 
     @cached_property

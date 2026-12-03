@@ -48,8 +48,8 @@
 .\.venv\Scripts\python.exe -X utf8 main.py          # http://127.0.0.1:8001/
 
 # 测试：必须 python -m pytest（直接 pytest.exe 会 ModuleNotFoundError: agents）
-.\.venv\Scripts\python.exe -m pytest tests -q --continue-on-collection-errors
-.\.venv\Scripts\python.exe -m pytest tests\test_writing_generation.py -q
+# 全量会卡在几个挂起用例上，优先按文件跑；现状与已知红/挂起清单见 PROJECT.md §14.3
+.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q
 
 # 迁移（仅有 DDL 权限时；生产一般让 DBA 执行 deployment/*.sql）
 .\.venv\Scripts\python.exe -m db.migrate_character_progress
@@ -72,5 +72,5 @@ python tools/build_android.py --bootstrap
 
 - 不要修改 `.env`、`.env.bak` 里的真实密钥，也不要把密钥写进代码或文档。
 - 不要删除 `meterials/`、`dist/`、`outputs/`、`logs/`（用户自行管理；`meterials` 运行时从不读取）。
-- 不要为了让测试变绿而删掉失败的用例；3 个导入失败的文件（`PROJECT.md` §16-2）要么修好要么明确记录。
+- 不要为了让测试变绿而删掉失败的用例。只有确认用例测的是**已经不存在的模块**时才可删除：先 grep 确认无引用，删完在 `PROJECT.md` §14.3/§16 记录理由与替代覆盖。
 - 不要在没验证的情况下声称功能可用；本项目的坑集中在"生成校验"和"任务持久化"，改动后至少跑相关测试。

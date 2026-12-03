@@ -248,7 +248,7 @@ def test_admin_reads_all_novel_resources_but_cannot_modify_others(setup_accounts
     assert {row['owner_username'] for row in projects} == {'admin', 'writer'}
     assert all('password_hash' not in row for row in projects)
     page = client.get('/api/v1/projects?limit=1&offset=0', headers=headers(users['admin'])).json()
-    assert len(page['items']) == 1 and page['has_more']
+    assert len(page['items']) == 1 and page['has_more'] and page['total'] == len(projects)
     chapters = client.get('/api/v1/chapters', params={'project_id': other['projects']['id']}, headers=headers(users['admin'])).json()
     assert [row['id'] for row in chapters['items']] == [other['chapters']['id']]
     assert client.patch('/api/v1/projects/' + str(own['projects']['id']), headers=headers(users['admin']),
