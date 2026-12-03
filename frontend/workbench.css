@@ -521,3 +521,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .page-jump-label{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:.76rem}
 .chapter-paging .button{min-height:30px;padding:3px 9px;font-size:.76rem}
 @media(max-width:900px){.chapter-side{position:static;max-height:none}.chapter-main-head{position:static;top:auto}.chapter-main-body{overflow:visible}}
+
+/* 章节所属分卷的跳转标签（2026-12-03） */
+.pill-button{border:1px solid var(--line);background:var(--soft);color:var(--green);cursor:pointer;font-weight:700;padding:3px 10px}
+.pill-button:hover{border-color:#c9c2e6;background:#fff}

@@ -1,0 +1,137 @@
+-- 数据库结构体检（只读，SELECT only，不改任何数据、不需要写权限）
+--
+-- 用法（在服务器上，数据库账号需能读 information_schema）：
+--   mysql -u <用户> -p <数据库名> < deployment/schema-check.sql
+-- 或用应用自己的 .env 账号：
+--   cd /opt/aitxt && mysql -u"$(grep ^DB_USER .env | cut -d= -f2)" -p"$(grep ^DB_PASSWORD .env | cut -d= -f2)" \
+--     "$(grep ^DB_NAME .env | cut -d= -f2)" < deployment/schema-check.sql
+--
+-- 期望结果：两条查询都返回空结果集（Empty set）。
+-- 若返回行，说明该表/列缺失，按下面的对照补迁移：
+--
+--   表/列                                    补法
+--   novel_project.target_word_count          python -m db.migrate_expected_words（服务启动也会自动补）/ deployment/expected-words.sql
+--   novel_project.is_public                  python -m db.migrate_public_library
+--   novel_project.deleted_at / purge_at      python -m db.migrate_project_trash
+--   app_account.is_admin                     python -m db.migrate_admin / deployment/admin-role.sql
+--   novel_world.template                     python -m db.migrate_world_template / deployment/world-template.sql
+--   novel_outline_volume 的 5 个规划列        python -m db.migrate_foreshadow_planning / deployment/foreshadow-planning.sql
+--   app_generation_job.request               python -m db.migrate_generation_requests / deployment/generation-requests.sql
+--   app_analysis_dimension.category          python -m db.migrate_novel_analysis / deployment/novel-analysis-category.sql
+--   app_account / app_auth_session           python -m db.migrate_accounts（老库首次升级必跑）
+--   app_generation_job                       python -m db.migrate_generation_jobs / deployment/generation-jobs.sql
+--   app_document_topic                       python -m db.migrate_document_topics / deployment/document-topics.sql
+--   app_setting_expansion                    python -m db.migrate_setting_expansion / deployment/setting-expansion.sql
+--   app_novel_analysis / app_analysis_*      python -m db.migrate_novel_analysis / deployment/novel-analysis.sql
+--   app_entity_review                        python -m db.migrate_entity_reviews / deployment/entity-reviews.sql
+--   app_consistency_approval                 python -m db.migrate_consistency_approvals / deployment/consistency-approvals.sql
+--   novel_foreshadow / novel_misc_note       python -m db.migrate_story_notes / deployment/story-notes.sql
+--   novel_foreshadow_chapter                 python -m db.migrate_foreshadow_chapters / deployment/foreshadow-chapters.sql
+--   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
+--   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
+--   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
+--   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
+SELECT CONCAT('缺表：', n.t) AS missing
+FROM (
+SELECT 'app_account' AS t
+    UNION ALL
+    SELECT 'app_auth_session' AS t
+    UNION ALL
+    SELECT 'app_generation_job' AS t
+    UNION ALL
+    SELECT 'app_document_topic' AS t
+    UNION ALL
+    SELECT 'app_setting_expansion' AS t
+    UNION ALL
+    SELECT 'app_novel_analysis' AS t
+    UNION ALL
+    SELECT 'app_analysis_dimension' AS t
+    UNION ALL
+    SELECT 'app_analysis_candidate' AS t
+    UNION ALL
+    SELECT 'app_analysis_technique' AS t
+    UNION ALL
+    SELECT 'novel_project' AS t
+    UNION ALL
+    SELECT 'novel_design_session' AS t
+    UNION ALL
+    SELECT 'novel_design_message' AS t
+    UNION ALL
+    SELECT 'novel_world' AS t
+    UNION ALL
+    SELECT 'novel_region' AS t
+    UNION ALL
+    SELECT 'novel_power_system' AS t
+    UNION ALL
+    SELECT 'novel_power_rank' AS t
+    UNION ALL
+    SELECT 'novel_cheat_system' AS t
+    UNION ALL
+    SELECT 'novel_faction' AS t
+    UNION ALL
+    SELECT 'novel_character' AS t
+    UNION ALL
+    SELECT 'novel_character_relationship' AS t
+    UNION ALL
+    SELECT 'novel_outline' AS t
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t
+    UNION ALL
+    SELECT 'novel_plot_beat' AS t
+    UNION ALL
+    SELECT 'novel_volume_character' AS t
+    UNION ALL
+    SELECT 'novel_chapter' AS t
+    UNION ALL
+    SELECT 'novel_chapter_character' AS t
+    UNION ALL
+    SELECT 'novel_foreshadow_chapter' AS t
+    UNION ALL
+    SELECT 'app_entity_review' AS t
+    UNION ALL
+    SELECT 'novel_foreshadow' AS t
+    UNION ALL
+    SELECT 'novel_misc_note' AS t
+    UNION ALL
+    SELECT 'novel_character_progress' AS t
+    UNION ALL
+    SELECT 'app_consistency_approval' AS t
+) AS n
+LEFT JOIN information_schema.tables AS tb
+       ON tb.table_schema = DATABASE() AND tb.table_name = n.t
+WHERE tb.table_name IS NULL
+ORDER BY missing;
+
+SELECT CONCAT('缺列：', n.t, '.', n.c) AS missing
+FROM (
+SELECT 'app_account' AS t, 'is_admin' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'target_word_count' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'is_public' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'deleted_at' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'purge_at' AS c
+    UNION ALL
+    SELECT 'novel_world' AS t, 'template' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'min_foreshadows' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'foreshadow_categories' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'target_word_min' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'target_word_max' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'plot_progression' AS c
+    UNION ALL
+    SELECT 'app_generation_job' AS t, 'request' AS c
+    UNION ALL
+    SELECT 'app_analysis_dimension' AS t, 'category' AS c
+) AS n
+LEFT JOIN information_schema.columns AS col
+       ON col.table_schema = DATABASE() AND col.table_name = n.t AND col.column_name = n.c
+WHERE col.column_name IS NULL
+ORDER BY missing;
+

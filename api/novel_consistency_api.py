@@ -22,7 +22,7 @@ from api.novel_crud_api import get_row, response_row, storage_values
 from api.character_progress import replace_progress
 from api.novel_tables import tables
 from api.novel_writing_api import (all_context_rows, chapter_context, character_context, generate,
-                                   load_context, read)
+                                   latest_outline_id, load_context, read)
 from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
 from api.consistency_scope import (ConsistencyContextError, build_consistency_scope)
@@ -76,6 +76,33 @@ BASIS_FIELDS = {
     "foreshadow": {"title", "category", "summary", "details", "status"},
     "chapter": {"summary", "content"},
 }
+
+
+def resolve_outline_id(engine, project_id, chapter_ids):
+    """按所选章节所属分卷反查对应大纲；没有绑定分卷时回退到最新大纲。"""
+    chapter, volume, outline = tables["novel_chapter"], tables["novel_outline_volume"], tables["novel_outline"]
+    with transaction(engine) as connection:
+        outline_ids = set(connection.scalars(select(volume.c.outline_id).select_from(
+            chapter.join(volume, chapter.c.volume_id == volume.c.id)
+        ).where(chapter.c.project_id == project_id, chapter.c.id.in_(chapter_ids))).all())
+        if len(outline_ids) > 1:
+            raise HTTPException(422, "所选章节分属不同大纲版本的分卷，请只选择同一版本分卷下的章节")
+        if outline_ids:
+            outline_id = outline_ids.pop()
+            if connection.scalar(select(outline.c.project_id).where(outline.c.id == outline_id)) != project_id:
+                raise HTTPException(404, "章节关联的大纲不属于当前小说")
+            return outline_id
+    latest = latest_outline_id(engine, project_id)
+    if latest is None:
+        raise HTTPException(409, "这本小说还没有大纲，请先生成大纲再核对")
+    return latest
+
+
+def resolve_outline(engine, project_id, payload):
+    """旧客户端仍可显式传 outline_id；未传时按章节关联补上。"""
+    if payload.outline_id is not None:
+        return payload
+    return payload.model_copy(update={"outline_id": resolve_outline_id(engine, project_id, payload.chapter_ids)})
 
 
 def require_selection(engine, project_id, payload, account_id):
@@ -684,6 +711,7 @@ async def staged_consistency(context, payload, account_id):
 
 @router.post("/projects/{project_id}/consistency", response_model=ConsistencyReceipt, summary="核对所选章节的一致性")
 async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user: CurrentAccount, engine: Database):
+    payload = await run_in_threadpool(resolve_outline, engine, project_id, payload)
     await run_in_threadpool(require_selection, engine, project_id, payload, user.id)
     emit_generation_event("status", message="正在通过 MCP 读取所选章节、大纲与人物档案…")
     context = await load_context(consistency_context, project_id, payload)
@@ -721,6 +749,7 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
 
 @router.post("/projects/{project_id}/consistency/tasks", status_code=202, summary="后台核对所选章节的一致性")
 async def start_consistency(project_id: RowId, payload: ConsistencyRequest, user: CurrentAccount, engine: Database):
+    payload = await run_in_threadpool(resolve_outline, engine, project_id, payload)
     await run_in_threadpool(require_selection, engine, project_id, payload, user.id)
     selection = {**payload.model_dump(), "chapter_ids": sorted(payload.chapter_ids)}
     signature = hashlib.sha256(json.dumps(selection, sort_keys=True, ensure_ascii=False).encode()).hexdigest()

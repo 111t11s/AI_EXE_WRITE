@@ -168,7 +168,8 @@ class CharacterProfileRequest(WritingInput):
 
 
 class ConsistencyRequest(WritingInput):
-    outline_id: RowId
+    # 不指定时按所选章节的分卷反查大纲；保留字段以兼容旧客户端与 MCP 工具。
+    outline_id: RowId | None = None
     chapter_ids: list[RowId] = Field(min_length=1, max_length=20)
 
     @field_validator("chapter_ids")

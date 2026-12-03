@@ -68,7 +68,34 @@ python tools/build_android.py --bootstrap
 - **前端**：无构建、原生 ES Module；弹窗统一 `openAction`，请求统一 `api()`，反馈统一 `notify`；新增页面要同步 `initialState()` / `render()` 分派 / `activate()` / 导航四处。
 - **风格**：中文注释与用户可见文案；不要为了"更现代"引入框架、构建工具、ORM 或新依赖，除非用户明确要求。
 
-## 5. 不要做
+## 5. 数据库变更必须报"三联单"（强制）
+
+**交付说明里必须明确写清"本轮有没有数据库操作"**，不能让部署的人去猜。有则给三段，缺一不可：
+
+1. **执行**：能直接粘贴的命令
+   - 应用账号有 DDL 权限：`python -m db.migrate_xxx`
+   - 生产常态（无 DDL 权限）：`mysql … < deployment/xxx.sql`
+   - 写清新库/老库分别走哪条，以及是否可重复执行
+
+**服务器（`/opt/aitxt`）上的标准形式**，数据库名以 `.env` 的 `DB_NAME` 为准（当前 `AI_TEXT`）：
+
+```bash
+cd /opt/aitxt
+sudo mysqldump --default-character-set=utf8mb4 AI_TEXT > ~/backup-$(date +%F-%H%M).sql   # 先备份
+sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/xxx.sql                   # 执行
+sudo mysql --default-character-set=utf8mb4 AI_TEXT -e "SHOW COLUMNS FROM novel_project LIKE 'target_word_count';"  # 验证
+```
+
+2. **验证**：对应的检查语句 + 期望结果
+   - 列：`SHOW COLUMNS FROM novel_project LIKE 'target_word_count';`（应有一行）
+   - 表：`SHOW TABLES LIKE 'novel_character_progress';`（应有一行）
+   - 数据：给出 `SELECT COUNT(*) …` 及期望值，例如回填脚本后应为 0
+   - 整体体检：`mysql … < deployment/schema-check.sql`（应返回空结果集）
+3. **影响与回滚**：是否幂等、是否需要停服、失败怎么恢复（备份/还原点）
+
+无数据库操作时，也要一句话表态：**"本轮 0 个数据库操作，只需覆盖代码 + 重启"**。
+
+## 6. 不要做
 
 - 不要修改 `.env`、`.env.bak` 里的真实密钥，也不要把密钥写进代码或文档。
 - 不要删除 `meterials/`、`dist/`、`outputs/`、`logs/`（用户自行管理；`meterials` 运行时从不读取）。

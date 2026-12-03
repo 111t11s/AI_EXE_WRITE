@@ -18,7 +18,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   characters: null, characterProfiles: null, characterProgress: null, factions: null, characterRelationships: null,
   characterError: null, characterLoading: false, characterOutlineId: null,
   consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
-  consistencyOutlineId: null, consistencyReport: null,
+  volumeIndex: null, consistencyReport: null,
   entityReviews: null, entityReviewsLoading: false, entityCharacters: [], entityFactions: [],
   approvals: null, approvalsLoading: false, approvalsBusy: false,
   approvalSelection: new Set(), approvalTechniqueCategories: new Map(),
@@ -915,7 +915,6 @@ function renderTaskResult(job, result) {
     if (job.kind === 'consistency') {
       state.tab = 'consistency';
       state.consistencyReport = result;
-      state.consistencyOutlineId = result.outline_id;
       state.entityReviews = null;
       await loadConsistencyChapters();
       void loadEntityReviews(projectId);
@@ -933,6 +932,7 @@ function renderTaskResult(job, result) {
       await loadCharacters();
     } else if (job.kind === 'outline') {
       state.tab = 'outline';
+      state.volumeIndex = null;
       await loadOutline(result.outline_id);
     } else if (['plan', 'draft', 'batch_draft', 'review', 'consistency_repair'].includes(job.kind)) {
       state.tab = 'chapters';
@@ -2257,7 +2257,7 @@ async function openProject(projectId, options = {}) {
     volumeError: null, projectLoading: true, projectError: null, projectStats: null,
     characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false, characterOutlineId: preserveView ? options.characterOutlineId ?? null : null,
     consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
-    consistencyOutlineId: null, consistencyReport: null});
+    volumeIndex: null, consistencyReport: null});
   notify();
   renderLibrary();
   render();
@@ -2572,6 +2572,11 @@ async function activate(tab) {
   state.tab = tab;
   render();
   if (state.projectLoading || state.projectError) return;
+  // 正文与核对要显示/匹配章节所属分卷，先把分卷索引取齐。
+  if (['chapters', 'consistency'].includes(tab) && !state.volumeIndex) {
+    await ensureVolumeIndex();
+    render();
+  }
   if (tab === 'outline' && !state.outline && state.outlines[0]) await loadOutline(state.outlines[0].id);
   if (tab === 'chapters' && !state.page && !state.chapterLoading) await loadChapters();
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
@@ -2640,6 +2645,7 @@ async function replaceEntityReview(review, select) {
 }
 async function loadConsistencyChapters(offset = 0) {
   const token = key('consistency');
+  if (!state.volumeIndex) void ensureVolumeIndex().then(() => render());
   state.consistencyLoading = true;
   state.consistencyError = null;
   render();
@@ -2656,7 +2662,7 @@ async function loadConsistencyChapters(offset = 0) {
 function selectConsistencyChapter(row, selected) {
   if (selected && state.consistencySelection.size >= 20 && !state.consistencySelection.has(row.id)) {
     notify('每次最多核对 20 章，请分批选择。', 'error');
-  } else if (selected) state.consistencySelection.set(row.id, {id: row.id, chapter_number: row.chapter_number, title: row.title});
+  } else if (selected) state.consistencySelection.set(row.id, {id: row.id, chapter_number: row.chapter_number, title: row.title, volume_id: row.volume_id});
   else state.consistencySelection.delete(row.id);
   render();
 }
@@ -2664,18 +2670,19 @@ function selectConsistencyChapter(row, selected) {
 function consistencyView() {
   const page = state.consistencyPage;
   const selected = [...state.consistencySelection.values()].sort((a, b) => a.chapter_number - b.chapter_number);
-  const outlineId = state.consistencyOutlineId || state.outlines[0]?.id;
-  const version = element('select', {'aria-label': '一致性核对大纲版本', disabled: !state.outlines.length,
-    change: (event) => { state.consistencyOutlineId = Number(event.target.value); }},
-    state.outlines.map(row => element('option', {value: row.id, selected: row.id === outlineId}, `大纲 v${row.version_no}`)));
-  const controls = panel('一致性核对智能体', stack(    muted('多选章节，先读取指定大纲、人物档案、人物关系及相关设定，再逐项对照正文。每个问题必须有档案与正文原文依据，资料不足时说明限制。'),
-    actions(element('label', {class: 'control'}, '对照大纲', version),
-      button(`核对所选章节（${selected.length}）`, consistencyDialog, 'primary', state.busy || !selected.length || !outlineId || state.worlds.length !== 1),
+  const match = consistencyOutlineMatch(selected);
+  const controls = panel('一致性核对智能体', stack(
+    muted('多选章节，系统按章节所属分卷自动匹配对应大纲，再读取人物档案、人物关系及相关设定，逐项对照正文。每个问题必须有档案与正文原文依据，资料不足时说明限制。'),
+    actions(
+      button(`核对所选章节（${selected.length}）`, consistencyDialog, 'primary',
+        state.busy || !selected.length || match.mixed || !state.outlines.length || state.worlds.length !== 1),
       button('清空选择', () => { state.consistencySelection.clear(); render(); }, 'secondary', !selected.length),
       button('刷新章节', () => loadConsistencyChapters(page?.offset || 0), 'secondary', state.consistencyLoading)),
     muted('最多选择 20 章、正文合计 120000 字符；可跨页勾选，翻页保留选择。只核对所选范围，报告基于读取时的资料。'),
     selected.length ? muted(`已选：${selected.map(row => `第 ${row.chapter_number} 章`).join('、')}`) : null,
-    !outlineId ? muted('请先生成大纲。') : null,
+    match.label ? muted(match.label) : null,
+    match.mixed ? muted('请只选择同一大纲版本分卷下的章节。') : null,
+    !state.outlines.length ? muted('请先生成大纲。') : null,
     state.worlds.length !== 1 ? muted('请先设置唯一的当前世界观。') : null));
   let directory;
   if (state.consistencyError) directory = empty('章节读取失败', state.consistencyError, button('重试', () => loadConsistencyChapters(page?.offset || 0)));
@@ -2685,7 +2692,7 @@ function consistencyView() {
       const candidates = page.items.filter(row => row.content.trim());
       const count = new Set([...state.consistencySelection.keys(), ...candidates.map(row => row.id)]).size;
       if (count > 20) { notify('勾选后将超过 20 章，请逐章选择或先清空选择。', 'error'); return; }
-      for (const row of candidates) state.consistencySelection.set(row.id, {id: row.id, chapter_number: row.chapter_number, title: row.title});
+      for (const row of candidates) state.consistencySelection.set(row.id, {id: row.id, chapter_number: row.chapter_number, title: row.title, volume_id: row.volume_id});
       render();
     }, 'secondary', state.consistencyLoading || !page.items.some(row => row.content.trim()))),
     element('div', {class: 'compact-select-grid'}, ...page.items.map(row => element('label', {class: 'consistency-chapter'},
@@ -3248,6 +3255,49 @@ async function loadVolume(id) {
   } finally { if (current('volume', token)) render(); }
 }
 
+// 分卷 → 大纲的索引：章节只存 volume_id，靠它推出所属卷与大纲版本。
+async function ensureVolumeIndex() {
+  if (state.volumeIndex) return state.volumeIndex;
+  const index = new Map();
+  try {
+    for (const outline of state.outlines || []) {
+      const rows = await allRows('/outline-volumes', {outline_id: outline.id});
+      for (const row of rows) index.set(row.id, {...row, outline_id: outline.id, outline_version: outline.version_no});
+    }
+  } catch (error) {
+    // 分卷索引只用于展示章节所属卷与自动匹配大纲，读取失败不应挡住正文/核对页。
+  }
+  state.volumeIndex = index;
+  return index;
+}
+
+function chapterVolume(row) {
+  return row?.volume_id != null ? state.volumeIndex?.get(row.volume_id) || null : null;
+}
+
+async function openOutlineVolume(volumeId) {
+  await activate('outline');
+  if ((state.volumes || []).some(row => row.id === volumeId)) await loadVolume(volumeId);
+}
+
+function consistencyOutlineMatch(selected) {
+  const versions = new Map();
+  let missing = 0;
+  for (const row of selected) {
+    const volume = chapterVolume(row);
+    if (volume) versions.set(volume.outline_id, volume.outline_version);
+    else missing += 1;
+  }
+  const mixed = versions.size > 1;
+  const labels = [...versions.values()].map(version => `v${version}`).join('、');
+  let label = '';
+  if (versions.size === 1) label = `将对照：大纲 ${labels}（按所选章节的分卷自动匹配）`;
+  else if (mixed) label = `所选章节分别来自大纲 ${labels}`;
+  else if (selected.length) label = `所选章节尚未绑定分卷，将对照最新大纲 v${state.outlines[0]?.version_no ?? ''}`;
+  if (missing && versions.size) label += `；其中 ${missing} 章未绑定分卷`;
+  return {versions, mixed, missing, label};
+}
+
 function outlineVolumePane() {
   const volume = state.volume;
   if (!volume) return empty('选择一卷', '在左侧点选分卷，右侧显示本卷摘要、剧情节点与角色戏份。');
@@ -3261,6 +3311,12 @@ function outlineVolumePane() {
     ? mutationButton('规划章节', () => planDialog(volume), 'primary', state.busy || state.worlds.length !== 1) : null;
   const wordRange = volume.target_word_min || volume.target_word_max
     ? `${volume.target_word_min || '未设'} — ${volume.target_word_max || '未设'} 字` : '';
+  // 章节规划区间＝该卷已生成章节的章号范围；旧数据同样适用，无需回填。
+  const planNumbers = (state.volumeChapters || []).map(row => Number(row.chapter_number))
+    .filter(Number.isFinite).sort((left, right) => left - right);
+  const planPill = planNumbers.length
+    ? pill(`章节规划：第 ${planNumbers[0]}–${planNumbers[planNumbers.length - 1]} 章`)
+    : pill('尚未规划章节', true);
   const planningDetails = [
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
@@ -3269,6 +3325,7 @@ function outlineVolumePane() {
       element('h2', {class: 'chapter-main-title'}, `第 ${volume.volume_number} 卷 · ${volume.title || '未命名分卷'}`),
       element('div', {class: 'hero-meta'},
         wordRange ? pill(wordRange) : null,
+        planPill,
         pill(`剧情节点 ${state.beats?.length ?? 0}`),
         state.volumeCast?.length ? pill(`角色 ${state.volumeCast.length}`) : null),
       actions(
@@ -3312,6 +3369,7 @@ function outlineView() {
 
 async function loadChapters(offset = 0, selectedId = state.chapterId) {
   const token = key('chapters');
+  if (!state.volumeIndex) void ensureVolumeIndex().then(() => render());
   Object.assign(state, {chapterLoading: true, chapterListError: null});
   render();
   try {
@@ -3389,11 +3447,15 @@ function chapterReaderPane() {
   const canEdit = ['planned', 'draft'].includes(chapter.status);
   const report = state.reviews.get(chapter.id);
   const locked = state.busy || state.worlds.length !== 1;
+  const volume = chapterVolume(chapter);
   return element('section', {class: 'panel chapter-main'},
     element('header', {class: 'chapter-main-head'},
       element('h2', {class: 'chapter-main-title'}, `第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`),
       element('div', {class: 'hero-meta'},
         pill(statusNames[chapter.status] ?? '未知状态'), pill(`${chapter.word_count ?? 0} 字`),
+        volume ? element('button', {type: 'button', class: 'pill pill-button',
+          title: `${volume.title || '未命名分卷'} · 打开该卷大纲`,
+          click: () => openOutlineVolume(volume.id)}, `大纲：第 ${volume.volume_number} 卷`) : null,
         readOnlyProject() ? pill('只读作品', true) : null),
       details(['章节规划', chapter.summary || '未填写']),
       actions(
@@ -4108,14 +4170,21 @@ function conformanceDialog(chapter) {
 
 function consistencyDialog() {
   const chapters = [...state.consistencySelection.values()].sort((a, b) => a.chapter_number - b.chapter_number);
-  const outlineId = state.consistencyOutlineId || state.outlines[0]?.id;
-  if (!chapters.length || !outlineId) return;
-  const outline = state.outlines.find(row => row.id === outlineId);
-  openAction({title: '开始一致性核对', description: `对照大纲 v${outline.version_no} 核对 ${chapters.map(row => `第 ${row.chapter_number} 章`).join('、')}，报告会给出偏移依据与修改建议。`,
+  if (!chapters.length) return;
+  const match = consistencyOutlineMatch(chapters);
+  if (match.mixed) {
+    notify('所选章节来自多个大纲版本，请只选择同一版本分卷下的章节。', 'error');
+    return;
+  }
+  const versionText = match.versions.size
+    ? [...match.versions.values()].map(version => `大纲 v${version}`).join(' / ')
+    : `最新大纲 v${state.outlines[0]?.version_no ?? ''}`;
+  openAction({title: '开始一致性核对',
+    description: `对照${versionText}核对 ${chapters.map(row => `第 ${row.chapter_number} 章`).join('、')}，报告会给出偏移依据与修改建议。`,
     submit: '后台开始核对', fields: [{...noteField, placeholder: '例如：重点核对主角动机、能力边界和大纲推进方向'}],
     useModel: true,
     taskPath: `/writing/projects/${state.project.id}/consistency/tasks`,
-    payload: data => ({...data, outline_id: outlineId, chapter_ids: chapters.map(row => row.id)})});
+    payload: data => ({...data, chapter_ids: chapters.map(row => row.id)})});
 }
 
 function editDialog(chapter) {
