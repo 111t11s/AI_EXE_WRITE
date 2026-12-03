@@ -1,0 +1,76 @@
+# AGENTS.md · 本项目的工作约定
+
+> 本文件面向所有在本仓库工作的智能体与人（Claude Code / Codex / DSH / Cursor 等会自动读取）。
+> 详细项目说明在 **[PROJECT.md](PROJECT.md)**，开工前先读它对应的章节。
+
+## 1. 第一步：读文档
+
+任何任务开始前，先读 `PROJECT.md`。至少读：
+
+| 你要做的事 | 必读章节 |
+|---|---|
+| 任何任务 | §1 定位、§3 架构 |
+| 前后端联调 / 加接口 | §5 接口层、§7 任务系统、§8 流水线 |
+| 改数据库 | §6 数据层（含迁移 checklist） |
+| 改 prompt / 技能 | §10 智能体与技能 |
+| 改页面 | §11 前端 |
+| 排查生成、核对、审批 | §7、§9、§10.6 |
+| 发布 / 打包 | §15 |
+| 不知道从哪下手 | §17 常见改动指引 |
+
+不要凭直觉猜项目结构；文档与代码冲突时，**以代码为准**，并顺手修正文档。
+
+## 2. 硬性规则：文档同步
+
+**凡是改变了下列任一项的改动，都必须在同一次提交/同一轮工作里更新 `PROJECT.md`，不允许"下次再补"。**
+
+触发条件：
+
+- 新增/删除/改签名了接口（含 `/tasks`、`/stream`、路由前缀、请求体字段）
+- 改了数据库：表、列、索引、外键、迁移脚本、`deployment/*.sql`
+- 改了目录/文件职责、入口命令、端口、环境变量
+- 改了任务系统、生成流程、技能加载条件、校验阈值
+- 改了前端页面结构、导航、弹窗/接口约定
+- 解决了或新发现了"已知问题"（见 `PROJECT.md` §16）
+- 改了测试布局或运行方式
+
+更新时：
+
+1. 只改**受影响的章节**，别整篇重写。
+2. 写**当前事实**，不写"本次改了什么"。变更叙事属于 `README.md`（那是功能日志，按时间追加）。
+3. `PROJECT.md` §16 是活的清单：解决一条删一条；新问题加一行，带**证据（`路径:行号`）** 和**影响**。
+4. 写完自检：这句描述在代码里能找到依据吗？找不到就删掉或标"未确认"。
+
+## 3. 常用命令
+
+```powershell
+# 启动（仓库根目录）
+.\.venv\Scripts\python.exe -X utf8 main.py          # http://127.0.0.1:8001/
+
+# 测试：必须 python -m pytest（直接 pytest.exe 会 ModuleNotFoundError: agents）
+.\.venv\Scripts\python.exe -m pytest tests -q --continue-on-collection-errors
+.\.venv\Scripts\python.exe -m pytest tests\test_writing_generation.py -q
+
+# 迁移（仅有 DDL 权限时；生产一般让 DBA 执行 deployment/*.sql）
+.\.venv\Scripts\python.exe -m db.migrate_character_progress
+
+# Android 打包（勿直接打，先 sync 前端）
+python tools/build_android.py --bootstrap
+```
+
+## 4. 代码约定（违反会出问题）
+
+- **数据库**：SQLAlchemy Core + 绑定参数，禁止拼接用户输入；异常交给 `api/database.py` 的 `transaction()` 翻译成 HTTP 码，不要自己 try/except 数据库错误；一次函数调用一个事务。
+- **生成**：一律走 `generation_jobs.store.start()`，不要自己 `create_task`；同账号最多 3 个并发、同 key 幂等去重；进度用 `emit_generation_event`。模型输出必须过校验（长度/JSON/引文）后才落库，失败不写半成品。
+- **智能体**：数据只能经 MCP 工具读取（会回调本项目 API），不要让它直连数据库；技能文件路径与加载条件改了就同步 `PROJECT.md` §10。
+- **接口**：所有资源必须过 `api/ownership.py` 的 `require_owned`/`require_readable`；不可见一律 404。新增可 CRUD 的表**不要写路由**，改 `CRUD_RESOURCES`。
+- **数据库结构**：新库靠 `db/schema.sql`，老库靠 `db/migrate_*.py` + `deployment/*.sql`，四份材料（schema、migrate、部署 SQL、文档）要同步。
+- **前端**：无构建、原生 ES Module；弹窗统一 `openAction`，请求统一 `api()`，反馈统一 `notify`；新增页面要同步 `initialState()` / `render()` 分派 / `activate()` / 导航四处。
+- **风格**：中文注释与用户可见文案；不要为了"更现代"引入框架、构建工具、ORM 或新依赖，除非用户明确要求。
+
+## 5. 不要做
+
+- 不要修改 `.env`、`.env.bak` 里的真实密钥，也不要把密钥写进代码或文档。
+- 不要删除 `meterials/`、`dist/`、`outputs/`、`logs/`（用户自行管理；`meterials` 运行时从不读取）。
+- 不要为了让测试变绿而删掉失败的用例；3 个导入失败的文件（`PROJECT.md` §16-2）要么修好要么明确记录。
+- 不要在没验证的情况下声称功能可用；本项目的坑集中在"生成校验"和"任务持久化"，改动后至少跑相关测试。

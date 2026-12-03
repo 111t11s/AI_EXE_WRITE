@@ -1048,11 +1048,21 @@ async def start_bulk_repair(project_id: RowId, job_id: str, payload: Consistency
                         engine, project_id, repair_snapshot, approved, user, payload.model)
                 except Exception as exc:
                     issue["repair_status"] = "failed"
+                    try:
+                        await run_in_threadpool(consistency_approval_db.set_status,
+                                                engine, user.id, job_id, index, "pending")
+                    except Exception:
+                        logger.exception("修复失败后恢复审批状态失败：核对任务=%s，问题=%s", job_id, index)
                     results.append({"issue_index": index, "status": "failed",
                                     "message": exc.detail if isinstance(exc, HTTPException) else "修复过程异常"})
                     continue
                 issue["repair_status"] = "completed"
                 issue["repair_job_id"] = job_ref["job"].id
+                try:
+                    await run_in_threadpool(consistency_approval_db.set_status,
+                                            engine, user.id, job_id, index, "approved")
+                except Exception:
+                    logger.exception("修复成功后更新审批状态失败：核对任务=%s，问题=%s", job_id, index)
                 # 后续问题和后续采纳都以本次修复后的正文为新的核对快照。
                 repair_snapshot["chapter_fingerprints"].update(fingerprints)
                 current_report["chapter_fingerprints"].update(fingerprints)
@@ -1104,9 +1114,19 @@ async def start_repair(project_id: RowId, job_id: str, issue_index: int, payload
                     engine, project_id, repair_snapshot, current_approved, user, payload.model)
             except Exception:
                 current_issue["repair_status"] = "failed"
+                try:
+                    await run_in_threadpool(consistency_approval_db.set_status,
+                                            engine, user.id, job_id, issue_index, "pending")
+                except Exception:
+                    logger.exception("修复失败后恢复审批状态失败：核对任务=%s，问题=%s", job_id, issue_index)
                 raise
             current_issue["repair_status"] = "completed"
             current_issue["repair_job_id"] = generation_jobs.current_job_id()
+            try:
+                await run_in_threadpool(consistency_approval_db.set_status,
+                                        engine, user.id, job_id, issue_index, "approved")
+            except Exception:
+                logger.exception("修复成功后更新审批状态失败：核对任务=%s，问题=%s", job_id, issue_index)
             # 之后的采纳读取这里更新的最新快照。
             current_report["chapter_fingerprints"].update(fingerprints)
             return receipt

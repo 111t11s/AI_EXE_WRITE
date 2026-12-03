@@ -360,3 +360,18 @@ def test_fanqie_font_obfuscated_titles_are_decoded():
     assert _clean("伪\ue4c2\ue47c\ue4c4穿古\ue50c,\ue4c7朝\ue410武皆素材") == "伪人作者穿古代,满朝文武皆素材"
     assert _clean("测\ue000试") == "测试"
 
+
+def test_trends_router_is_mounted_on_the_app():
+    """回归：trends router 曾从 main.py 漏挂载，前端调用 /api/v1/trends/* 会 404。"""
+    from main import app
+
+    mounted = {route.path for route in app.routes}
+    assert {
+        "/api/v1/trends",
+        "/api/v1/trends/sources",
+        "/api/v1/trends/search",
+        "/api/v1/trends/analyze",
+        "/api/v1/trends/analyze/tasks",
+        "/api/v1/trends/analyze/stream",
+    } <= mounted
+

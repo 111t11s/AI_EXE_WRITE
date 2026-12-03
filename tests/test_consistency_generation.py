@@ -842,3 +842,27 @@ def test_chapter_contract_and_conformance_task(selection, monkeypatch):
     assert detail["kind"] == "chapter_conformance"
     assert detail["result"]["verdict"] == "partial"
     assert detail["result"]["issues"][0]["category"] == "missing_event"
+
+
+
+def test_failed_repair_returns_issue_to_approval_pending(selection, monkeypatch):
+    data = selection
+    path, _ = completed_report(data)
+    approvals = data["client"].get("/api/v1/approvals", headers=data["headers"]["writer"]).json()
+    item = next(row for row in approvals["consistency_issues"] if row["issue_index"] == 0)
+    marked = data["client"].post(f'/api/v1/approvals/consistency/{item["id"]}/status',
+                                 json={"status": "approved"}, headers=data["headers"]["writer"])
+    assert marked.status_code == 200, marked.text
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("模拟修复失败")
+
+    monkeypatch.setattr(agents, "generate", broken)
+    response = data["client"].post(path + "/repair/tasks", json={"suggestion": "修复能力描述"},
+                                   headers=data["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    result = repair_result(data, response)
+    assert result["status"] == "failed"
+    pending = data["client"].get("/api/v1/approvals", headers=data["headers"]["writer"]).json()
+    assert any(row["job_id"] == item["job_id"] and row["issue_index"] == 0
+               for row in pending["consistency_issues"])

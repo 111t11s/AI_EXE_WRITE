@@ -68,6 +68,17 @@ def list_pending(engine, account_id: int) -> list[dict]:
     } for row in rows]
 
 
+def set_status(engine, account_id: int, job_id: str, issue_index: int, status: str) -> bool:
+    """按核对任务和问题序号更新审批状态；修复失败可退回 pending。"""
+    with engine.begin() as connection:
+        result = connection.execute(update(consistency_approval).where(
+            consistency_approval.c.account_id == account_id,
+            consistency_approval.c.job_id == job_id,
+            consistency_approval.c.issue_index == issue_index,
+        ).values(status=status, updated_at=utcnow()))
+        return result.rowcount > 0
+
+
 def mark(engine, account_id: int, project_id: int, approval_id: int, status: str) -> bool:
     with engine.begin() as connection:
         result = connection.execute(update(consistency_approval).where(

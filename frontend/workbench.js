@@ -457,9 +457,6 @@ async function batchApprove(action) {
           `/writing/projects/${group.project_id}/consistency/${group.job_id}/repairs/tasks`,
           {issue_indexes: group.items.map(item => item.issue_index)});
         recordJob(job);
-        for (const item of group.items) {
-          await post(`/approvals/consistency/${item.id}/status`, {status: 'approved'});
-        }
         ok += group.items.length;
       } catch (error) {
         failed += group.items.length;
@@ -487,8 +484,7 @@ async function decideConsistencyApproval(item, action) {
         `/writing/projects/${item.project_id}/consistency/${item.job_id}/issues/${item.issue_index}/repair/tasks`,
         {suggestion: item.issue?.suggestion || ''});
       recordJob(job);
-      await post(`/approvals/consistency/${item.id}/status`, {status: 'approved'});
-      notify('已采纳修复意见，修复任务已进入任务中心。');
+      notify('已采纳修复意见，修复任务已进入任务中心；修复失败会退回审批中心。');
     }
     state.approvals = null;
     await loadApprovals();

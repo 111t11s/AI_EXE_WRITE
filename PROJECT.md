@@ -1,0 +1,613 @@
+# 项目说明 · 墨间小说工作台（AITXT）
+
+> 本文件是**给后续任务（新会话、新智能体、新同事）看的项目全貌**。开工前先读完对应的章节，不要靠猜。
+> 维护规则见文末 §19；`README.md` 是**功能变更日志**（按时间追加的"做了什么"），本文件是**当前状态的说明书**（"现在是什么样"），两者不要混写。
+> 最后核对：2026-12-03，基线提交 `12bacb2`（`master`）。文中 `路径:行号` 便于定位，行号会随改动漂移，优先按符号名搜索。
+
+---
+
+## 1. 这个项目是什么
+
+**墨间**是一个 AI 网文创作平台：用户建书 → 生成世界观 → 分卷大纲 → 配角 → 章节规划 → 正文 → 审读 → 一致性核对 → 修复，每一步都是**落库的后台任务**，可在"任务中心"查看进度与结果。
+
+- 形态：FastAPI 单体应用，同时提供 `/api/v1/*` JSON 接口和托管在 `/` 的原生 JS 工作台（无构建步骤）。
+- 多账号：每个账号独立书架；管理员可只读查看全部账号的作品。
+- 两种客户端：Web（同源）、Android（Capacitor 壳，指向远程 API）。
+- 可选：作品发布到"公共书库"，未登录可只读阅读。
+
+它的技术特点不在"调用大模型写作"，而在三点，改代码前必须理解：
+
+1. **一切生成都经后台任务**：同步接口只负责快速返回 job id，重活跑在 `asyncio` 任务里，进度通过 SSE 推送并持久化到 `app_generation_job`。
+2. **生成结果必须过程序校验**：字符数区间、JSON 结构、引文逐字命中，校验不过就不落库；一致性报告里对不上原文的问题会被丢弃而不是采信。
+3. **写作方法被"蒸馏"成技能文件**，按题材、任务、章序条件自动注入 prompt，运行时不再读原始教程资料。
+
+---
+
+## 2. 快速开始
+
+```powershell
+# 启动（仓库根目录，Windows PowerShell）
+.\.venv\Scripts\python.exe -X utf8 main.py
+
+# 浏览器打开
+#   http://127.0.0.1:8001/        工作台
+#   http://127.0.0.1:8001/docs    Swagger（ENABLE_API_DOCS 为真时）
+#   http://127.0.0.1:8001/healthz 健康检查
+```
+
+- 端口来自 `.env` 的 `PORT`（当前 8001），改端口以终端打印的"工作台"链接为准。
+- 启动时会把 `AITXT_API_BASE_URL` 设为 `http://127.0.0.1:<PORT>/api/v1`（`main.py:138`），供 MCP 自调用；若已在 `.env` 配了 `AITXT_API_BASE_URL`，必须指向同一个 API。
+- 前端无需单独启动：`main.py:124` 用 `StaticFiles` 把 `frontend/` 挂在 `/`。
+- `.env` 缺 `DB_*` 时：静态页仍能打开，但数据接口返回 503「数据库连接未配置」；缺模型密钥时：页面可用，生成接口报模型未配置。
+- 服务启动会做三件事：幂等补 `novel_project.target_word_count`（`main.py:28`，失败仅告警）、从数据库恢复任务历史并把上次未完成的任务标记为中断（`main.py:141`）、起一个小时后执行的回收站过期清理任务（`main.py:32`）。
+
+测试（**必须**用 `python -m pytest`，直接调 `pytest.exe` 会因 `sys.path` 缺少仓库根而 `ModuleNotFoundError: agents`）：
+
+```powershell
+# 全量（当前有 3 个文件导入失败，先用 --continue-on-collection-errors 跳过）
+.\.venv\Scripts\python.exe -m pytest tests -q --continue-on-collection-errors
+# 单文件
+.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q
+# 根目录两个冒烟脚本（不属于 tests/）
+.\.venv\Scripts\python.exe -m pytest test_deployment.py test_writing_workflow.py -q
+```
+
+测试默认使用**内存 sqlite**（把 `db/schema.sql` 的 MySQL DDL 正则翻译过去），不碰真实 MySQL；但 `TestClient` 会触发 lifespan，其中 `ensure_expected_words` 会尝试连 `.env` 里的真实库并失败告警。跑测试前把 `DB_*` 指向本地或置空更干净。`$env:LOG_FILE` 可指向仓库外避免写 `logs/ai_write.log`。
+
+---
+
+## 3. 总体架构
+
+```
+浏览器 / Android(WebView)
+        │  HTTP + Bearer token
+        ▼
+FastAPI app (main.py)
+  ├── /api/v1/*        17 个 router：CRUD、写作、一致性、任务、审批、选题、拆解…
+  ├── /                frontend/ 静态文件（no-cache）
+        │
+        ├── api/* 服务层 ────► db/* 数据层（SQLAlchemy Core，无 ORM）──► MySQL 8
+        │        │
+        │        └── JobStore（内存字典 + app_generation_job 持久化）
+        │                 └── asyncio 任务 → agents/* → OpenAI 兼容网关
+        │
+        └── agents/mcp/server.py（stdio MCP server）
+                 ▲ 智能体经 MCP 调工具
+                 └── 工具内部用 httpx 回调本项目自己的 /api/v1（带用户 token）
+```
+
+最反直觉的一点：**智能体不直接读数据库**。`agents/` 里的 CrewAI Agent 通过 stdio MCP 工具拿到"读世界观/读大纲/读角色"等能力，这些工具其实是 `agents/mcp/server.py` 用 httpx 请求本项目自己的 REST 接口，token 由 ContextVar `core/identity.AUTH_TOKEN` 透传。所以：改数据访问逻辑时，API 和 MCP 会一起变；调试智能体"读到什么"等价于调试 API 返回什么。
+
+分层职责：
+
+| 层 | 目录 | 只做这些事 |
+|---|---|---|
+| 入口/装配 | `main.py`、`core/` | 创建 app、挂路由、中间件、日志、配置、模型清单 |
+| 接口 | `api/` | 鉴权、参数校验、权限、任务编排、错误码翻译 |
+| 数据 | `db/` | 表定义、SQL、事务、迁移脚本 |
+| 智能体 | `agents/` | 角色 prompt、技能加载、模型调用、输出解析 |
+| 前端 | `frontend/` | 纯原生 JS 的单页工作台 + 公共阅读页 |
+| 部署 | `deployment/`、`mobile/`、`tools/` | systemd/nginx、安装脚本、Capacitor 壳、打包 |
+
+---
+
+## 4. 目录与文件职责
+
+### 4.1 根目录
+
+| 路径 | 说明 |
+|---|---|
+| `main.py` | 应用入口：17 个 router 装配、lifespan（迁移补列、任务恢复、回收站清理）、`uvicorn.run` |
+| `README.md` | **功能变更日志**，120 条左右按时间追加的功能说明，也含部分部署指引 |
+| `数据架构新.md` | ⚠️ **已严重过时**的历史设计稿（说 10 张表、根表 `novel_book`），与代码不符，只作溯源参考，见 §16 |
+| `test_deployment.py` | 独立冒烟：旧访问口令/CORS、前端缓存头、版本号 |
+| `test_writing_workflow.py` | **共享测试基建**：`create_test_db()` 把 schema.sql 翻译成 sqlite，被 9 个测试文件 import；含一条 MCP 端到端冒烟 |
+| `requirements.txt` / `requirements-server.txt` | 全量依赖 / 服务器最小依赖（发布包用后者） |
+| `logs/`、`outputs/`、`dist/`、`meterials/` | 运行日志、开发临时脚本与截图、发布产物、写作原始资料（**运行时从不读取**） |
+
+### 4.2 `core/`
+
+| 文件 | 职责 |
+|---|---|
+| `config.py` | Pydantic Settings，`.env` 驱动；HOST/PORT/DB_*/模型密钥/日志/请求限额/CORS/`AUTH_SESSION_HOURS` |
+| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Gemini 三家共 8 个档位，强制"恰好一个 `main_model`"（当前 `GPT_6LUNA`），密钥只从环境变量注入 |
+| `models.py` | 把模型清单转成 `ModelProfile`；`resolve_profile(id)` 解析档位、`default_profile_id()` 回退主模型、`safe_error_reason()` 脱敏 `sk-*` |
+| `identity.py` | ContextVar `AUTH_TOKEN`，把当前用户令牌传给 MCP 子进程 |
+| `app_logging.py` | 单例日志、轮转、JSON 格式、请求 ID、`configure_external_logging()` |
+| `middleware.py` / `static.py` / `exceptions.py` | 请求日志中间件 / 静态文件强制 `Cache-Control: no-cache` / 自定义异常 |
+
+### 4.3 `api/`（30 个文件）
+
+按职责分四类：
+
+- **通用 CRUD 与契约**：`novel_contracts.py`（16 个资源的声明式定义）、`novel_crud_api.py`（据此自动生成 5×16 条路由）、`novel_schemas.py`、`novel_tables.py`、`ownership.py`（归属校验）、`database.py`（事务 + MySQL 错误码翻译）。
+- **写作与生成**：`novel_writing_api.py`（最大，78 KB，所有生成类接口）、`writing_schemas.py`（33 KB，请求/回执模型与长度校验）、`novel_writing_store.py`（落库：大纲/章节/正文/人物进展）、`chapter_contract.py`（从规划派生章节契约，不落库）、`character_progress.py`、`character_profiles.py`、`novel_assistant_api.py`（设定问答、新建作品、世界观模板解析）。
+- **核对与治理**：`novel_consistency_api.py`（66 KB，四阶段核对 + 修复 + 新实体审核）、`consistency_scope.py`（上下文预算与检索）、`generation_jobs.py`（任务中心 + SSE）、`generation_stream.py`（SSE 编码与心跳）、`approvals_api.py`（审批中心聚合）、`entity_reviews.py`。
+- **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`novel_analysis_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、**`trends_api.py`（定义了 `/trends` 但未在 main.py 挂载，见 §16）**。
+
+### 4.4 `agents/`（无 `__init__.py`，是 namespace package）
+
+| 文件 | 职责 |
+|---|---|
+| `writing_agents.py` | **业务主体**：`WritingRole` 声明 26 个角色 → `create_agent()` 转 CrewAI Agent（挂 MCP 工具）→ `generate()` 装配 prompt、调模型、解析校验。是技能正文**唯一拼接点** |
+| `worldbuilding_agent.py` | 8 槽位问答收集 → 生成/校验 `NovelBlueprint`（世界观 + 首卷大纲）；另含"粘贴文本 → 模板字段"拆解 |
+| `prose_skills.py` | 通用技能读取器 `_skill_text()`（被 4 个模块复用）+ 正文技能 + 黄金三章 |
+| `outline_skills.py` | 题材 → 大纲技能注册表（12 专项 + 通用）与匹配 |
+| `webnovel_skills.py` | 网文基础技能，按 blueprint/outline/characters/plan/draft/rewrite/continue/polish 8 种模式选文件 |
+| `consistency_skills.py` / `chapter_conformance_skills.py` / `setting_expansion_skills.py` / `novel_analysis_skills.py` | 各自任务的技能读取 |
+| `llm_streaming.py` | OpenAI 兼容网关的流式收集：正文与 reasoning 分流、截断/空响应/HTML 网关判定、SSE 事件回调 |
+| `novel_preview.py` / `trends.py` | 番茄参考作品预览（字体混淆解码）/ 榜单抓取与政治内容过滤 |
+| `master_agent.py` | 独立演示脚本（`python -m agents.master_agent`），业务不引用 |
+| `mcp/` | stdio MCP server：把 CRUD + 写作接口包成工具；`worldbuilding.py` 负责起进程、透传 token |
+| `skills/` | 24 个技能目录，见 §10 |
+
+### 4.5 `db/`（20 个 migrate 脚本 + 6 个业务模块）
+
+`connection.py`（PyMySQL + SQLAlchemy Core，`get_engine()` 带 `lru_cache`，`pool_pre_ping/pool_recycle=1800/pool_timeout=5`，可选 TLS 复核 `Ssl_cipher`）、`schema.sql`（**32 张表的全量建表语句，新库唯一正源**）、`README.md`（数据层说明，部分清单已过时）、`accounts.py`、`foreshadows.py`、`misc_notes.py`、`character_progress.py`、`chapter_characters.py`、`foreshadow_chapters.py`、`entity_reviews.py`、`consistency_approvals.py`、`generation_jobs.py`、`document_topics.py`、`setting_expansion.py`、`novel_analysis.py`、`project_*` 迁移、`manage_admin.py`、`reset_password.py`。
+
+### 4.6 `frontend/`（10 个文件，无构建）
+
+见 §11。
+
+---
+
+## 5. 后端：接口层
+
+### 5.1 路由装配
+
+`main.py:107-124` 依次挂载 17 个 router，统一前缀 `/api/v1`（`CRUD_PREFIX`，定义在 `api/novel_contracts.py:12`）。路径前缀：
+
+| 前缀 | router | 主要用途 |
+|---|---|---|
+| `/auth` | `account_api` | 注册/登录/登出/改密/`me`（`/api/v1/access` 为旧客户端兼容别名） |
+| `/models` | `model_api` | 可用模型清单（不下发密钥） |
+| `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板）、世界观文本拆解、选题预填 |
+| `/generation-jobs` | `generation_jobs` | 任务中心：列表/详情/删除/子任务/SSE `events` |
+| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
+| `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
+| `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
+| `/document-topics` | `document_topics_api` | 文件选题、设定补全、历史 |
+| `/novel-analysis` | `novel_analysis_api` | 小说拆解、技法库、技法审核 |
+| `/approvals` | `approvals_api` | 审批中心聚合与状态 |
+| 16 个小说资源路径（见下） | `novel_crud_api` | **声明式 CRUD**：每资源 5 条路由 |
+
+CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-messages`、`/worlds`、`/regions`、`/power-systems`、`/power-ranks`、`/cheat-systems`、`/factions`、`/characters`、`/character-relationships`、`/outlines`、`/outline-volumes`、`/plot-beats`、`/volume-characters`、`/chapters`。注意 `/projects` 前缀同时被回收站 router 使用（子路径不同，不冲突）。
+
+### 5.2 声明式 CRUD（改表时最常碰的地方）
+
+`api/novel_contracts.py` 里 `CRUD_RESOURCES` 元组声明 16 个资源（项目、会话、消息、世界观、地域、力量体系、等级、金手指、势力、角色、角色关系、大纲、分卷、剧情节点、分卷戏份、章节），`api/novel_crud_api.py:215-216` 遍历它自动注册 5 条路由（列表/新增/读取/更新/删除），并按 `create_schema` 动态生成 Patch/Read/Page/Filter 模型。
+
+**加一张可 CRUD 的表怎么做**：`novel_schemas.py` 加 Create 模型 → `novel_tables.py` 的 `tables` 注册表名 → `novel_contracts.py` 追加 `CrudResource` → `ownership.py` 的 `LINKS` 补父表关系（否则跨账号可越权）。不需要写路由。
+
+约定细节：
+- 列表默认 `limit=20, offset=0, has_more` 由 `limit+1` 判断；排序 `order + ("id",)`。
+- `PATCH` 只更新显式传入的字段（`exclude_unset`），空请求 422。
+- 删 `novel_project` 不是真删，是进回收站（`move_project_to_trash`）。
+- 世界观 `is_current` 有互斥逻辑（加行锁 + 清其它 current）。
+- 章节的 `content/chapter_number/volume_id` 变更会**级联删除该章人物进展**（`novel_crud_api.py:181-184`）。
+- JSON 列在 MySQL 由驱动解码、在 sqlite/旧文本列是字符串，读时两种都兼容（`response_row`），写前按列类型 `json.dumps`。
+
+### 5.3 鉴权与权限
+
+- 登录：`POST /auth/login` → 返回 `access_token`，前端存 `localStorage['mojian-session']`，之后所有请求带 `Authorization: Bearer <token>`。
+- 存储：密码 scrypt 加盐；会话表 `app_auth_session` 存 token 的 SHA256，带 `expires_at`；有效期 `AUTH_SESSION_HOURS`（**默认 720 小时 = 30 天**；注意 README 写"7 天"，是旧值，以配置为准）。登录/改密会撤销旧会话。
+- 鉴权依赖：`api/account_api.py` 的 `bearer` → `authenticate` → `CurrentAccount`；失败 401。前端收到 401 会清 token 并广播 `aitxt:unauthorized`，回登录框。
+- 授权：`api/ownership.py` 用 SQL 把任意小说子资源解析回 `account_id`（`LINKS` 映射父表，没有 `account_id` 的表递归上溯）。管理员 `readable_condition` 放行一切，**唯独设定问答会话/消息仍只对本人可见**。写操作一律 `require_owned`，读操作 `require_readable`，不可见一律 404（不泄露存在性）。
+- 公共书库路由完全不走鉴权，只暴露阅读所需字段。
+
+### 5.4 事务与错误码
+
+`api/database.py` 的 `transaction(engine)` 就是 `engine.begin()`，并把 MySQL 错误码翻译成 HTTP：
+
+| MySQL 码 | HTTP | 文案 |
+|---|---|---|
+| 1062 | 409 | 记录与现有数据冲突 |
+| 1451/1452 | 409 | 关联记录不存在或仍被引用 |
+| 1048/1264/1366/1406/3140/3141 | 422 | 字段值超出数据库允许的范围 |
+| 1044/1045/1049/1054/1146/1205/1213/2002/2003/2006/2013/2026 或连接失效 | 503 | 数据库暂时不可用，请确认已执行数据库迁移 |
+| 连接池等待超时 | 503 | 数据库连接池暂时繁忙 |
+
+**写接口不要自己 try/except 数据库异常**，交给它翻译；也不要拼接 SQL 字符串。
+
+---
+
+## 6. 数据层
+
+### 6.1 表清单（32 张，正源 `db/schema.sql`）
+
+| 域 | 表 |
+|---|---|
+| 账号 | `app_account`（scrypt 哈希、`is_admin`）、`app_auth_session` |
+| 作品根 | `novel_project`（`account_id`、`target_word_count`、`is_public`、`deleted_at`/`purge_at` 软删） |
+| 设定问答 | `novel_design_session`（UUID 主键、`collected_data` JSON）、`novel_design_message` |
+| 世界观 | `novel_world`（`template` JSON、`is_current`）、`novel_region`、`novel_power_system`、`novel_power_rank`、`novel_cheat_system`、`novel_faction` |
+| 角色 | `novel_character`、`novel_character_relationship`（关系边）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
+| 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列）、`novel_plot_beat`、`novel_chapter`（正文） |
+| 伏笔/杂记 | `novel_foreshadow`、`novel_foreshadow_chapter`（跨章链路）、`novel_misc_note` |
+| 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
+| 周边报告 | `app_document_topic`、`app_setting_expansion`、`app_novel_analysis`、`app_analysis_dimension`、`app_analysis_candidate`、`app_analysis_technique` |
+
+「章节契约」不是表：由章节规划 + 出场角色 + 伏笔 + 人物进展实时派生（`api/chapter_contract.py`），缺失项显式写进 `limitations`。
+
+### 6.2 级联与软删除
+
+- 只有 `novel_project` 是软删除（保留 7 天，`main.py` 起小时级清理任务；彻底删除才触发 FK 级联）。
+- 硬删级联：project → world → region/power_system/power_rank/cheat_system/faction；project → character → relationship/volume_character/chapter_character/progress；outline → volume → plot_beat；chapter → chapter_character/progress/foreshadow_chapter/entity_review；project → foreshadow/misc_note/consistency_approval。
+- 置空外键：`novel_chapter.volume_id`（删卷不删章）、`novel_character.faction_id`、伏笔的 6 个定位列、杂记的首末章节、`novel_design_session.project_id`（所以彻底删项目前要显式删会话）。
+- ⚠️ `app_generation_job.project_id` **不是外键**，项目删除时只靠进程内 `store.remove_project()` 清理；`api/novel_tables.py` 用 `table()` 现搭轻量定义，**不含外键元数据**，级联只能靠数据库，任何删除行为要在 MySQL 上验证（sqlite 测试里 `PRAGMA foreign_keys` 只在单连接池生效）。
+
+### 6.3 写库惯例
+
+- 纯 SQLAlchemy Core，无 ORM；`db/` 层每个函数自己 `with engine.begin()`（一次调用 = 一个事务），异常不吞，交给 `api/database.py` 翻译。
+- 时间统一 `utcnow()` = 去掉 tzinfo 的 UTC，存 MySQL DATETIME，输出时 `_iso()` 补回 `Z`。注意 schema 里还有一套 SQL 侧 `DEFAULT CURRENT_TIMESTAMP`，走会话时区，与 UTC 约定不完全一致。
+- 判断"是否命中"统一用 `rowcount`，为 0 由 API 层转 404。
+- 并发靠 `with_for_update()`（世界观互斥、审批修复按项目串行锁）。
+- 读操作也常开 `engine.begin()`（历史原因），只读页也会开写事务。
+- 命名：表 `novel_*` / `app_*`，字段 snake_case，约束 `uk_`/`fk_`，索引多为 `idx_`（有少量 `ix_` 不统一）。
+
+### 6.4 迁移体系（两条路，别选错）
+
+**新库**：手工导入 `db/schema.sql`（全部 `CREATE TABLE IF NOT EXISTS`，但不给老表补列）。
+
+**老库升级**两条等价路线：
+
+1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
+2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个文件，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。
+
+20 个迁移脚本、17 个 SQL 文件、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。
+
+**改表 checklist**：`db/schema.sql`（新库）→ `db/migrate_xxx.py`（有 DDL 权限）→ `deployment/xxx.sql`（DBA）→ `db/README.md` 的表清单 → 本文件 §6.1。
+
+---
+
+## 7. 后台任务系统
+
+核心在 `api/generation_jobs.py`（`JobStore` + `GenerationJob`），这是全项目最需要先理解的机制。
+
+### 7.1 生命周期
+
+```
+提交 /xxx/tasks  →  store.start(...)  立即返回 job 摘要（202）
+                     ├─ 同 key 的未完成任务已存在 → 直接返回它（幂等去重）
+                     ├─ 该账号未完成任务 ≥3 → 429「已有3个任务正在生成」
+                     └─ asyncio.create_task(operation())
+                              └─ 进度：emit_generation_event(status/delta/thinking)
+                              └─ 成功：status=completed, result=operation 返回值
+                              └─ 失败：status=failed, error={message,status}
+                              └─ finally：写 app_generation_job（含 request 原文）
+前端 GET /generation-jobs/{id}/events  ← SSE：snapshot + 增量 + 心跳
+```
+
+- `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 11 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。
+- 一致性分片子任务 `kind="consistency_stage"` **不进普通任务中心列表**，只在父任务页展示（`parent_job_id` + `children_plan` 存在 `request` 里，`GET /{id}/children` 读）。
+- 进度文本上限 250000 字符（超出标记 `truncated` 保留尾部）；事件环形缓冲 1000 条，消费者落后太多会收到一次全量 `snapshot` 重新对齐。
+- 持久化不阻塞事件循环：写入走 `asyncio.Queue` + `_drain()` 线程；服务重启时 `bind()` 把数据库里 `running` 的行标成中断，并恢复历史。
+- 移入回收站会 `store.remove_project()`：取消在跑的 asyncio 任务 + 删除任务记录，防止迟到完成写入已删项目。
+
+### 7.2 三种提交形态
+
+同一业务通常提供三条路由：同步（`/xxx`，阻塞到完成，少用）、后台（`/xxx/tasks`，前端默认）、流式（`/xxx/stream`，SSE 直出 token）。流式接口同样是"流式生成 → 校验 → 落库"，不是纯展示。
+
+⚠️ 不要绕过 `store.start()` 自己起 `asyncio` 任务，否则进度、持久化、并发上限、回收站清理全部失效。
+
+---
+
+## 8. 创作流水线
+
+### 8.1 顺序与产物
+
+| # | 步骤 | 入口 | 产物（落库） | 关键技术约束 |
+|---|---|---|---|---|
+| 1 | 设定问答 / 新建作品 | `POST /novel-assistant/sessions/*/messages`、`/from-form/tasks`、`/from-template/tasks` | `novel_design_session/message`、`novel_project`、`novel_world`、首卷 `novel_outline`+`volume`+`plot_beat`、男主女主及阶段档案 | 8 槽位问答；世界观模板 14 字段；模板优先于模型自由发挥 |
+| 2 | 生成/重写世界观 | `POST /writing/projects/{id}/world/generate/tasks` | `novel_world`（新版本，旧版保留） | 结构化模板 5 板块；`is_current` 互斥 |
+| 3 | 生成一卷大纲 | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
+| 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks` | `novel_character`、`novel_volume_character` | 数量由 AI 定；同名/人数/复用 ID 校验失败整批不保存 |
+| 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数必须落在按字数算出的区间；章号全书唯一，默认取 `max+1` |
+| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content`（状态 draft） | 正文 100–30000 字符；技能自动选最多 5 条技法 |
+| 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
+| 8 | 审读 | `POST /writing/chapters/{id}/review/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文 |
+| 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 见 §9 |
+| 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 指纹校验：核对后被手工改过的章节拒绝覆盖 |
+| 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
+
+### 8.2 重写/润色/续写
+
+`/outlines/{id}/rewrite`、`/chapters/{id}/rewrite|polish|continue`（及其 `/tasks`、`/stream`）。共同点：基于原文，保留旧版本或旧正文，失败不覆盖；成功后清空该章旧的人物进展。续写是把新文本**追加**到原正文，追加后总长超过 30000 → 502 且原文不动。
+
+### 8.3 技能与技法不是一回事
+
+- **技能（skills）**：写作方法论文本，按题材/任务/**章序**自动注入，用户无法手动开关，页面上只是展示"本次加载了哪些"。
+- **技法（techniques）**：用户在知识库审核通过的拆解产物，可手动勾选作为参考。
+- 新大纲与初稿：**AI 自动选配**技法，覆盖用户勾选；重写/润色/续写/大纲重写：只认用户勾选。
+
+---
+
+## 9. 一致性核对与修复
+
+这是全项目最复杂的子系统（`api/novel_consistency_api.py` 66 KB + `consistency_scope.py` + 4 个技能）。
+
+### 9.1 两条路径
+
+- **简单路径**：选中章数 ≤5 **且**能装进一个分片（分片上限 22000 字符 / 6 章）→ 单次 `CONSISTENCY` 智能体。判定在 `api/novel_consistency_api.py:698-700`。（常量 `STAGED_TEXT_LIMIT=30000` 已定义但当前分支没用上，别拿它当阈值。）
+- **分片路径**：否则四阶段 map-reduce，每个阶段是独立子任务、独立技能、独立进度条。
+
+```
+阶段1 分片取证（每片一个子任务）  切片规则：≤22000 字符 / ≤6 章，片间保留 1 章重叠
+   ↓  每片产出：结构化 facts + 本片 issues
+阶段2 跨片对照（1 个子任务）      只用 facts 找跨片矛盾，不重读正文
+   ↓
+阶段3 程序合并 + 合并智能体       代码先按 (category,title,依据字段,引文) 去重、截断 30 条，
+   ↓                             再由 CONSISTENCY_MERGE 复核去重与排序
+阶段4 逐条验证（1 个子任务）      只验证候选问题，不允许新增事实
+   ↓  父任务汇总最终报告 + 限制说明
+```
+
+- 选中正文总量上限 120000 字符，超了 422。
+- 分片覆盖不完整会直接 500 停止（`"分片覆盖不完整，已停止核对"`），宁可不核对也不给残缺结论。
+- 每一阶段都**可降级**、不拖垮整体：阶段1 失败 → 该片退回单分片核对；阶段2 失败 → 只保留分片候选；阶段3 失败 → 保留程序合并结果；阶段4 失败 → 退回程序校验。降级原因写进 `limitations`。
+- 父任务的 `request.children_plan` 驱动前端 4 条进度条；`GET /generation-jobs/{id}/children` 取子任务。
+
+### 9.2 防幻觉的硬校验
+
+- 每条问题的 `evidence[].quote` 必须在本次读取的正文里**逐字**出现；`basis` 必须是白名单字段且引文在对应档案里逐字出现；章节不能用自身正文自证矛盾。
+- 核对不上的问题逐条丢弃并在 limitations 注明条数；若报告声称有偏移但问题全被丢弃 → 结论降级为"资料不足"。
+- 上下文按实体检索并限预算（`consistency_scope.py`），只加载当前分片相关的人物/分卷/伏笔/规则，不是全书灌进去。
+- 报告明确标注"数据库主键不是章节号/卷号"、不连续章号的范围限制。
+
+### 9.3 修复与审批联动
+
+- 报告里的问题可编辑修复意见 → 采纳 → 后台修复任务（按书籍串行，`repair_lock`）。
+- 修复前校验 `chapter_fingerprints`：核对之后被改过的章节拒绝覆盖。
+- 一个问题涉及多章时，全部成功且原文校验通过才一并保存；成功后正文状态回 `draft`，并清除该章人物进展。
+- 审批项 `app_consistency_approval`：采纳后保持 `pending`，**修复成功自动转 `approved`，失败退回 `pending`**（这是当前工作区未提交改动的主题）。
+- 核对还会产出"正文新出现的角色/势力"待审项（`app_entity_review`），必须人工通过才写入档案，可选择"用现有角色重写该章"。
+
+---
+
+## 10. 智能体与技能体系
+
+### 10.1 技能文件格式
+
+`agents/skills/<name>/SKILL.md`：
+
+```
+---
+name: <与目录同名的 id>
+description: <中文一句话>
+---
+（正文，注入 prompt 的部分）
+```
+
+- **不做 YAML 解析**：切成 header/body，只校验 `name: <id>` 存在且正文非空；`description` 运行时不读（页面标题来自代码常量）。
+- `references/` 子目录**不会自动扫描**，由各 `*_skills.py` 白名单逐文件读取；多文件以空行拼接。
+- 文件缺失/为空/名称不符 → `*SkillError` → API 转 503。
+- `distillation.json` / `sources.json` / `serial-writing-workflow` 只作溯源与维护用，不进运行时 prompt。
+
+### 10.2 24 个技能
+
+| 类别 | 技能 |
+|---|---|
+| 题材大纲（12 专项 + 1 通用） | `outline-general`（**总是加载**）+ `outline-xuanhuan/urban/wuxia/xianxia/history/scifi/mystery/fantasy/romance/game/apocalypse/supernatural` |
+| 正文写作 | `prose-writing`（SKILL + `references/scene-craft.md`、`story-rhythm.md`，重写再加 `revision.md`） |
+| 开篇 | `opening-chapters`（SKILL + `references/opening-methods.md`） |
+| 网文基础 | `webnovel-basics`（按 8 种模式选文件） |
+| 一致性四阶段 | `consistency-evidence` / `consistency-compare` / `consistency-merge` / `consistency-verify` |
+| 其他 | `chapter-conformance`、`novel-analysis`、`setting-expansion`、`serial-writing-workflow`（不自动注入） |
+
+### 10.3 题材匹配规则
+
+`outline_skills.select_outline_skills(genre)`：去空格后为空 → 只 通用；否则凡"别名子串命中"即入选，**按别名在 genre 中出现的位置升序**叠加（所以"玄幻+都市"两个专项都会加载，顺序按用户写法），同一技能只加一次，结果恒为 `(GENERAL, *命中项)`。未知题材回退通用，并提示"暂无专项蒸馏资料"。修真/修仙→仙侠，架空历史→历史，单独"架空"不匹配历史。
+
+### 10.4 条件加载（最容易写错的点）
+
+- `opening-chapters` 只在**全书第 1–3 章**加载，判定是 `type(chapter_number) is int and chapter_number in (1,2,3)`（`agents/prose_skills.py:50-53`）。用全书章序，**不用数据库 ID、不用卷内序号**；新卷第一章不算全书开篇。
+- 世界观蓝图加载 `outline_* + webnovel(blueprint)`；项目页"生成/重写世界观"**不加载任何技能**；审读、一致性简单路径、选题不加载技能。
+
+### 10.5 模型调用
+
+- `core/model_config.py` 定义 8 个档位，强制恰好一个 `main_model`（当前 `GPT_6LUNA`）；profile id 是小写键名（`gpt_6luna`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
+- 请求体可选 `model`，省略用主模型；未配置密钥在调用前就失败（不浪费一次生成）。
+- `agents/llm_streaming.py` **不管重试、超时、temperature**：超时来自 `ModelProfile.timeout`（默认 120 s），重试在调用方（`max_retries=0`，仅在"空内容/只有思考"时回退一次非流式；工具返回 5xx 时回退无工具请求）。未设置 `max_tokens`。
+
+### 10.6 输出校验与兜底
+
+| 检查 | 规则 |
+|---|---|
+| 正文长度 | 100–30000 字符（`api/writing_schemas.py`） |
+| 单章处理上限 | 重写/润色/审读/符合度 >30000 → 422；续写后总长 >30000 → 502 不动原文 |
+| 资料容量 | 序列化上下文 >200000 → 422；人物上下文单独 150000 |
+| 章节摘要 | >8000 → 422 |
+| 大纲卷数 | 只能 1 卷 |
+| 章节规划章数 | 必须落在区间内 |
+| 截断 | `finish_reason ∈ {length, content_filter}` → 不完整错误，不落库 |
+| 空响应/只有思考 | 报错，不落库 |
+| HTML 冒充 API | 识别并提示检查服务地址（常见于网关地址填成网页） |
+| JSON 提取 | 取首个 `{`/`[` 后 `raw_decode`，容忍前后说明文字 |
+| 代码围栏 | 闭合的剥掉；未闭合直接判定失败，绝不保存半截 |
+| 纯文本正文 | 仅正文允许非 JSON，其余结构化任务必须 JSON |
+
+---
+
+## 11. 前端工作台
+
+### 11.1 文件与加载顺序
+
+`index.html`（唯一页面，静态声明全部容器与 8 个 `<dialog>`）→ `runtime-config.js`（同步注入 `window.AITXT_CONFIG.apiBaseUrl`，空串 = 同源 `/api/v1`）→ importmap（给模块加统一 `?v=`）→ `bootstrap.js`（动态 import `workbench.js`，等 `ready`，摘启动遮罩，失败显示错误与重试）。
+
+| 文件 | 职责 |
+|---|---|
+| `workbench.js` | 4669 行 / 240 KB，工作台全部行为 |
+| `generation-stream.js` | SSE 增量解析（跨包 UTF-8/CRLF 都能拼）+ 生成视图组件（思考/正文/状态）+ 字段中文映射 |
+| `api-client.js` | base 解析、token 存取（`mojian-session`）、带 Bearer 的 fetch、401 广播 |
+| `public-library.js` / `public.html` / `public.css` | 公共书库 + 在线阅读器，独立入口，`?book=&chapter=&offset=` 路由，30 秒轮询 |
+| `workbench.css` | 全部样式，按功能块**增量追加**（同一选择器可能被后文覆盖，改样式要按文件顺序判断优先级） |
+
+### 11.2 `workbench.js` 的组织方式（改前端必读）
+
+- 全局 `const state = initialState()` + 少量模块级变量；**所有视图从 state 同步读**。
+- 全量重绘：`render()` 按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用与滚动位置不保留。
+- 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
+- 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
+- 加一个新页面要同步改四处：`initialState()`、`render()` 分派、`activate()` 懒加载、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
+- `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效。
+
+### 11.3 接口约定
+
+- 所有请求走 `api(path, {filters, method, body})`，拼 `${API_BASE_URL}${path}` + `URLSearchParams`，`cache:'no-store'`。
+- 错误统一取响应 `detail`（数组则拼 `.msg`）抛 `Error`（带 `status`），调用方 `notify(msg, 'error')`。
+- 后台任务：`openAction({taskPath})` → 表单提交 `post(taskPath)` → `recordJob(job)` → 任务中心。任务列表登录后每 4 秒轮询一次。
+- 进度：`GET /generation-jobs/{id}/events` 的 SSE，`Accept: text/event-stream`，`AbortController` 可取消；子任务进度仍是 1.2 s / 800 ms 轮询。
+- 静态文件由服务端强制 `Cache-Control: no-cache`（含 304），所以 `?v=` 只是辅助，真正保证新鲜的是响应头。
+
+### 11.4 组件复用
+
+- **唯一**通用表单弹窗 `openAction({title, description, fields, submit, taskPath|send, success, after, wide, leftHeader})`，字段描述符 `{name, label, type, value, choices, required, maxlength}` 自动生成控件；只读弹窗传空 `send`。
+- DOM 一律用 `element(tag, props, ...children)` 构造，配 `button/panel/empty/details/actions/stack/pill/muted` 语义助手。
+- 弹窗关闭保护：`state.busy` 时拒绝关闭；固定头部 `.dialog-head{position:sticky}`。
+- 批量勾选三套（任务 `taskSelection`、审批 `approvalSelection`、一致性 `consistencySelection` 上限 20 章），危险操作统一 `window.confirm`。
+- 分页三套并存：任务中心客户端分页、伏笔/杂记服务端分页、公共书架 offset 分页。
+
+---
+
+## 12. 周边功能
+
+| 功能 | 接口 | 要点 |
+|---|---|---|
+| 文件选题 | `POST /document-topics/analyze/tasks` | 上传 TXT/MD/DOCX（≤5 个，单个 10 MB，合计约 6 万字）或粘贴（≤25000 字）；产出 3–5 个可写方案；结果可"用此题材新建小说"预填表单 |
+| 设定补全 | `POST /document-topics/expand/tasks` | 把输入当既定设定补全世界观，不重写核心概念 |
+| 小说拆解 | `POST /novel-analysis/analyze/tasks` | 五维提取技法（人物/职介/世界/剧情/文笔），每卡带原文证据；固定五维之外的新写法进 `app_analysis_candidate` 等审核 |
+| 技法库 | `GET /novel-analysis/techniques` | 审核通过的技法按世界观构造/大纲/正文三类使用 |
+| 热点选题 | `GET /trends/*` | ⚠️ **未挂载，当前会 404**，见 §16 |
+| 伏笔档案 | `/writing/projects/{id}/foreshadows` | 分类（身份/秘宝/事件/关系/能力/世界/预言/人情债/地点），记录预埋与消费章节；只在大纲/章节规划落表，核对不再自动新增 |
+| 杂记 | `/writing/projects/{id}/misc-notes` | 关键事件、物品、灵兽、路人、功法、地点；一致性核对会自动整理更新 |
+| 导出 | `GET/POST /projects/{id}/export` | ZIP，一章一文件（`第00001章_标题.txt`），可全量或按 `chapter_ids` 导出；TXT 带 BOM；不调模型 |
+| 公共书库 | `GET /public/projects...` | 免登录只读；取消发布/入回收站立即撤权 |
+| 回收站 | `/projects/trash`、`/restore`、`/purge` | 软删保留 7 天；移入时清理该项目的任务并取消在跑生成 |
+| 审批中心 | `GET /approvals`、`POST /approvals/consistency/{id}/status` | 按书籍汇总待审：新角色/势力、一致性修复意见、新维度技法；支持批量，部分失败会汇总提示 |
+
+---
+
+## 13. 配置
+
+| 项 | 位置 | 说明 |
+|---|---|---|
+| 应用配置 | `.env` → `core/config.py` | HOST/PORT、DB_*、日志、CORS、`AUTH_REGISTRATION_ENABLED`、`AUTH_SESSION_HOURS`（默认 720 h） |
+| 模型清单 | `core/model_config.py`（**只此一处**） | 8 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 3.8 Flash/4 Argon；`main_model` 必须恰好 1 个 |
+| 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`GEMINI_*` |
+| 榜单来源 | `.env` `TREND_NOVEL_SOURCE_URLS`（`网站名\|URL` 逗号分隔）+ `TREND_CACHE_MINUTES`（30）、`TREND_TIMEOUT`（8） | 仅热点选题使用 |
+| MCP 自调用 | `AITXT_API_BASE_URL`、`AITXT_AUTH_TOKEN` | 默认由 `main.py` 按端口生成；MCP 超时 300 s |
+| 请求限额 | `MAX_TOKENS`(4096)、`REQUEST_TIMEOUT`(120) | 注意 `MAX_TOKENS` 当前未用于生成请求 |
+
+`.env.example` 在 `deployment/.env.example`；仓库根的 `.env.bak` **已被 git 跟踪**（见 §16）。
+
+---
+
+## 14. 测试
+
+### 14.1 布局
+
+- `tests/` 45 个 `test_*.py`，共约 595 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（agent/prose/opening/webnovel/outline/auto_techniques）、数据与运维（sql_catalog、project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（604 例）。
+- `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
+
+### 14.2 隔离手法（写新测试照抄）
+
+- 内存 sqlite + `app.dependency_overrides[get_database]` 换 engine。
+- `monkeypatch.setattr(agents, "generate", fake)` 造假模型；`httpx.MockTransport` 注入 OpenAI 客户端。
+- MCP 用内存会话（`create_connected_server_and_client_session` + `ASGITransport`），不真的起子进程。
+- 任务存储替换成新的 `JobStore()`，避免污染全局。
+- 断言的是"校验与落库行为"，不是模型文风。
+
+### 14.3 当前状态
+
+- **3 个测试文件导入即失败**（引用已删除的模块）：`tests/test_agent_skills.py`（`agent.skill`）、`tests/test_chapter_flow.py`（`api.novel_chapter_api`）、`tests/test_sql_catalog.py`（`api.novel_story_memory_api`、`db.sql`）。所以全量跑要加 `--continue-on-collection-errors`。
+- 无 `pytest.ini`/`pyproject.toml`/`conftest.py`，也没有 CI 跑测试；唯一的 workflow 是手动触发的 Android 打包。
+
+---
+
+## 15. 部署与 Android
+
+### 15.1 服务端（Linux）
+
+- 目标环境：Ubuntu 24.04 / Python 3.12（支持 3.10–3.13，**不支持 3.14**）/ MySQL 8 / Nginx。
+- 拓扑：后端只监听 `127.0.0.1:8000`，Nginx 80 反代；**单进程单 worker**，不用 supervisor。
+- 安装：解压到 `/opt/aitxt` → `sudo bash deployment/install.sh`（必须 root 且当前目录为 `/opt/aitxt`；建 `aitxt` 系统用户、`/var/log/aitxt`、`/var/lib/aitxt`；`.env` 从 `deployment/.env.example` 复制并设 `root:aitxt 0640`；建 venv 装 `requirements-server.txt`；装 systemd unit **但不启动**）。
+- 数据库：建 utf8mb4 库 + 专用账号 → 导入 `db/schema.sql` → 按需导入 `deployment/*.sql` 或跑 `python -m db.migrate_*`。
+- 启动/检查：`systemctl enable --now aitxt`，`curl 127.0.0.1:8000/healthz`。Nginx 配置见 `deployment/nginx.conf`（`client_max_body_size 55m`、`proxy_buffering off`、读写超时 360 s——上传与长任务都依赖这几项）。
+- 升级：停服 → 覆盖 `/opt` → 跑迁移 → 启服。**官方 README 没有回滚章节**，只能靠事先备份 `.env` 与数据库。
+- 发布包：`tools/package_release.py` 白名单只含 `main.py`、`requirements-server.txt`、`api`、`agents`、`core`、`db`、`frontend`、`deployment`（根目录 test 脚本、`tests/`、`mobile/` 都不进服务端包）。
+
+### 15.2 Android
+
+- Capacitor 7.4.3，`appId com.aitxt.mojian`，`webDir=www`，minSdk 23 / target 35，Gradle 8.11.1。
+- `mobile/www/` 是**构建产物**（由 `scripts/prepare-web.mjs` 从 `../frontend` 复制 9 个文件 + 生成 `runtime-config.js`），已被 gitignore，当前落后于 `frontend/`，打包前必须重新 sync。
+- 服务端地址：构建时 `AITXT_PUBLIC_API_URL`，默认 `http://49.232.132.111/api/v1`；只允许该 IP 的 http，禁止环回，必须以 `/api/v1` 结尾。Android 清单只对 `49.232.132.111` 放行明文。
+- 打包：`cd mobile; npm.cmd ci; npm.cmd run sync:android; cd android; .\gradlew.bat assembleDebug`，或根目录 `python tools/build_android.py --bootstrap`（自动下载 JDK21/SDK35/Gradle 到 `.build-tools`）。
+- 产物：`mobile/android/app/build/outputs/apk/debug/app-debug.apk`，脚本再复制成 `dist/mojian-android-<version>-debug.apk` 并校验 APK 内前端与 `frontend/` 一致、不含 `.env`。
+- **只有 debug 签名**，release 未配 `signingConfig`；CI `.github/workflows/android-apk.yml` 仅手动触发。
+
+---
+
+## 16. 已知问题与技术债
+
+> 这一节由后续任务维护：解决一条就删一条，新发现就加一条，并写明证据与影响。
+
+| # | 问题 | 证据 | 影响 |
+|---|---|---|---|
+| 1 | **`/trends/*` 未挂载**：`api/trends_api.py` 定义了榜单/搜索/分析 6 个接口（`GET /`、`/sources`、`/search`，`POST /analyze`、`/analyze/tasks`、`/analyze/stream`），`main.py` 从未 `include_router`；提交 `6f33a9e` 把 `trends_router` 换成了 `document_topics_router` | `main.py:107-123`；`frontend/workbench.js:1410,1444,1472` 仍在调 `/trends/*` | "文件选题"页的榜单面板会报"读取失败"，热点分析不可用；拆解/选题只用到 `trends_api` 的辅助函数所以其余功能正常 |
+| 2 | 3 个测试文件导入已删除模块 | `tests/test_chapter_flow.py:7`、`tests/test_sql_catalog.py:7,9`、`tests/test_agent_skills.py:5` | 全量 pytest 直接中断，只能用 `--continue-on-collection-errors` |
+| 3 | `数据架构新.md` 与代码严重不符（10 表 vs 32 表、根表 `novel_book` vs `novel_project`、`novel_story_memory` 等表不存在）；`db/README.md` 的表别名清单也缺 15 张表 | `数据架构新.md:7-24`；`db/README.md:57-75`；`db/schema.sql` | 误导新任务；以 `schema.sql` 为准，旧文档应标注废弃或重写 |
+| 4 | `.env.bak` 被 git 跟踪（`.gitignore` 里有 `!/.env.bak` 反向放行），内含 DB/模型凭据 | `git ls-files`；`.env.bak` | 密钥泄露风险，建议移除跟踪并轮换 |
+| 5 | 6 个 `pip-*` 临时目录（install/unpack/build-tracker/build-env，共 30 个文件）被误提交 | `git ls-files`；`.gitignore` 无对应规则 | 仓库噪音，增大克隆体积 |
+| 6 | README 写"登录默认 7 天"，实际 `AUTH_SESSION_HOURS` 默认 720 小时（30 天） | `core/config.py:35`；`README.md:69` | 文档与行为不一致 |
+| 7 | `mobile/www/` 落后 `frontend/` | 目录修改时间；`.gitignore:120` | 直接打包 Android 会打出旧界面，需先 `sync:android` |
+| 8 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
+| 9 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（12 KB / 78 KB），前端 `workbench.js` 4669 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
+
+---
+
+## 17. 常见改动指引
+
+| 想做什么 | 需要动的地方 |
+|---|---|
+| 加一张可 CRUD 的表 | `novel_schemas.py`（Create 模型）→ `novel_tables.py`（注册表名）→ `novel_contracts.py`（`CrudResource`）→ `ownership.py`（`LINKS` 父表）→ `db/schema.sql` + 迁移脚本 + `deployment/*.sql` → 本文件 §6.1 |
+| 加一个生成类接口 | `writing_schemas.py`（请求/回执）→ `novel_writing_api.py`（同步 + `/tasks`，必要时 `/stream`）→ `agents/writing_agents.py`（角色与技能映射）→ 前端 `openAction({taskPath})` |
+| 改 prompt / 加写作方法 | 只改 `agents/skills/<name>/SKILL.md` 或其 references，**不需要数据库迁移**；确认加载条件是否要一起改（`*_skills.py`） |
+| 加任务分类 | `api/generation_jobs.py` 的 `KIND_CATEGORY`/`CATEGORY_KINDS` + 前端 `taskCenterView` 的分类标签 |
+| 加审批类型 | `db/entity_reviews.py` 或 `consistency_approvals.py` 模式 → `approvals_api.py` 聚合 → 前端 `approvalsView` |
+| 改前端交互 | 先读 `render()`/`initialState()`/`activate()` 三处分派；弹窗统一走 `openAction`；改完记得刷新 `index.html` 的 importmap 版本（缓存有 no-cache 兜底） |
+| 改数据库结构 | 见 §6.4 的 checklist，四份材料要同步 |
+| 排查生成失败 | 任务中心看 `job.error` → 日志（`logs/ai_write.log`）→ 对照 §10.6 的校验表 → 确认 `.env` 的 base_url 不是网页地址（HTML 网关） |
+
+---
+
+## 18. 术语表
+
+| 术语 | 含义 |
+|---|---|
+| 作品 / 项目 | `novel_project`，一本书 |
+| 世界观版本 | `novel_world`，`is_current` 标记当前生效版本，可保留多版 |
+| 大纲版本 | `novel_outline`，一卷可重写成新版本，旧版保留 |
+| 卷 / 分卷 | `novel_outline_volume`，含卷目标、字数区间、伏笔规划 |
+| 剧情节点 | `novel_plot_beat`，分卷内的情节点 |
+| 分卷戏份 | `novel_volume_character`，某角色在该卷的计划与阶段档案 |
+| 章节出场 | `novel_chapter_character`，本章实际出场角色 |
+| 人物进展 | `novel_character_progress`，从正文校验后提取的"已发生"事实，带原句 |
+| 章节契约 | 由规划+角色+伏笔+进展派生的"本章必须完成什么"，不落库 |
+| 伏笔 | `novel_foreshadow`，分类 + 预埋/消费章节；跨章链路见 `novel_foreshadow_chapter` |
+| 杂记 | `novel_misc_note`，正文中出现的物品/路人/地点等零散设定 |
+| 技能 | `agents/skills/*/SKILL.md`，自动注入的写作方法论 |
+| 技法 | 拆解产出、经审批的写作技巧，用户可勾选参考 |
+| 任务 | `app_generation_job` + 内存 `JobStore`，所有生成的载体 |
+| 审批 | 新角色/势力、修复意见、新维度技法的人工审核队列 |
+
+---
+
+## 19. 本文件的维护规则
+
+见 `AGENTS.md`（同目录）。摘要：
+
+1. 任何改变**行为、接口、表结构、目录结构、启动/测试命令、约定**的改动，必须**同一次改动内**更新本文件对应章节，不允许"下次再补"。
+2. 解决 §16 的问题就删掉对应行；新发现的问题（尤其是"文档与代码不一致""已知不可用""性能/安全风险"）加一行，必须写证据与影响。
+3. 只写**当前事实**，不写"本次修改了什么"（那是 `README.md` 的职责）。写完自检：这段描述在代码里找不到依据吗？找不到就删。
+4. 引用代码用 `路径` 或 `路径:行号`；不确定的标"未确认"，不要编。
