@@ -1,4 +1,4 @@
-# 项目说明 · 墨间小说工作台（AITXT）
+﻿# 项目说明 · 墨间小说工作台（AITXT）
 
 > 本文件是**给后续任务（新会话、新智能体、新同事）看的项目全貌**。开工前先读完对应的章节，不要靠猜。
 > 维护规则见文末 §19；`README.md` 是**功能变更日志**（按时间追加的"做了什么"），本文件是**当前状态的说明书**（"现在是什么样"），两者不要混写。
@@ -306,18 +306,28 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 3 | 生成一卷大纲 | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
 | 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks` | `novel_character`、`novel_volume_character` | 数量由 AI 定；同名/人数/复用 ID 校验失败整批不保存 |
 | 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数必须落在按字数算出的区间；章号全书唯一，默认取 `max+1` |
-| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content`（状态 draft） | 正文 100–30000 字符；技能自动选最多 5 条技法 |
+| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content`（状态 draft） | 正文 100–30000 字符；技能自动选最多 5 条技法；**生成后按分卷预算校验字数，超出区间自动修复（见下）** |
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
 | 8 | 审读 | `POST /writing/chapters/{id}/review/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文 |
 | 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 不用选大纲，按章节所属分卷自动匹配（§9.0）；其余见 §9 |
 | 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 指纹校验：核对后被手工改过的章节拒绝覆盖 |
 | 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
 
-### 8.2 重写/润色/续写
+### 8.2 正文字数校验与修复
+
+初稿生成（单章 `draft` 与批量 `batch-draft`，两者走同一 `write_draft`）在保存前做字数校验：
+
+- **区间来源**：所属分卷的 `target_word_min/target_word_max` ÷ 该卷已规划章节数（`chapter_word_range()`）。只有一边预算时，另一边取 100 / 30000；**分卷没设预算（都为 0）时不校验**——所以老数据与测试夹具不受影响。区间会被夹在 100–30000。
+- **生成时**：区间以 `word_range` 注入上下文，`DRAFT` 角色被要求整章落在区间内。
+- **生成后**：不在区间就调 `DRAFT_LENGTH_FIX` 角色按章节规划**扩写/压缩**，最多 2 次（`LENGTH_FIX_ATTEMPTS`）；每次修复失败（模型报错、输出不合规）都保留上一版正文，绝不丢稿。
+- **仍不达标**：按实际字数保存，`DraftReceipt.warning` 带上「不在 X—Y 区间，可重写或手动调整篇幅」，任务结果与前端提示都会显示。
+- 重写/润色/续写不走这套逻辑，它们本来就有 `target_characters` 自己控制篇幅。
+
+### 8.3 重写/润色/续写
 
 `/outlines/{id}/rewrite`、`/chapters/{id}/rewrite|polish|continue`（及其 `/tasks`、`/stream`）。共同点：基于原文，保留旧版本或旧正文，失败不覆盖；成功后清空该章旧的人物进展。续写是把新文本**追加**到原正文，追加后总长超过 30000 → 502 且原文不动。
 
-### 8.3 技能与技法不是一回事
+### 8.4 技能与技法不是一回事
 
 - **技能（skills）**：写作方法论文本，按题材/任务/**章序**自动注入，用户无法手动开关，页面上只是展示"本次加载了哪些"。
 - **技法（techniques）**：用户在知识库审核通过的拆解产物，可手动勾选作为参考。
@@ -437,7 +447,7 @@ description: <中文一句话>
 
 | 检查 | 规则 |
 |---|---|
-| 正文长度 | 100–30000 字符（`api/writing_schemas.py`） |
+| 正文长度 | 100–30000 字符（`api/writing_schemas.py`）；初稿还要落在分卷预算折算的每章区间内，否则自动修复（§8.2） |
 | 单章处理上限 | 重写/润色/审读/符合度 >30000 → 422；续写后总长 >30000 → 502 不动原文 |
 | 资料容量 | 序列化上下文 >200000 → 422；人物上下文单独 150000 |
 | 章节摘要 | >8000 → 422 |
@@ -489,7 +499,7 @@ description: <中文一句话>
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
-- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」排在章节操作之前，窄屏（≤900px）取消吸顶并堆叠单列。
+- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；窄屏（≤900px）取消吸顶并堆叠单列。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文/核对页时自动补齐。
 - 章节大纲**复用同一套两栏类**（`.chapter-layout/.chapter-side/.chapter-list/.chapter-main`）：左栏分卷目录（卷号/标题/字数区间，`loadVolume()` 点选），右栏 `outlineVolumePane()` 的吸顶头是「第 N 卷 · 标题 + 字数区间/节点数/角色数 + 生成本卷配角、角色阶段档案、规划章节」，正文区依次是分卷摘要与规划、剧情节点、本卷角色阶段档案、大纲总览；`loadOutline()` 会自动选中 `preferredVolume` 或第一卷，卷内动作不再走弹窗；标题区的「章节规划：第 X–Y 章」由该卷已生成章节的章号范围**推导**（旧数据同样适用，不需要新增列或回填）。
 - `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效（`$()` 返回 null 时后续赋值会抛错，整页起不来）。
@@ -549,8 +559,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 44 个 `test_*.py`，约 604 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（604 例）。
+- `tests/` 45 个 `test_*.py`，约 611 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（620 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
 ### 14.2 隔离手法（写新测试照抄）

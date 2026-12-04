@@ -856,6 +856,8 @@ class DraftReceipt(BaseModel):
     chapter_id: RowId
     status: Literal["draft"] = "draft"
     word_count: int
+    # 字数未落在分卷预算折算出的区间时给出的提示；为空表示无需处理。
+    warning: str = ""
 
 
 class CharacterProgressReceipt(BaseModel):

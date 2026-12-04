@@ -198,7 +198,9 @@ TECHNIQUE_SELECTOR = WritingRole(
 )
 DRAFT = WritingRole(
     "小说正文作者",
-    "按已保存的章节标题和摘要写一章中文正文，贴近指定篇幅。保持视角一致，用场景和对话推进故事；"
+    "按已保存的章节标题和摘要写一章中文正文，贴近指定篇幅。"
+    "如果资料里有 word_range，它是本章允许的字数区间（按字符计），整章正文必须落在该区间内。"
+    "保持视角一致，用场景和对话推进故事；"
     "chapter_characters 是章节规划二次分配的本章实际出场角色，优先围绕这些角色写行动与对话；"
     "volume_characters 中角色在本卷的戏份安排用于补充背景，按 character_id 对照人物档案并遵守既有人物设定。"
     "阶段档案中标注的行动和结果是大纲计划，按本章剧情进度逐步实现，不能提前兑现后续结局。"
@@ -233,9 +235,17 @@ DRAFT_CONTINUE = WritingRole(
     "按照 target_characters 控制新增篇幅；除非章节摘要要求收束，不要强行结束章节或提前揭示远期谜底。",
     ChapterContentDraft, CHAPTER_TOOLS,
 )
+DRAFT_LENGTH_FIX = WritingRole(
+    "小说正文字数修复编辑",
+    "draft 是刚生成的本章正文，chars 是它的实际字数，word_range 给出本次允许的字数区间（按字符计）。"
+    "在不改变章节标题、章节摘要、剧情走向、人物身份与关系、叙事视角、事件结果和伏笔的前提下，把正文调整到区间内："
+    "不足时补足场景细节、动作反应、对话和环境描写，不新增关键情节或提前兑现后续结局；"
+    "超出时删减重复描写、冗余解释和可合并的段落，保留关键情节、伏笔与人物动机。"
+    "只返回调整后的完整正文，保留段落，不写章节标题、修改说明或 character_updates。",
+    ChapterContentDraft, CHAPTER_TOOLS,
+)
 CONSISTENCY_REPAIR = WritingRole(
-    "小说一致性修复编辑",
-    "根据 approved_fix.suggestion 中用户采纳的修复意见，修复 chapter.content 中与本问题相关的内容。"
+    "小说一致性修复编辑",    "根据 approved_fix.suggestion 中用户采纳的修复意见，修复 chapter.content 中与本问题相关的内容。"
     "approved_fix 包含问题、正文依据和档案对照；用户编辑后的 suggestion 是本次修复要求。"
     "只修复当前 chapter，不改写其他章节或档案；selected_chapters 仅用于理解上下文与衔接。"
     "仅作必要修改，保留无关段落、情节、人物身份、叙事视角、伏笔和原有篇幅，遵守已提供的大纲与人物设定。"
@@ -509,17 +519,18 @@ def generate(role: WritingRole, context: dict, profile=None) -> BaseModel:
         output_format = ("只返回符合 Schema 的 JSON，不要附带 Markdown。"
                          f"\nSchema：{json.dumps(role.output.model_json_schema(), ensure_ascii=False)}")
         expected_output = f"合法的 {role.output.__name__} JSON"
-    prose_prompt = prose_skill_prompt(rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH),
+    prose_prompt = prose_skill_prompt(rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH, DRAFT_LENGTH_FIX),
                                       continuation=role is DRAFT_CONTINUE) if role in (
-        DRAFT, DRAFT_REWRITE, DRAFT_POLISH, DRAFT_CONTINUE) else ""
-    if role in (DRAFT, DRAFT_REWRITE, DRAFT_POLISH, DRAFT_CONTINUE):
+        DRAFT, DRAFT_REWRITE, DRAFT_POLISH, DRAFT_CONTINUE, DRAFT_LENGTH_FIX) else ""
+    if role in (DRAFT, DRAFT_REWRITE, DRAFT_POLISH, DRAFT_CONTINUE, DRAFT_LENGTH_FIX):
         prose_prompt += opening_skill_prompt(
             chapter_number=(context.get("chapter") or {}).get("chapter_number"),
-            rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH), continuation=role is DRAFT_CONTINUE)
+            rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH, DRAFT_LENGTH_FIX), continuation=role is DRAFT_CONTINUE)
     foundation_mode = {
         OUTLINE: "outline", OUTLINE_REWRITE: "outline", PLAN: "plan",
         CORE_CHARACTERS: "characters", SUPPORTING_CHARACTERS: "characters", CHARACTER_PROFILES: "characters",
         DRAFT: "draft", DRAFT_REWRITE: "rewrite", DRAFT_POLISH: "polish", DRAFT_CONTINUE: "continue",
+        DRAFT_LENGTH_FIX: "rewrite",
     }.get(role)
     foundation_prompt = webnovel_skill_prompt(foundation_mode) if foundation_mode else ""
     analysis_prompt = novel_analysis_skill_prompt() if role is NOVEL_ANALYST else ""

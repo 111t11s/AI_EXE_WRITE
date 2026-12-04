@@ -438,6 +438,64 @@ def chapter_plan_range(volume: dict) -> dict:
     return {"min": low, "max": high, "target": target}
 
 
+# 正文生成后的字数校验：把分卷预算折算成每章区间，超出时按章节规划修复。
+LENGTH_FIX_ATTEMPTS = 2
+CHAPTER_MIN_CHARS = 100
+CHAPTER_MAX_CHARS = 30000
+
+
+def chapter_word_range(engine, chapter):
+    """按所属分卷的字数预算折算本章允许的字数区间；分卷没设预算时不校验。"""
+    volume_id = chapter.get("volume_id")
+    if volume_id is None:
+        return None
+    volume, chapter_table = tables["novel_outline_volume"], tables["novel_chapter"]
+    with transaction(engine) as connection:
+        row = connection.execute(select(volume.c.target_word_min, volume.c.target_word_max)
+                                 .where(volume.c.id == volume_id)).mappings().first()
+        if row is None:
+            return None
+        budget_min, budget_max = int(row["target_word_min"] or 0), int(row["target_word_max"] or 0)
+        if not budget_min and not budget_max:
+            return None
+        count = connection.scalar(select(func.count()).select_from(chapter_table)
+                                  .where(chapter_table.c.volume_id == volume_id)) or 0
+    count = max(1, int(count))
+    low = ceil(budget_min / count) if budget_min else CHAPTER_MIN_CHARS
+    high = budget_max // count if budget_max else CHAPTER_MAX_CHARS
+    low = max(CHAPTER_MIN_CHARS, min(low, CHAPTER_MAX_CHARS))
+    high = max(low, min(high or CHAPTER_MAX_CHARS, CHAPTER_MAX_CHARS))
+    return {"min": low, "max": high, "chapter_count": count}
+
+
+async def fit_chapter_length(context, content, word_range, payload):
+    """字数不在区间内时按章节规划扩写/压缩；修复失败保留上一版，绝不丢正文。"""
+    notes = []
+    if not word_range:
+        return content, notes
+    low, high = word_range["min"], word_range["max"]
+    for attempt in range(1, LENGTH_FIX_ATTEMPTS + 1):
+        chars = len(content)
+        if low <= chars <= high:
+            break
+        action = "扩写" if chars < low else "压缩"
+        emit_generation_event("status", message=f"正文 {chars} 字，不在 {low}—{high} 字区间，正在按章节规划{action}"
+                                                f"（第 {attempt} 次）…")
+        fix_context = {**context, "draft": {"content": content, "chars": chars},
+                       "word_range": {"min": low, "max": high}}
+        try:
+            artifact = await generate(agents.DRAFT_LENGTH_FIX, fix_context, payload)
+        except HTTPException as exc:
+            notes.append(f"第 {attempt} 次{action}失败（{exc.detail}），保留上一版正文")
+            break
+        content = artifact.content
+        notes.append(f"第 {attempt} 次{action}后 {len(content)} 字")
+    chars = len(content)
+    if not low <= chars <= high:
+        notes.append(f"正文 {chars} 字仍不在 {low}—{high} 字区间，已按实际字数保存")
+    return content, notes
+
+
 async def plan_context(session, volume_id, start, next_number=None):
     context = await volume_context(session, volume_id)
     project_id = context["project"]["id"]
@@ -752,12 +810,23 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     technique_payload = payload.model_copy(update={
         "technique_ids": [row["id"] for row in selected_techniques]})
     context = await apply_techniques(context, technique_payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
+    # 先算出本章允许的字数区间：生成时作为目标，生成后再校验并按需修复。
+    word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
+    if word_range:
+        context = {**context, "word_range": {"min": word_range["min"], "max": word_range["max"]}}
     artifact = await generate(agents.DRAFT, context, payload)
+    content, length_notes = await fit_chapter_length(context, artifact.content, word_range, payload)
+    if length_notes:
+        emit_generation_event("status", message="；".join(length_notes))
     emit_generation_event("status", message="正文生成完成，正在保存正文；人物进展请另行启动分析任务…")
     # Legacy combined artifacts may still be returned by an older caller. New
     # body agents use ChapterContentDraft and never produce these updates.
-    return await run_in_threadpool(save_draft, engine, chapter_id, artifact.content, context["chapter"],
-                                   getattr(artifact, "character_updates", ()))
+    receipt = await run_in_threadpool(save_draft, engine, chapter_id, content, context["chapter"],
+                                      getattr(artifact, "character_updates", ()))
+    if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
+        receipt = receipt.model_copy(update={"warning":
+            f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
+    return receipt
 
 
 @router.post("/projects/{project_id}/world/generate", summary="根据项目设定生成或重写世界观")
@@ -838,6 +907,8 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
             model=payload.model, technique_ids=payload.technique_ids),
             user, engine)
         drafts.append((chapter, draft))
+        if draft.warning:
+            warnings.append(f"第 {chapter['chapter_number']} 章：{draft.warning}")
 
     emit_generation_event("status", message="所选章节正文已全部生成，正在统一分析并更新人物进展档案…")
     for chapter, draft in drafts:

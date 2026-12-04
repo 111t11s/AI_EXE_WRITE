@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=payoff-20261203">
-  <script src="/runtime-config.js?v=payoff-20261203"></script>
+  <link rel="stylesheet" href="/workbench.css?v=batch-20261204">
+  <script src="/runtime-config.js?v=batch-20261204"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=payoff-20261203",
-      "/api-client.js": "/api-client.js?v=payoff-20261203",
-      "/generation-stream.js": "/generation-stream.js?v=payoff-20261203"
+      "/workbench.js": "/workbench.js?v=batch-20261204",
+      "/api-client.js": "/api-client.js?v=batch-20261204",
+      "/generation-stream.js": "/generation-stream.js?v=batch-20261204"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=payoff-20261203"></script>
+  <script defer src="/bootstrap.js?v=batch-20261204"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -47,7 +47,7 @@
         <button class="topnav-item" type="button" id="generation-tasks" aria-controls="section-submenu" aria-current="false">任务中心 <span class="topnav-count" id="generation-task-count">0</span></button>
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>
       </nav>
-      <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="outline">▤ 大纲</button><button type="button" data-quick-tab="characters">◉ 角色</button><button type="button" data-quick-tab="consistency">✓ 核对</button></nav><span class="topline-note">从设定到正文</span><button class="button primary topline-new" id="topline-new" type="button">＋ 新建小说</button></header>
+      <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><span class="topline-slot" id="topline-action" hidden></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="outline">▤ 大纲</button><button type="button" data-quick-tab="characters">◉ 角色</button><button type="button" data-quick-tab="consistency">✓ 核对</button></nav><span class="topline-note">从设定到正文</span><button class="button primary topline-new" id="topline-new" type="button">＋ 新建小说</button></header>
       <div class="notice" id="notice" role="status" hidden></div>
       <div class="activity" id="activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="activity-text"></span></div>
       <section class="task-summary" id="task-summary" aria-label="后台生成任务" hidden></section>

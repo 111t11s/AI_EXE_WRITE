@@ -878,6 +878,7 @@ function renderTaskResult(job, result) {
       message = job.title?.startsWith('润色') ? `正文已润色并保存，共 ${result.word_count} 字。` :
         job.title?.startsWith('续写') ? `续写内容已追加，正文共 ${result.word_count} 字。` :
           `正文已保存，共 ${result.word_count} 字；人物正文进展可另行分析。`;
+      if (result.warning) message += ` ${result.warning}`;
     }
     if (job.kind === 'consistency_repair') {
       for (const row of result.chapters) state.reviews.delete(row.chapter_id);
@@ -2485,6 +2486,16 @@ function overview() {
   return element('div', {class: 'layout overview-layout'}, stack(statsPanel, parameters), routePanel);
 }
 
+function renderToplineAction() {
+  const slot = $('topline-action');
+  // 批量生成属于整本书的操作，放在顶部工具条，不挤进单章的操作行。
+  const batch = state.screen === 'project' && state.tab === 'chapters'
+    ? mutationButton('批量生成正文', batchDraftDialog, 'primary', state.busy || state.worlds.length !== 1)
+    : null;
+  slot.hidden = !batch;
+  slot.replaceChildren(...(batch ? [batch] : []));
+}
+
 function render() {
   const taskScreen = ['tasks', 'approvals'].includes(state.screen);
   renderProjectNavigation();
@@ -2500,6 +2511,7 @@ function render() {
   document.querySelectorAll('[data-quick-tab]').forEach(item => {
     item.setAttribute('aria-current', state.screen === 'project' && state.tab === item.dataset.quickTab ? 'page' : 'false');
   });
+  renderToplineAction();
   topline.querySelector('.topline-note').textContent = state.screen === 'project' ?
     (state.project?.title || '从设定到正文') : '墨间 · 小说工作台';
   view.hidden = state.screen === 'progress';
@@ -3460,7 +3472,6 @@ function chapterReaderPane() {
         readOnlyProject() ? pill('只读作品', true) : null),
       details(['章节规划', chapter.summary || '未填写']),
       actions(
-        mutationButton('批量生成正文', batchDraftDialog, 'primary', locked),
         !hasContent ? mutationButton('生成正文', () => draftDialog(chapter), 'primary', locked) : null,
         hasContent ? mutationButton('润色正文', () => draftDialog(chapter, 'polish'), 'secondary', locked) : null,
         hasContent ? mutationButton('续写本章', () => continueChapterDialog(chapter), 'secondary', locked) : null,
