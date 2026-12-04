@@ -156,6 +156,9 @@ class OutlineVolumeCreate(RowInput):
     target_word_min: Count = 0
     target_word_max: Count = 0
     plot_progression: str | None = ""
+    # 由章节规划写入的覆盖区间；读出来供「补齐缺号」使用。
+    planned_chapter_start: int | None = Field(default=None, ge=0, le=2**32 - 1)
+    planned_chapter_end: int | None = Field(default=None, ge=0, le=2**32 - 1)
 
 
 class PlotBeatCreate(RowInput):

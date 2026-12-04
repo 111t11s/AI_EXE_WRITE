@@ -3413,8 +3413,13 @@ function outlineVolumePane() {
   // 章节规划区间＝该卷已生成章节的章号范围；旧数据同样适用，无需回填。
   const planNumbers = (state.volumeChapters || []).map(row => Number(row.chapter_number))
     .filter(Number.isFinite).sort((left, right) => left - right);
-  const planPill = planNumbers.length
-    ? pill(`章节规划：第 ${planNumbers[0]}–${planNumbers[planNumbers.length - 1]} 章`)
+  // 优先用分卷记录的计划区间（含末尾没规划成功的章号），旧数据回退到已有章节范围。
+  const planStart = Number(volume.planned_chapter_start) || (planNumbers[0] ?? 0);
+  const planEnd = Number(volume.planned_chapter_end) || (planNumbers[planNumbers.length - 1] ?? 0);
+  const planPill = planEnd
+    ? pill(planNumbers.length === planEnd - planStart + 1
+      ? `章节规划：第 ${planStart}–${planEnd} 章`
+      : `章节规划：第 ${planStart}–${planEnd} 章（已有 ${planNumbers.length} 章）`)
     : pill('尚未规划章节', true);
   const planningDetails = [
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
@@ -4107,11 +4112,12 @@ async function characterProfileDialog(preferredVolume = null, characterId = null
 function fillGapsDialog(volume) {
   const numbers = (state.volumeChapters || []).map(row => Number(row.chapter_number))
     .filter(Number.isFinite).sort((left, right) => left - right);
-  const span = numbers.length ? `第 ${numbers[0]}—${numbers[numbers.length - 1]} 章` : '本卷';
+  const start = Number(volume.planned_chapter_start) || (numbers[0] ?? 0);
+  const end = Number(volume.planned_chapter_end) || (numbers[numbers.length - 1] ?? 0);
+  const span = start && end ? `第 ${start}—${end} 章` : '本卷';
   openAction({
     title: '补齐未规划章节',
-    description: `只补${span}区间里缺号的章节，已有章节原样保留、不会被重写。`
-      + '若缺号出现在末尾（最后几章失败），补齐不会自动延伸到区间之后，需要时请用「规划章节」往后追加。',
+    description: `只补${span}里缺号的章节（包括末尾没规划成功的章），已有章节原样保留、不会被重写。`,
     submit: '后台补齐',
     fields: [noteField],
     useModel: true,

@@ -206,3 +206,32 @@ def test_fill_gaps_without_holes_returns_a_warning(novel, monkeypatch):
     body = response.json()
     assert body["chapters"] == [] and calls == []
     assert "没有缺号" in body["warnings"][0]
+
+
+def test_tail_gap_is_recorded_and_can_be_filled(novel, monkeypatch):
+    patch_context(monkeypatch, novel, {"min": 2, "max": 3, "target": 2})
+    failing = {"on": True}
+
+    async def fake_generate(role, context, payload):
+        index = context["chapter_plan"]["index"]
+        if index == 2 and failing["on"]:
+            raise HTTPException(502, "模型返回空内容")
+        return chapter(title=f"第 {index} 章")
+
+    monkeypatch.setattr(writing, "generate", fake_generate)
+    first = plan(novel, monkeypatch)
+    assert first.status_code == 201, first.text
+    assert [row["chapter_number"] for row in first.json()["chapters"]] == [1]
+    # 末尾失败的第 2 章仍然记进计划区间，后面才能补回来
+    with novel.engine.begin() as connection:
+        row = connection.execute(select(tables["novel_outline_volume"].c.planned_chapter_start,
+                                        tables["novel_outline_volume"].c.planned_chapter_end)
+                                 .where(tables["novel_outline_volume"].c.id == novel.volume)).one()
+    assert tuple(row) == (1, 2)
+
+    failing["on"] = False
+    second = novel.client.post(f"/api/v1/writing/volumes/{novel.volume}/chapter-plan",
+                               json={"fill_gaps": True}, headers=novel.headers)
+    assert second.status_code == 201, second.text
+    assert [row["chapter_number"] for row in second.json()["chapters"]] == [2]
+    assert chapter_rows(novel) == [1, 2]

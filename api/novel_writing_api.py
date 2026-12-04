@@ -24,7 +24,7 @@ from api.novel_crud_api import Database, get_row, response_row
 from api.novel_schemas import RowId
 from api.novel_writing_store import (character_name_key, clean_chapter_summary, next_volume_number,
                                      outline_volume_number, require_empty_plan, save_chapter_plan, save_draft,
-                                     save_outline, save_planned_chapter, save_world_draft)
+                                     save_outline, save_planned_chapter, set_planned_range, save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
@@ -756,12 +756,20 @@ def volume_chapter_numbers(engine, volume_id):
 
 
 def missing_chapter_numbers(engine, volume_id, total):
-    """本卷已有章节区间内的缺号：按「首个已存在章号 + 预规划章数」推算应有范围。"""
+    """本卷缺号：优先用分卷记录的计划区间，旧数据回退到「首个章号 + 预规划章数」。"""
+    volume, chapter = tables["novel_outline_volume"], tables["novel_chapter"]
     numbers = volume_chapter_numbers(engine, volume_id)
-    if not numbers:
-        return {"first": None, "missing": []}
-    intended = set(range(numbers[0], numbers[0] + max(1, int(total))))
-    return {"first": numbers[0], "missing": sorted(intended - set(numbers))}
+    with engine.connect() as connection:
+        row = connection.execute(select(volume.c.planned_chapter_start, volume.c.planned_chapter_end)
+                                 .where(volume.c.id == volume_id)).mappings().first()
+    start = int(row["planned_chapter_start"]) if row and row["planned_chapter_start"] else 0
+    end = int(row["planned_chapter_end"]) if row and row["planned_chapter_end"] else 0
+    if not start or end < start:
+        # 旧数据没有记录区间：按首个已存在章号 + 预规划章数推算。
+        if not numbers:
+            return {"first": None, "missing": []}
+        start, end = numbers[0], numbers[0] + max(1, int(total)) - 1
+    return {"first": start, "missing": [value for value in range(start, end + 1) if value not in set(numbers)]}
 
 
 @router.post("/volumes/{volume_id}/chapter-plan", response_model=ChapterPlanReceipt, status_code=201, summary="生成并保存分卷的章节规划")
@@ -785,6 +793,8 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
             raise HTTPException(
                 502, f"本卷目标字数对应 {allowed['min']}—{allowed['max']} 章，模型返回 {len(artifact.chapters)} 章，结果未保存")
         emit_generation_event("status", message="整卷章节规划校验通过，正在保存…")
+        await run_in_threadpool(set_planned_range, engine, volume_id, payload.start_chapter,
+                                 payload.start_chapter + len(artifact.chapters) - 1)
         return await run_in_threadpool(
             save_chapter_plan, engine, context["project"]["id"], volume_id, payload.start_chapter, artifact)
 
@@ -805,6 +815,9 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
     else:
         numbers = [payload.start_chapter + index for index in range(total)]
         first_number = payload.start_chapter
+        # 先把计划区间写进分卷：即使末尾几章没规划成功，之后也能用「补齐」补回来。
+        await run_in_threadpool(set_planned_range, engine, volume_id, payload.start_chapter,
+                                 payload.start_chapter + total - 1)
         emit_generation_event("status", message=f"本卷目标字数对应 {total} 章，开始逐章规划…")
         action = "规划"
     entries, warnings, previous, linked_total = [], [], [], 0

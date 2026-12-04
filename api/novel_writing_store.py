@@ -1,4 +1,4 @@
-﻿"""Transactional saves for artifacts produced by the writing agents."""
+"""Transactional saves for artifacts produced by the writing agents."""
 
 import re
 from fastapi import HTTPException
@@ -292,6 +292,17 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
             foreshadow_id=fid, chapter_id=chapter_id, sort_order=1))
         linked_ids.add(fid)
     return entry
+
+
+def set_planned_range(engine, volume_id: int, start: int, end: int) -> None:
+    """把本卷规划覆盖的章号区间合并进分卷（只扩不缩，便于之后补齐缺号）。"""
+    volume = tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        row = get_row(connection, volume, volume_id)
+        low = min(int(row.get("planned_chapter_start") or start), int(start))
+        high = max(int(row.get("planned_chapter_end") or end), int(end))
+        connection.execute(update(volume).where(volume.c.id == volume_id).values(
+            planned_chapter_start=low, planned_chapter_end=high))
 
 
 def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,

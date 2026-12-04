@@ -1,4 +1,4 @@
--- 数据库结构体检（只读，SELECT only，不改任何数据、不需要写权限）
+﻿-- 数据库结构体检（只读，SELECT only，不改任何数据、不需要写权限）
 --
 -- 用法（在服务器上，数据库账号需能读 information_schema）：
 --   mysql -u <用户> -p <数据库名> < deployment/schema-check.sql
@@ -16,6 +16,7 @@
 --   app_account.is_admin                     python -m db.migrate_admin / deployment/admin-role.sql
 --   novel_world.template                     python -m db.migrate_world_template / deployment/world-template.sql
 --   novel_outline_volume 的 5 个规划列        python -m db.migrate_foreshadow_planning / deployment/foreshadow-planning.sql
+--   novel_outline_volume 的章节规划区间列      python -m db.migrate_chapter_plan_range / deployment/chapter-plan-range.sql
 --   app_generation_job.request               python -m db.migrate_generation_requests / deployment/generation-requests.sql
 --   app_analysis_dimension.category          python -m db.migrate_novel_analysis / deployment/novel-analysis-category.sql
 --   app_account / app_auth_session           python -m db.migrate_accounts（老库首次升级必跑）
@@ -125,6 +126,10 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_outline_volume' AS t, 'target_word_max' AS c
     UNION ALL
     SELECT 'novel_outline_volume' AS t, 'plot_progression' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'planned_chapter_start' AS c
+    UNION ALL
+    SELECT 'novel_outline_volume' AS t, 'planned_chapter_end' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL

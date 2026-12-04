@@ -366,6 +366,8 @@ CREATE TABLE IF NOT EXISTS novel_outline_volume (
     target_word_min INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '本卷目标字数下限',
     target_word_max INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '本卷目标字数上限',
     plot_progression LONGTEXT NULL COMMENT '本卷剧情进展规划',
+    planned_chapter_start INT UNSIGNED NULL COMMENT '本卷章节规划起始章号',
+    planned_chapter_end INT UNSIGNED NULL COMMENT '本卷章节规划结束章号',
     PRIMARY KEY (id),
     UNIQUE KEY uk_outline_volume_number (outline_id, volume_number),
     CONSTRAINT fk_volume_outline FOREIGN KEY (outline_id) REFERENCES novel_outline(id) ON DELETE CASCADE
