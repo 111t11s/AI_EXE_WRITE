@@ -1,4 +1,4 @@
-# AGENTS.md · 本项目的工作约定
+﻿# AGENTS.md · 本项目的工作约定
 
 > 本文件面向所有在本仓库工作的智能体与人（Claude Code / Codex / DSH / Cursor 等会自动读取）。
 > 详细项目说明在 **[PROJECT.md](PROJECT.md)**，开工前先读它对应的章节。
@@ -61,6 +61,7 @@ python tools/build_android.py --bootstrap
 > ⚠️ 本机终端是 **Windows PowerShell 5.1**：**不支持 `&&`**（会报"不是有效语句分隔符"）。多命令请分行写或用 `;`；
 > `&&` 只适用于服务器上的 bash。**`git push` 需要在你的交互式终端里执行**——凭据管理器在非交互环境取不到密钥，
 > 会报 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`；本地 commit 不受影响。
+> **改表/改模型字段后必须重启 API**：MCP 子进程按磁盘代码启动，与旧 API 进程版本不一致时，`read_*` 工具会报「数据格式与工具定义不符」，任务会莫名失败。
 
 ## 4. 代码约定（违反会出问题）
 

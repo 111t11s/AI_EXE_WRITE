@@ -210,6 +210,20 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 **写接口不要自己 try/except 数据库异常**，交给它翻译；也不要拼接 SQL 字符串。
 
+### 5.5 生成请求的公共字段（`api/writing_schemas.py::WritingInput`）
+
+所有写作类请求都继承 `WritingInput`，字段与生成链路的关系：
+
+| 字段 | 作用 | 落点 |
+|---|---|---|
+| `model` | 选模型配置（`GET /api/v1/models` 的 id），省略用主模型 | `resolve_profile()` |
+| `instruction` | 用户补充要求，拼进 prompt | `request.instruction` |
+| `thinking` | `false` = 请模型不要输出思考过程（侧栏「深度思考」开关关闭时下发） | `THINKING_MODE` ContextVar → `thinking_request_params()` → `extra_body={"enable_thinking": false}`；网关返回 400 时自动去掉该参数重试一次 |
+
+`model` / `thinking` 都会在 `api/novel_writing_api.py::generate()` 里从 `request` 中弹出，**不进入发给模型的资料**。
+
+思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
+
 ---
 
 ## 6. 数据层
@@ -499,7 +513,7 @@ description: <中文一句话>
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
-- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；窄屏（≤900px）取消吸顶并堆叠单列。
+- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文/核对页时自动补齐。
 - 章节大纲**复用同一套两栏类**（`.chapter-layout/.chapter-side/.chapter-list/.chapter-main`）：左栏分卷目录（卷号/标题/字数区间，`loadVolume()` 点选），右栏 `outlineVolumePane()` 的吸顶头是「第 N 卷 · 标题 + 字数区间/节点数/角色数 + 生成本卷配角、角色阶段档案、规划章节」，正文区依次是分卷摘要与规划、剧情节点、本卷角色阶段档案、大纲总览；`loadOutline()` 会自动选中 `preferredVolume` 或第一卷，卷内动作不再走弹窗；标题区的「章节规划：第 X–Y 章」由该卷已生成章节的章号范围**推导**（旧数据同样适用，不需要新增列或回填）。
 - `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效（`$()` 返回 null 时后续赋值会抛错，整页起不来）。
@@ -563,7 +577,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 46 个 `test_*.py`，约 619 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 47 个 `test_*.py`，约 623 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -624,7 +638,8 @@ description: <中文一句话>
 | 6 | 前端残留热点选题 UI（死代码）：`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 无任何调用点，`$('trend-analysis-button')` 对应元素也不存在（有 null 保护所以不报错） | `frontend/workbench.js`；`frontend/index.html` | `/trends` 接口虽已挂载，界面却调不到；容易误以为页面有热点榜单。要么重建入口，要么删除这段死代码 |
 | 7 | `mobile/www/` 落后 `frontend/` | 目录修改时间；`.gitignore:120` | 直接打包 Android 会打出旧界面，需先 `sync:android` |
 | 8 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
-| 9 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（12 KB / 78 KB），前端 `workbench.js` 4724 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
+| 9 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
+| 10 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（12 KB / 78 KB），前端 `workbench.js` 4724 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
 
 ---
 

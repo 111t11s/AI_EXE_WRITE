@@ -60,7 +60,9 @@ async def request(
         try:
             return result_schema.model_validate(response.json())
         except ValueError:
-            raise ToolError("小说 API 返回的数据格式与工具定义不符。") from None
+            raise ToolError(
+                "小说 API 返回的数据格式与工具定义不符；若刚更新过代码，请重启服务后再试"
+                "（API 与 MCP 工具必须来自同一份代码）。") from None
 
 
 def register_tools(server: FastMCP, resource: CrudResource) -> None:

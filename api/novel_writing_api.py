@@ -1,4 +1,4 @@
-"""Coordinate writing agents with scoped MCP context and validated saves."""
+﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
-from agents.llm_streaming import IncompleteGenerationError, emit_generation_event
+from agents.llm_streaming import THINKING_MODE, IncompleteGenerationError, emit_generation_event
 from agents.outline_skills import OutlineSkillError
 from agents.prose_skills import ProseSkillError
 from api.generation_stream import generation_response
@@ -621,11 +621,17 @@ async def generate(role, context, payload):
         request = payload.model_dump()
         # 模型配置只用于选择调用参数，不进入发给模型的资料。
         request.pop("model", None)
+        # 「深度思考」开关通过 ContextVar 传给智能体，也不进资料。
+        thinking = request.pop("thinking", None)
         # Keep omitted theme fields out of the context for older callers while
         # agents.generate supplies the backwards-compatible default guidance.
         if isinstance(payload, OutlineRequest) and "outline_theme" not in payload.model_fields_set:
             request.pop("outline_theme", None)
-        return await run_in_threadpool(agents.generate, role, {**context, "request": request}, profile)
+        token = THINKING_MODE.set(thinking)
+        try:
+            return await run_in_threadpool(agents.generate, role, {**context, "request": request}, profile)
+        finally:
+            THINKING_MODE.reset(token)
     except (OutlineSkillError, ProseSkillError) as exc:
         raise HTTPException(503, str(exc)) from None
     except (APITimeoutError, httpx.TimeoutException):

@@ -553,3 +553,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .task-pagination{padding-top:8px}
 .task-pagination .button{min-height:26px;padding:2px 8px;font-size:.74rem}
 .task-pagination select{padding:3px 6px;font-size:.74rem}
+
+/* 批量生成正文：章节选择改为行列表格（5 列 × 4 行 = 每页 20 个） */
+.batch-chapter-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:6px}
+.batch-chapter-tile{display:flex;align-items:center;gap:6px;min-width:0;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);cursor:pointer}
+.batch-chapter-tile:hover{background:var(--soft)}
+.batch-chapter-tile input{flex:none;width:15px;height:15px;margin:0}
+.batch-chapter-no{flex:none;color:var(--muted);font-size:.72rem;white-space:nowrap}
+.batch-chapter-tile strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.78rem;font-weight:650}
+.batch-chapter-pager{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.batch-chapter-page{color:var(--muted);font-size:.74rem}
+.batch-chapter-pager .button{min-height:26px;padding:2px 8px;font-size:.74rem}
+@media(max-width:900px){.batch-chapter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* 深度思考开关（侧栏模型下拉下方） */
+.rail-thinking{display:flex;align-items:center;gap:7px;margin:2px 0 6px;padding:6px 9px;border:1px solid #ffffff22;border-radius:8px;background:#ffffff0d;color:#d6e0d3;font-size:.76rem;cursor:pointer;user-select:none}
+.rail-thinking input{width:15px;height:15px;margin:0;accent-color:#7aa06f;cursor:pointer}
+.rail-thinking:hover{background:#ffffff14}

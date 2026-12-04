@@ -12,6 +12,10 @@ from core.app_logging import get_logger
 
 logger = get_logger("llm_streaming")
 GENERATION_EVENTS: ContextVar[Callable[[str, dict], None] | None] = ContextVar("generation_events", default=None)
+# 单次请求是否要求模型输出思考过程：None=不干预，False=尽量关闭。
+THINKING_MODE: ContextVar[bool | None] = ContextVar("thinking_mode", default=None)
+# 思考内容只用于进度展示；超过上限后不再转发，避免几十万字的思考把任务页撑爆。
+THINKING_CHAR_LIMIT = 20_000
 
 
 class IncompleteGenerationError(RuntimeError):
@@ -26,6 +30,17 @@ def emit_generation_event(event: str, **data) -> None:
 
 def has_generation_listener() -> bool:
     return GENERATION_EVENTS.get() is not None
+
+
+def thinking_request_params() -> dict:
+    """关闭深度思考时附加给兼容网关的参数。
+
+    DashScope／Qwen 兼容模式用 ``enable_thinking``；不识别该字段的网关通常会忽略，
+    个别会返回 400，由调用方回退重试。
+    """
+    if THINKING_MODE.get() is False:
+        return {"extra_body": {"enable_thinking": False}}
+    return {}
 
 def _value(item: Any, name: str, default: Any = None) -> Any:
     if isinstance(item, dict):
@@ -114,7 +129,8 @@ def collect_chat_text(response: Any) -> str:
     def record_thinking(text: str) -> None:
         nonlocal last_logged, thinking_characters, thinking_chunks
         if text:
-            emit_generation_event("thinking", text=text)
+            if thinking_characters < THINKING_CHAR_LIMIT:
+                emit_generation_event("thinking", text=text)
             thinking_characters += len(text)
             thinking_chunks += 1
             now = monotonic()

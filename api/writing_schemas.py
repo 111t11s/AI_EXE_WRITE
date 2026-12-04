@@ -40,6 +40,8 @@ class WritingInput(BaseModel):
     instruction: str = Field(default="", max_length=2000)
     # 可选模型配置 ID（GET /api/v1/models）；省略时使用主模型。
     model: str | None = Field(default=None, max_length=40)
+    # False = 请求模型尽量不输出思考过程（前端「深度思考」开关关闭时发送）。
+    thinking: bool | None = None
     # 用户从写作技法知识库选择的技法，最多 5 条。
     technique_ids: list[int] = Field(default_factory=list, max_length=5)
 

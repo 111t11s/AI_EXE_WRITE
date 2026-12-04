@@ -1,4 +1,4 @@
-import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -10,6 +10,9 @@ const labels = {genre: '小说类型', setting: '时代与背景', power_system:
   protagonist: '主角设定', goal: '主角目标', tone: '故事基调', length: '篇幅规划'};
 const modelStorageKey = 'aitxt.currentModel';
 const savedModelChoice = () => { try { return localStorage.getItem(modelStorageKey) || ''; } catch { return ''; } };
+const thinkingStorageKey = 'aitxt.thinking';
+// 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
+const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
 const pageSize = 15;
 // 正文创作的章节栏每页条数；比通用列表更小，便于配合“第 N / M 页”跳转。
 const chapterPageSize = 10;
@@ -40,7 +43,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
-  modelOptions: [], modelChoice: savedModelChoice(),
+  modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(),
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
@@ -74,6 +77,10 @@ const actions = (...items) => element('div', {class: 'actions'}, ...items);
 const stack = (...items) => element('div', {class: 'stack'}, ...items);
 const key = (name) => (sequence[name] = (sequence[name] ?? 0) + 1);
 const current = (name, token) => sequence[name] === token;
+
+// 这些前缀的接口都是生成类任务，支持「深度思考」开关（thinking 字段）。
+const generationPathPrefixes = ['/writing/', '/trends/', '/novel-analysis/', '/document-topics/'];
+const isGenerationPath = path => generationPathPrefixes.some(prefix => path.startsWith(prefix));
 
 async function api(path, {method = 'GET', data, filters} = {}) {
   const requestingToken = getAuthToken();
@@ -3735,7 +3742,11 @@ $('action-form').addEventListener('submit', async (event) => {
     let receipt;
     try {
       const payload = submitted.payload ? submitted.payload(data, form) : data;
-      const requestPayload = submitted.useModel && state.modelChoice ? {...payload, model: state.modelChoice} : payload;
+      let requestPayload = submitted.useModel && state.modelChoice ? {...payload, model: state.modelChoice} : payload;
+      // 关闭深度思考时，生成类任务都带上 thinking=false。
+      if (!state.thinking && isGenerationPath(submitted.taskPath || '')) {
+        requestPayload = {...requestPayload, thinking: false};
+      }
       receipt = submitted.taskPath ? await post(submitted.taskPath, requestPayload) : await submitted.send(requestPayload);
       if (account !== requestingAccount) return;
     }
@@ -4245,35 +4256,82 @@ async function batchDraftDialog() {
     return;
   }
   const selection = new Set();
-  const count = muted('已选择 0 章（最多 20 章，任务会按章号顺序执行）');
+  const BATCH_PAGE_SIZE = 20;
+  const BATCH_COLUMNS = 5;
+  let batchPage = 1;
+  const batchPages = Math.max(1, Math.ceil(planned.length / BATCH_PAGE_SIZE));
+  const count = muted('');
+  const grid = element('div', {class: 'batch-chapter-grid'});
+  const pager = element('nav', {class: 'batch-chapter-pager', 'aria-label': '待写章节分页'});
+  const updateCount = () => {
+    count.textContent = `已选择 ${selection.size} 章（最多 20 章，任务会按章号顺序执行）`;
+  };
+  const toggle = (row, checked) => {
+    if (checked) {
+      if (selection.size >= 20) {
+        notify('批量生成一次最多选择 20 章。', 'error');
+        return false;
+      }
+      selection.add(row.id);
+    } else {
+      selection.delete(row.id);
+    }
+    updateCount();
+    return true;
+  };
+  function renderBatchPage() {
+    const rows = planned.slice((batchPage - 1) * BATCH_PAGE_SIZE, batchPage * BATCH_PAGE_SIZE);
+    grid.replaceChildren(...rows.map(row => {
+      const box = element('input', {type: 'checkbox', name: 'chapter_ids', value: row.id,
+        checked: selection.has(row.id)});
+      box.addEventListener('change', () => {
+        if (!toggle(row, box.checked)) box.checked = false;
+      });
+      return element('label', {class: 'batch-chapter-tile',
+        title: `第 ${row.chapter_number} 章 · ${row.title || '未命名'}`},
+      box,
+      element('span', {class: 'batch-chapter-no'}, `第 ${row.chapter_number} 章`),
+      element('strong', {}, row.title || '未命名'));
+    }));
+    pager.replaceChildren(
+      button('上一页', () => { batchPage -= 1; renderBatchPage(); }, 'secondary', batchPage <= 1),
+      element('span', {class: 'batch-chapter-page'},
+        `第 ${batchPage} / ${batchPages} 页 · 共 ${planned.length} 章`),
+      button('下一页', () => { batchPage += 1; renderBatchPage(); }, 'secondary', batchPage >= batchPages),
+      button('本页全选', () => {
+        for (const row of rows) {
+          if (selection.size >= 20) { notify('批量生成一次最多选择 20 章。', 'error'); break; }
+          selection.add(row.id);
+        }
+        updateCount();
+        renderBatchPage();
+      }, 'secondary', rows.every(row => selection.has(row.id))),
+      button('清空已选', () => {
+        selection.clear();
+        updateCount();
+        renderBatchPage();
+      }, 'secondary', !selection.size));
+  }
+  updateCount();
+  renderBatchPage();
   const choices = element('fieldset', {class: 'reuse-characters'},
-    element('legend', {}, '选择待写章节'), count,
-    ...planned.map(row => element('label', {class: 'reuse-character'},
-      element('input', {type: 'checkbox', name: 'chapter_ids', value: row.id,
-        change: event => {
-          if (event.target.checked && selection.size >= 20) {
-            event.target.checked = false;
-            notify('批量生成一次最多选择 20 章。', 'error');
-            return;
-          }
-          if (event.target.checked) selection.add(row.id); else selection.delete(row.id);
-          count.textContent = `已选择 ${selection.size} 章（最多 20 章，任务会按章号顺序执行）`;
-        }}),
-      element('span', {}, element('strong', {}, `第 ${row.chapter_number} 章 · ${row.title || '未命名'}`),
-        muted(row.summary || '暂无章节摘要')))));
+    element('legend', {}, `选择待写章节（每行 ${BATCH_COLUMNS} 个，每页 ${BATCH_PAGE_SIZE} 个）`),
+    count, grid, pager);
   openAction({title: '批量生成正文',
     description: `从已有章节规划中选择多章，系统会先按章号生成并保存全部正文，再统一分析和更新各章人物进展。AI 会为每章分别选择参考技法。`,
-    submit: '后台开始批量写作', fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField],
+    submit: '后台开始批量写作', wide: true,
+    fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField],
     extra: element('div', {}, choices, element('p', {class: 'notice'}, '参考技法由 AI 按每章规划自动选择，不需要手动勾选。')),
     useModel: true,
     taskPath: `/writing/projects/${projectId}/chapters/batch-draft/tasks`,
-    payload: (data, form) => {
-      const ids = form.getAll('chapter_ids').map(Number);
+    payload: data => {
+      const ids = [...selection];
       if (!ids.length) throw new Error('请至少选择一章。');
       if (ids.length > 20) throw new Error('一次最多选择 20 章。');
       return {...data, chapter_ids: ids};
     }});
 }
+
 
 function reviewDialog(chapter) {
   openAction({title: '审读本章', description: '检查世界规则、人物动机、前文衔接和章节目标。审读只给建议，不会修改正文。',
@@ -4361,6 +4419,8 @@ function syncModelPicker() {
   if (!values.includes(state.modelChoice)) state.modelChoice = values[0] || '';
   select.value = state.modelChoice;
   select.disabled = choices.length < 2;
+  const thinking = $('thinking-toggle');
+  if (thinking) thinking.checked = state.thinking;
 }
 
 const worldTemplateFieldDefs = [
@@ -4831,6 +4891,14 @@ $('save-world-template').onclick = saveWorldTemplate;
 $('current-model').addEventListener('change', event => {
   state.modelChoice = event.target.value;
   try { localStorage.setItem(modelStorageKey, state.modelChoice); } catch { /* Storage is optional. */ }
+});
+$('thinking-toggle').checked = state.thinking;
+$('thinking-toggle').addEventListener('change', event => {
+  state.thinking = event.target.checked;
+  try { localStorage.setItem(thinkingStorageKey, state.thinking ? 'on' : 'off'); } catch { /* Storage is optional. */ }
+  notify(state.thinking
+    ? '已开启深度思考：模型可以输出思考过程。'
+    : '已关闭深度思考：后续生成请求要求模型不输出思考过程（网关不支持时会自动忽略）。');
 });
 
 const accountDialog = $('account-dialog');

@@ -1,4 +1,4 @@
-"""持续收集小说设定，并在确认后生成世界观和大纲。"""
+﻿"""持续收集小说设定，并在确认后生成世界观和大纲。"""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import httpx
-from openai import APIConnectionError, APIStatusError, APITimeoutError, OpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, BadRequestError, OpenAI
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
-from agents.llm_streaming import collect_chat_text, emit_generation_event, has_generation_listener
+from agents.llm_streaming import (collect_chat_text, emit_generation_event, has_generation_listener,
+                                   thinking_request_params)
 from agents.mcp.worldbuilding import NovelToolError, call_world_tool, crewai_world_tools, worldbuilding_session
 from agents.outline_skills import OutlineSkillError, outline_skill_prompt
 from agents.prose_skills import ProseSkillError
@@ -452,7 +453,15 @@ class WorldbuildingAssistant:
                     {"role": "user", "content": prompt},
                 ],
             }
-            completion = client.chat.completions.create(**request, stream=True)
+            extra = thinking_request_params()
+            try:
+                completion = client.chat.completions.create(**request, **extra, stream=True)
+            except BadRequestError as exc:
+                if extra and "enable_thinking" in str(exc).lower():
+                    logger.warning("模型网关不支持 enable_thinking 参数，本次忽略深度思考开关")
+                    completion = client.chat.completions.create(**request, stream=True)
+                else:
+                    raise
             return collect_chat_text(completion)
 
     @staticmethod

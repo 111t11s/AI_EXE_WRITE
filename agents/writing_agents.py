@@ -1,12 +1,13 @@
-﻿"""CrewAI specialists for outlining, chapter planning, drafting and review."""
+"""CrewAI specialists for outlining, chapter planning, drafting and review."""
 
 import json
 from dataclasses import dataclass
 
-from openai import APIStatusError, OpenAI
+from openai import APIStatusError, BadRequestError, OpenAI
 from pydantic import BaseModel, ValidationError
 
-from agents.llm_streaming import IncompleteGenerationError, collect_chat_text, has_generation_listener
+from agents.llm_streaming import (IncompleteGenerationError, collect_chat_text, has_generation_listener,
+                                    thinking_request_params)
 from agents.mcp.worldbuilding import crewai_tools
 from agents.outline_skills import outline_skill_prompt
 from agents.prose_skills import opening_skill_prompt, prose_skill_prompt
@@ -473,7 +474,21 @@ def _request_without_tools(*, model, api_key, base_url, timeout, role, prompt) -
                 {"role": "user", "content": prompt},
             ],
         }
-        completion = client.chat.completions.create(**request, stream=True)
+        extra = thinking_request_params()
+
+        def create(stream: bool):
+            nonlocal extra
+            try:
+                return client.chat.completions.create(**request, **extra, stream=stream)
+            except BadRequestError as exc:
+                # 个别网关不认 enable_thinking，去掉该参数重试一次，不让开关把请求打挂。
+                if extra and "enable_thinking" in str(exc).lower():
+                    logger.warning("模型网关不支持 enable_thinking 参数，本次忽略深度思考开关")
+                    extra = {}
+                    return client.chat.completions.create(**request, stream=stream)
+                raise
+
+        completion = create(True)
         try:
             return collect_chat_text(completion)
         except IncompleteGenerationError as exc:
@@ -481,7 +496,7 @@ def _request_without_tools(*, model, api_key, base_url, timeout, role, prompt) -
                 raise
             # 部分兼容网关会忽略 stream=true 或只返回空 SSE；改用一次非流式请求。
             logger.warning("模型流式返回空内容，改用非流式重试：任务=%s，模型=%s", role.title, model)
-            fallback = client.chat.completions.create(**request, stream=False)
+            fallback = create(False)
             return collect_chat_text(fallback)
 
 

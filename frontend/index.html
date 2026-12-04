@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=plan-range-20261204">
-  <script src="/runtime-config.js?v=plan-range-20261204"></script>
+  <link rel="stylesheet" href="/workbench.css?v=thinking-20261205">
+  <script src="/runtime-config.js?v=thinking-20261205"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=plan-range-20261204",
-      "/api-client.js": "/api-client.js?v=plan-range-20261204",
-      "/generation-stream.js": "/generation-stream.js?v=plan-range-20261204"
+      "/workbench.js": "/workbench.js?v=thinking-20261205",
+      "/api-client.js": "/api-client.js?v=thinking-20261205",
+      "/generation-stream.js": "/generation-stream.js?v=thinking-20261205"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=plan-range-20261204"></script>
+  <script defer src="/bootstrap.js?v=thinking-20261205"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -27,6 +27,9 @@
   <div class="shell" id="app-shell" hidden>
     <aside class="rail" aria-label="项目书架">
       <header class="brand"><span class="brand-mark" aria-hidden="true">墨</span><div class="brand-title"><strong>墨间</strong><small>小说工作台</small></div><label class="rail-model-control" id="current-model-control"><span class="sr-only">当前模型</span><select id="current-model" aria-label="当前模型" disabled></select></label></header>
+      <label class="rail-thinking" id="thinking-control" title="关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略">
+        <input type="checkbox" id="thinking-toggle"> 深度思考
+      </label>
       <div class="account-bar"><span id="account-name"></span><span class="account-actions"><button type="button" class="account-logout" id="account-password-change">修改密码</button><button type="button" class="account-logout" id="account-logout">退出账号</button></span></div>
       <a class="button secondary public-library-link" href="/public.html" target="_blank" rel="noopener">公共书架 ↗</a>
       <button class="button primary new-project" type="button" id="new-project"><span aria-hidden="true">＋</span> 新建小说</button>
