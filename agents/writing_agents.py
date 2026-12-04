@@ -1,4 +1,4 @@
-"""CrewAI specialists for outlining, chapter planning, drafting and review."""
+﻿"""CrewAI specialists for outlining, chapter planning, drafting and review."""
 
 import json
 from dataclasses import dataclass
@@ -13,7 +13,7 @@ from agents.prose_skills import opening_skill_prompt, prose_skill_prompt
 from agents.consistency_skills import consistency_skill_prompt
 from agents.chapter_conformance_skills import chapter_conformance_skill_prompt
 from agents.webnovel_skills import webnovel_skill_prompt
-from api.writing_schemas import (ChapterContentDraft, ChapterPlanDraft, OutlineDraft, ReviewReport, ChapterConformanceReport,
+from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDraft, OutlineDraft, ReviewReport, ChapterConformanceReport,
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
@@ -186,6 +186,18 @@ PLAN = WritingRole(
     "优先让一条伏笔跨 2—3 个章节形成“截断式埋下—强化—回收”，没有伏笔的章节保持空数组。"
     "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。",
     ChapterPlanDraft, CHAPTER_TOOLS,
+)
+PLAN_CHAPTER = WritingRole(
+    "章节规划师（逐章）",
+    "本卷章节总数已按目标字数预先确定，本次只规划其中一章。chapter_plan 给出 index（本章在本卷内的序号，从 1 开始）、"
+    "total（本卷总章数）和 chapter_number（全书章号）；previous_chapters 是前几章已经规划好的标题与摘要。"
+    "结合 volume_plan、plot_beats、volume_characters 与 foreshadows，只输出这一章的 ChapterPlan 对象。"
+    "summary 采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（约 200—500 字），"
+    "再写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】或【承／转／合…】；不要单独写“伏笔：”说明行。"
+    "按 character_id 只选择本章真正出场的角色，不编造 ID；继续埋设或强化已有伏笔用 foreshadow_ids，回收用 consume_foreshadow_ids，"
+    "新线索写入 new_foreshadows（title、category、summary、details、payoff、scope），同一条伏笔不能在同一章既埋设又回收。"
+    "不要重复 previous_chapters 已经写过的内容，也不要把整卷剧情压进一章：本章只完成本卷剧情节点中属于它的一段推进。",
+    ChapterPlan, CHAPTER_TOOLS,
 )
 TECHNIQUE_SELECTOR = WritingRole(
     "写作技法选配师",
@@ -527,7 +539,7 @@ def generate(role: WritingRole, context: dict, profile=None) -> BaseModel:
             chapter_number=(context.get("chapter") or {}).get("chapter_number"),
             rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH, DRAFT_LENGTH_FIX), continuation=role is DRAFT_CONTINUE)
     foundation_mode = {
-        OUTLINE: "outline", OUTLINE_REWRITE: "outline", PLAN: "plan",
+        OUTLINE: "outline", OUTLINE_REWRITE: "outline", PLAN: "plan", PLAN_CHAPTER: "plan",
         CORE_CHARACTERS: "characters", SUPPORTING_CHARACTERS: "characters", CHARACTER_PROFILES: "characters",
         DRAFT: "draft", DRAFT_REWRITE: "rewrite", DRAFT_POLISH: "polish", DRAFT_CONTINUE: "continue",
         DRAFT_LENGTH_FIX: "rewrite",

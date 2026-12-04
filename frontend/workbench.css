@@ -532,3 +532,24 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .topline-slot .button.primary{background:linear-gradient(110deg,#7855e8,#643fd0)}
 .topline-slot .button.primary:hover:enabled{background:linear-gradient(110deg,#8869ed,#704bd8)}
 .topline-slot .button:disabled{opacity:.5}
+
+/* 任务中心控件紧凑化（2026-12-04）：筛选与操作按钮整体缩小，小说目录列变窄 */
+.task-center-layout{grid-template-columns:minmax(92px,112px) minmax(0,1fr);gap:10px}
+.task-filter-group{padding:6px 7px;gap:4px;border-width:1px}
+.task-filter-label{font-size:.72rem;line-height:1.2}
+.task-category-filters,.task-status-filters,.task-project-filters{gap:5px}
+.task-category-filters{padding-bottom:6px}
+.task-center-main .button{min-height:28px;padding:3px 9px;font-size:.76rem}
+.task-category-filters .button,.task-status-filters .button{border-radius:999px}
+.task-project-filters .button{justify-content:flex-start;text-align:left;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:1.5}
+.task-row{padding:10px 12px;gap:10px}
+.task-row strong{font-size:.84rem}
+.task-row p{font-size:.76rem}
+.task-row .actions{gap:5px}
+.task-row-progress{margin:7px 0 4px}
+.task-panel-body{gap:8px}
+.task-list{gap:8px}
+.task-list-description{font-size:.8rem}
+.task-pagination{padding-top:8px}
+.task-pagination .button{min-height:26px;padding:2px 8px;font-size:.74rem}
+.task-pagination select{padding:3px 6px;font-size:.74rem}

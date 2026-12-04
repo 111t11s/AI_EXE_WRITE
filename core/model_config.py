@@ -24,6 +24,7 @@ class ModelConfig:
             **self.set_deepsee_model(),
             **self.set_gpt_model(),
             **self.set_gemini_model(),
+            **self.set_qwen_model()
         }
         if sum(bool(model["main_model"]) for model in models.values()) != 1:
             raise ValueError("模型清单必须且只能有一个 main_model")
@@ -101,4 +102,24 @@ class ModelConfig:
                 "api_key": api_key,
                 "main_model": False,
             },
+        }
+
+    def set_qwen_model(self) -> dict[str, dict[str, Any]]:
+        api_key = self._setting("QWEN_API_KEY")
+        base_url = self._setting("QWEN_BASE_URL")
+        return {
+            "QWEN_3.8_FLASH": {
+                "label": "QWEN 3.8 Flash",
+                "base_url": base_url,
+                "model_name": "qwen3.8-flash",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "GLM_5.4":{
+                "label": "QWEN 5.4 GLM",
+                "base_url": base_url,
+                "model_name": "glm-5.4",
+                "api_key": api_key,
+                "main_model": False,
+            }
         }

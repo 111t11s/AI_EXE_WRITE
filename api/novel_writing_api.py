@@ -22,8 +22,9 @@ from api.ownership import require_resource
 from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_session
 from api.novel_crud_api import Database, get_row, response_row
 from api.novel_schemas import RowId
-from api.novel_writing_store import (character_name_key, next_volume_number, outline_volume_number,
-                                     require_empty_plan, save_chapter_plan, save_draft, save_outline, save_world_draft)
+from api.novel_writing_store import (character_name_key, clean_chapter_summary, next_volume_number,
+                                     outline_volume_number, require_empty_plan, save_chapter_plan, save_draft,
+                                     save_outline, save_planned_chapter, save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
@@ -722,6 +723,47 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     return receipt
 
 
+PLAN_ATTEMPTS = 2
+
+
+async def plan_single_chapter(context, index, total, start_chapter, previous, payload, hint=""):
+    """只规划一章；返回 (item, problem)，problem 为 None 表示通过校验。"""
+    request = payload
+    if hint:
+        request = payload.model_copy(update={
+            "instruction": f"{payload.instruction}\n上一次输出未通过校验：{hint}".strip()})
+    chapter_context = {
+        **context,
+        "chapter_plan": {"index": index, "total": total, "chapter_number": start_chapter + index - 1},
+        "previous_chapters": previous,
+    }
+    try:
+        item = await generate(agents.PLAN_CHAPTER, chapter_context, request)
+    except HTTPException as exc:
+        return None, str(exc.detail)
+    if not (item.title or "").strip():
+        return None, "章节标题为空"
+    if not clean_chapter_summary(item.summary).strip():
+        return None, "章节规划摘要为空"
+    return item, None
+
+
+def volume_chapter_numbers(engine, volume_id):
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        return sorted(int(value) for value in connection.scalars(
+            select(chapter.c.chapter_number).where(chapter.c.volume_id == volume_id)).all())
+
+
+def missing_chapter_numbers(engine, volume_id, total):
+    """本卷已有章节区间内的缺号：按「首个已存在章号 + 预规划章数」推算应有范围。"""
+    numbers = volume_chapter_numbers(engine, volume_id)
+    if not numbers:
+        return {"first": None, "missing": []}
+    intended = set(range(numbers[0], numbers[0] + max(1, int(total))))
+    return {"first": numbers[0], "missing": sorted(intended - set(numbers))}
+
+
 @router.post("/volumes/{volume_id}/chapter-plan", response_model=ChapterPlanReceipt, status_code=201, summary="生成并保存分卷的章节规划")
 async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_outline_volume", volume_id, user.id)
@@ -734,13 +776,73 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         next_number = None
     context = await load_context(plan_context, volume_id, payload.start_chapter, next_number)
     context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
-    artifact = await generate(agents.PLAN, context, payload)
-    allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80}
-    if not (allowed["min"] <= len(artifact.chapters) <= allowed["max"]):
-        raise HTTPException(
-            502, f"本卷目标字数对应 {allowed['min']}—{allowed['max']} 章，模型返回 {len(artifact.chapters)} 章，结果未保存")
-    emit_generation_event("status", message="整卷章节规划校验通过，正在保存…")
-    return await run_in_threadpool(save_chapter_plan, engine, context["project"]["id"], volume_id, payload.start_chapter, artifact)
+    allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80, "target": None}
+    total = int(allowed.get("target") or 0)
+    if not total:
+        # 没有字数预算的分卷：沿用整卷一次生成，保持旧行为。
+        artifact = await generate(agents.PLAN, context, payload)
+        if not (allowed["min"] <= len(artifact.chapters) <= allowed["max"]):
+            raise HTTPException(
+                502, f"本卷目标字数对应 {allowed['min']}—{allowed['max']} 章，模型返回 {len(artifact.chapters)} 章，结果未保存")
+        emit_generation_event("status", message="整卷章节规划校验通过，正在保存…")
+        return await run_in_threadpool(
+            save_chapter_plan, engine, context["project"]["id"], volume_id, payload.start_chapter, artifact)
+
+    total = max(int(allowed["min"]), min(int(allowed["max"]), total))
+    if payload.fill_gaps:
+        info = await run_in_threadpool(missing_chapter_numbers, engine, volume_id, total)
+        if info["first"] is None:
+            return ChapterPlanReceipt(project_id=project_id, volume_id=volume_id, chapters=[],
+                                      warnings=["本卷还没有规划章节，请使用「规划整卷章节」。"])
+        numbers = info["missing"]
+        if not numbers:
+            return ChapterPlanReceipt(project_id=project_id, volume_id=volume_id, chapters=[],
+                                      warnings=["本卷已有章节没有缺号，无需补齐。"])
+        first_number = info["first"]
+        emit_generation_event("status", message=f"本卷缺 {len(numbers)} 章，开始逐章补齐（全书第 "
+                                                f"{numbers[0]}—{numbers[-1]} 章）…")
+        action = "补齐"
+    else:
+        numbers = [payload.start_chapter + index for index in range(total)]
+        first_number = payload.start_chapter
+        emit_generation_event("status", message=f"本卷目标字数对应 {total} 章，开始逐章规划…")
+        action = "规划"
+    entries, warnings, previous, linked_total = [], [], [], 0
+    for number in numbers:
+        index = number - first_number + 1
+        emit_generation_event("status", message=f"正在{action}第 {index}/{total} 章（全书第 {number} 章）…")
+        item, problem = await plan_single_chapter(
+            context, index, total, first_number, previous, payload)
+        for attempt in range(2, PLAN_ATTEMPTS + 1):
+            if item is not None:
+                break
+            emit_generation_event("status", message=f"第 {number} 章未通过校验（{problem}），正在重试（第 {attempt} 次）…")
+            item, problem = await plan_single_chapter(
+                context, index, total, first_number, previous, payload, hint=problem or "")
+        if item is None:
+            warnings.append(f"第 {number} 章：{problem or '模型没有返回可用规划'}")
+            emit_generation_event("status", message=f"第 {number} 章未能通过校验，已跳过，继续下一章…")
+            continue
+        try:
+            entry, linked = await run_in_threadpool(save_planned_chapter, engine, project_id, volume_id, number, item)
+        except HTTPException as exc:
+            warnings.append(f"第 {number} 章：{exc.detail}")
+            emit_generation_event("status", message=f"第 {number} 章保存失败（{exc.detail}），已跳过…")
+            continue
+        entries.append(entry)
+        linked_total += linked
+        previous = [*previous, {"chapter_number": number, "title": entry["title"],
+                                "summary": clean_chapter_summary(item.summary)[:300]}]
+        # 本章可能新建了伏笔，后面的章节需要能看到。
+        context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
+        emit_generation_event("status", message=f"第 {number} 章已保存（{len(entries)}/{len(numbers)}）。")
+    if not entries:
+        reason = warnings[0] if warnings else "模型没有返回可用规划"
+        raise HTTPException(502, f"本卷 {len(numbers)} 章均未通过校验，未保存任何章节：{reason}")
+    emit_generation_event("status", message=f"章节规划完成：已保存 {len(entries)}/{len(numbers)} 章。")
+    return ChapterPlanReceipt(project_id=project_id, volume_id=volume_id, chapters=entries,
+                              foreshadow_count=linked_total, failed_count=len(warnings),
+                              warnings=warnings[:10])
 
 
 async def auto_select_techniques(engine, user, context, payload, categories):

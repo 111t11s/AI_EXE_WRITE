@@ -58,6 +58,10 @@
 python tools/build_android.py --bootstrap
 ```
 
+> ⚠️ 本机终端是 **Windows PowerShell 5.1**：**不支持 `&&`**（会报"不是有效语句分隔符"）。多命令请分行写或用 `;`；
+> `&&` 只适用于服务器上的 bash。**`git push` 需要在你的交互式终端里执行**——凭据管理器在非交互环境取不到密钥，
+> 会报 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`；本地 commit 不受影响。
+
 ## 4. 代码约定（违反会出问题）
 
 - **数据库**：SQLAlchemy Core + 绑定参数，禁止拼接用户输入；异常交给 `api/database.py` 的 `transaction()` 翻译成 HTTP 码，不要自己 try/except 数据库错误；一次函数调用一个事务。

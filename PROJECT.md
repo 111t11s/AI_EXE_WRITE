@@ -110,7 +110,7 @@ FastAPI app (main.py)
 | 文件 | 职责 |
 |---|---|
 | `config.py` | Pydantic Settings，`.env` 驱动；HOST/PORT/DB_*/模型密钥/日志/请求限额/CORS/`AUTH_SESSION_HOURS` |
-| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Gemini 三家共 8 个档位，强制"恰好一个 `main_model`"（当前 `GPT_6LUNA`），密钥只从环境变量注入 |
+| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Gemini/Qwen 四家共 9 个档位，强制"恰好一个 `main_model`"（当前 `GPT_6LUNA`），密钥只从环境变量注入 |
 | `models.py` | 把模型清单转成 `ModelProfile`；`resolve_profile(id)` 解析档位、`default_profile_id()` 回退主模型、`safe_error_reason()` 脱敏 `sk-*` |
 | `identity.py` | ContextVar `AUTH_TOKEN`，把当前用户令牌传给 MCP 子进程 |
 | `app_logging.py` | 单例日志、轮转、JSON 格式、请求 ID、`configure_external_logging()` |
@@ -305,7 +305,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 2 | 生成/重写世界观 | `POST /writing/projects/{id}/world/generate/tasks` | `novel_world`（新版本，旧版保留） | 结构化模板 5 板块；`is_current` 互斥 |
 | 3 | 生成一卷大纲 | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
 | 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks` | `novel_character`、`novel_volume_character` | 数量由 AI 定；同名/人数/复用 ID 校验失败整批不保存 |
-| 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数必须落在按字数算出的区间；章号全书唯一，默认取 `max+1` |
+| 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数由分卷字数预算预规划（`chapter_plan_range.target`），**逐章生成 → 校验 → 保存**；单章失败重试 2 次后跳过，不影响整卷；`fill_gaps=true` 时只补本卷缺号（已有章节保留）；无预算的分卷仍整卷一次生成；章号全书唯一，默认取 `max+1` |
 | 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content`（状态 draft） | 正文 100–30000 字符；技能自动选最多 5 条技法；**生成后按分卷预算校验字数，超出区间自动修复（见下）** |
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
 | 8 | 审读 | `POST /writing/chapters/{id}/review/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文 |
@@ -439,7 +439,7 @@ description: <中文一句话>
 
 ### 10.5 模型调用
 
-- `core/model_config.py` 定义 8 个档位，强制恰好一个 `main_model`（当前 `GPT_6LUNA`）；profile id 是小写键名（`gpt_6luna`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
+- `core/model_config.py` 定义 9 个档位，强制恰好一个 `main_model`（当前 `GPT_6LUNA`）；profile id 是小写键名（`gpt_6luna`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
 - 请求体可选 `model`，省略用主模型；未配置密钥在调用前就失败（不浪费一次生成）。
 - `agents/llm_streaming.py` **不管重试、超时、temperature**：超时来自 `ModelProfile.timeout`（默认 120 s），重试在调用方（`max_retries=0`，仅在"空内容/只有思考"时回退一次非流式；工具返回 5xx 时回退无工具请求）。未设置 `max_tokens`。
 
@@ -526,7 +526,7 @@ description: <中文一句话>
 
 | 功能 | 接口 | 要点 |
 |---|---|---|
-| 文件选题 | `POST /document-topics/analyze/tasks` | 上传 TXT/MD/DOCX（≤5 个，单个 10 MB，合计约 6 万字）或粘贴（≤25000 字）；产出 3–5 个可写方案；结果可"用此题材新建小说"预填表单 |
+| 文件选题 | `POST /document-topics/analyze/tasks` | 上传 TXT/MD/DOCX（≤5 个，单个 10 MB，合计约 6 万字）或粘贴（≤25000 字）；产出 3–5 个可写方案；推荐卡「用此题材新建小说」会打开**世界观构造**并把方案拆解进模板：书名→标题、一句话梗概→核心概念、金手指/话题点→最特殊之处、类型/基调/时代背景→同名字段、力量体系→超凡力量、篇幅→预期字数；其余空字段由 AI 拆解任务补全（`/novel-assistant/world-template/parse/tasks`），只填空、不覆盖已填 |
 | 设定补全 | `POST /document-topics/expand/tasks` | 把输入当既定设定补全世界观，不重写核心概念 |
 | 小说拆解 | `POST /novel-analysis/analyze/tasks` | 五维提取技法（人物/职介/世界/剧情/文笔），每卡带原文证据；固定五维之外的新写法进 `app_analysis_candidate` 等审核 |
 | 技法库 | `GET /novel-analysis/techniques` | 审核通过的技法按世界观构造/大纲/正文三类使用 |
@@ -545,13 +545,17 @@ description: <中文一句话>
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 应用配置 | `.env` → `core/config.py` | HOST/PORT、DB_*、日志、CORS、`AUTH_REGISTRATION_ENABLED`、`AUTH_SESSION_HOURS`（默认 720 h） |
-| 模型清单 | `core/model_config.py`（**只此一处**） | 8 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 3.8 Flash/4 Argon；`main_model` 必须恰好 1 个 |
-| 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`GEMINI_*` |
+| 模型清单 | `core/model_config.py`（**只此一处**） | 9 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 3.8 Flash/4 Argon、Qwen 3.8 Flash；`main_model` 必须恰好 1 个 |
+| 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`GEMINI_*`、`QWEN_*` |
 | 榜单来源 | `.env` `TREND_NOVEL_SOURCE_URLS`（`网站名\|URL` 逗号分隔）+ `TREND_CACHE_MINUTES`（30）、`TREND_TIMEOUT`（8） | 仅热点选题使用 |
 | MCP 自调用 | `AITXT_API_BASE_URL`、`AITXT_AUTH_TOKEN` | 默认由 `main.py` 按端口生成；MCP 超时 300 s |
 | 请求限额 | `MAX_TOKENS`(4096)、`REQUEST_TIMEOUT`(120) | 注意 `MAX_TOKENS` 当前未用于生成请求 |
 
 `.env.example` 在 `deployment/.env.example`；仓库根的 `.env.bak` **已被 git 跟踪**（见 §16）。
+
+**接入新模型提供方三步**（少任一步都会「配了却看不到」）：`core/config.py` 加 `XXX_API_KEY`/`XXX_BASE_URL` 字段 → `core/model_config.py` 写 `set_xxx_model()` → 在 `get_model()` 里 `**self.set_xxx_model()` 合并。`/api/v1/models` 只返回密钥、地址、模型名都非空的档位。
+
+**模型调用 401 的排查**：`invalid_api_key` 是上游拒绝凭据，不是代码问题（`Authorization: Bearer <key>` 与 `/compatible-mode/v1/chat/completions` 由 `ModelProfile.connection()` 生成）。先确认 key 与端点同账号/同业务空间（阿里云专属部署 `*.maas.aliyuncs.com` 的 key 不能用于公有 `dashscope.aliyuncs.com`，反之亦然），再确认 `model_name` 与网关一致；用 httpx/curl 直连同一 URL 可复现。
 
 ---
 
@@ -559,8 +563,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 45 个 `test_*.py`，约 611 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（620 例）。
+- `tests/` 46 个 `test_*.py`，约 618 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
 ### 14.2 隔离手法（写新测试照抄）

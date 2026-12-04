@@ -756,7 +756,8 @@ function taskCenterView() {
     taskProjectOptions().map(([id, title]) => {
       const count = projectCounts[id] || 0;
       return element('button', {type: 'button', class: 'button secondary', 'data-task-project': id,
-        'aria-pressed': String(String(projectId) === String(id)), click: () => openTasks(category, id)},
+        'aria-pressed': String(String(projectId) === String(id)), title: `${title}（${count} 项任务）`,
+        click: () => openTasks(category, id)},
       `${title}（${count}）`);
     }));
   const statuses = [['running', '生成中'], ['all', '全部状态'], ['completed', '已完成'], ['failed', '未完成']];
@@ -873,7 +874,14 @@ function renderTaskResult(job, result) {
       result.persistence?.outline_id && result.persistence?.character_ids?.length >= 2 ?
         '世界观、初始大纲、男女主及第一卷阶段档案已保存。' : '生成已完成，请核对世界观、大纲和角色的保存状态。';
     if (job.kind === 'outline') message = `大纲 v${result.version_no} 已保存，共 ${result.volume_ids.length} 卷。`;
-    if (job.kind === 'plan') message = `已保存 ${result.chapters.length} 个计划章节。`;
+    if (job.kind === 'plan') {
+      message = result.chapters.length ? `已保存 ${result.chapters.length} 个计划章节。` : '本次没有新增章节。';
+      if (result.failed_count) {
+        message += ` 有 ${result.failed_count} 章未通过校验已跳过：${(result.warnings || []).join('；')}。可再次规划补齐。`;
+      } else if (result.warnings?.length) {
+        message += ` ${result.warnings.join('；')}`;
+      }
+    }
     if (job.kind === 'draft') {
       message = job.title?.startsWith('润色') ? `正文已润色并保存，共 ${result.word_count} 字。` :
         job.title?.startsWith('续写') ? `续写内容已追加，正文共 ${result.word_count} 字。` :
@@ -2936,8 +2944,82 @@ function trendReportView(report) {
   '选一条进入世界观模板，按模板新建小说。'), ...cards);
 }
 
+// 选题方案 → 世界观模板字段：能直接对上的先填好，剩下的交给 AI 拆解补空。
+function wordCountFromLabel(label) {
+  const text = String(label || '');
+  const range = text.match(/(\d+(?:\.\d+)?)\s*[-—~至到]\s*(\d+(?:\.\d+)?)\s*万/);
+  if (range) return Math.round((Number(range[1]) + Number(range[2])) / 2 * 10000 / 1000) * 1000;
+  const single = text.match(/(\d+(?:\.\d+)?)\s*(万|w|W|千)?/);
+  if (!single) return 0;
+  const unit = single[2];
+  const value = Number(single[1]);
+  if (!Number.isFinite(value) || value <= 0) return 0;
+  return Math.round((unit === '万' || unit === 'w' || unit === 'W' ? value * 10000 : value) / 1000) * 1000;
+}
+
+function trendTemplateDraft(idea) {
+  const draft = {
+    core_concept: idea.premise || '',
+    special_feature: idea.cheat || idea.discussion_hook || '',
+    genre: idea.genre || '',
+    tone: idea.tone || '',
+    era: idea.setting || '',
+    power_core: idea.power_system || '',
+  };
+  const target = wordCountFromLabel(idea.length);
+  if (target) draft.target_word_count = target;
+  return draft;
+}
+
+function trendIdeaText(idea) {
+  const lines = [
+    ['书名', idea.title], ['类型', idea.genre], ['篇幅', idea.length], ['基调', idea.tone],
+    ['一句话梗概', idea.premise], ['时代背景', idea.setting], ['力量体系', idea.power_system],
+    ['金手指', idea.cheat], ['主角设定', idea.protagonist], ['主角目标', idea.goal],
+    ['核心冲突', idea.core_conflict], ['话题点', idea.discussion_hook],
+    ['卖点', Array.isArray(idea.selling_points) ? idea.selling_points.join('；') : idea.selling_points],
+  ];
+  return lines.filter(([, value]) => value && String(value).trim())
+    .map(([label, value]) => `${label}：${value}`).join('\n');
+}
+
+async function enrichTrendTemplate(idea) {
+  const token = worldTemplateEnrichToken;
+  worldTemplateEnriching = true;
+  renderWorldTemplateDialog();
+  try {
+    const job = await post('/novel-assistant/world-template/parse/tasks',
+      {text: trendIdeaText(idea), ...(state.modelChoice ? {model: state.modelChoice} : {})});
+    recordJob(job);
+    const detail = await waitForTemplateJob(job.id);
+    if (token !== worldTemplateEnrichToken) return;
+    const template = detail.result?.template;
+    if (!template) return;
+    let merged = 0;
+    for (const [key, value] of Object.entries(template)) {
+      if (value == null) continue;
+      const text = String(value).trim();
+      if (!text || String(worldTemplateDraft[key] ?? '').trim()) continue;
+      worldTemplateDraft[key] = key === 'target_word_count' ? Number(text) || 0 : text;
+      merged += 1;
+    }
+    if (merged) notify(`已按选题补全 ${merged} 个模板字段，请核对后生成小说。`);
+  } catch (error) {
+    notify(`选题拆解未能完成：${error.message}；可先检查已填字段或手动补充。`, 'error', 6000);
+  } finally {
+    if (token === worldTemplateEnrichToken) {
+      worldTemplateEnriching = false;
+      renderWorldTemplateDialog();
+    }
+  }
+}
+
 function startFromTrend(idea) {
-  openWorldTemplateDialog();
+  openWorldTemplateDialog(trendTemplateDraft(idea), null, {
+    title: idea.title || '',
+    source: `来自选题「${idea.title || '未命名'}」：已按推荐方案拆解到模板字段，核对后再生成小说。`,
+  });
+  void enrichTrendTemplate(idea);
 }
 
 function consistencySuggestionDialog(report, index, adopt = false) {
@@ -3322,6 +3404,10 @@ function outlineVolumePane() {
   const chapters = state.volumeChapters;
   const planButton = chapters && !chapters.some(row => (row.content || '').trim())
     ? mutationButton('规划章节', () => planDialog(volume), 'primary', state.busy || state.worlds.length !== 1) : null;
+  // 本卷已有规划章节时，可以只补缺号，不重新规划已有章节。
+  const fillButton = chapters?.length && !chapters.some(row => (row.content || '').trim())
+    ? mutationButton('补齐未规划章节', () => fillGapsDialog(volume), 'secondary',
+      state.busy || state.worlds.length !== 1) : null;
   const wordRange = volume.target_word_min || volume.target_word_max
     ? `${volume.target_word_min || '未设'} — ${volume.target_word_max || '未设'} 字` : '';
   // 章节规划区间＝该卷已生成章节的章号范围；旧数据同样适用，无需回填。
@@ -3346,7 +3432,8 @@ function outlineVolumePane() {
           state.busy || state.worlds.length !== 1),
         mutationButton('生成已有角色阶段档案', () => characterProfileDialog(volume), 'secondary',
           state.busy || state.worlds.length !== 1),
-        planButton)),
+        planButton,
+        fillButton)),
     element('div', {class: 'chapter-main-body'}, stack(
       details(['分卷摘要', volume.summary], ['主角目标', volume.protagonist_goal], ['主要冲突', volume.main_conflict],
         ['高潮', volume.climax], ['结尾悬念', volume.ending_hook], ...planningDetails),
@@ -4017,6 +4104,22 @@ async function characterProfileDialog(preferredVolume = null, characterId = null
   openAction(options);
 }
 
+function fillGapsDialog(volume) {
+  const numbers = (state.volumeChapters || []).map(row => Number(row.chapter_number))
+    .filter(Number.isFinite).sort((left, right) => left - right);
+  const span = numbers.length ? `第 ${numbers[0]}—${numbers[numbers.length - 1]} 章` : '本卷';
+  openAction({
+    title: '补齐未规划章节',
+    description: `只补${span}区间里缺号的章节，已有章节原样保留、不会被重写。`
+      + '若缺号出现在末尾（最后几章失败），补齐不会自动延伸到区间之后，需要时请用「规划章节」往后追加。',
+    submit: '后台补齐',
+    fields: [noteField],
+    useModel: true,
+    taskPath: `/writing/volumes/${volume.id}/chapter-plan/tasks`,
+    payload: data => ({...data, fill_gaps: true}),
+  });
+}
+
 async function planDialog(volume) {
   const page = state.page;
   let start = page && !page.has_more ? Math.min((page.items.at(-1)?.chapter_number ?? 0) + 1, 4294967295) : 1;
@@ -4274,6 +4377,9 @@ const worldTemplateFieldDefs = [
 let worldTemplateDraft = {};
 let worldTemplateMode = 'progressive';
 let worldTemplateAnalyzing = false;
+let worldTemplateSource = '';
+let worldTemplateEnrichToken = 0;
+let worldTemplateEnriching = false;
 const worldTemplateDialog = $('world-template-dialog');
 const novelPlanDialog = $('novel-plan-dialog');
 const createWorkDialog = $('create-work-dialog');
@@ -4320,16 +4426,18 @@ function renderWorldTemplateDialog() {
   }));
   const filled = worldTemplateFieldDefs.filter(field => String(worldTemplateDraft[field.name] ?? '').trim()).length;
   $('world-template-error').hidden = true;
-  $('world-template-analyze-status').textContent = worldTemplateAnalyzing ? 'AI 正在理解全文并拆解…' : '';
+  $('world-template-analyze-status').textContent = worldTemplateAnalyzing ? 'AI 正在理解全文并拆解…'
+    : (worldTemplateEnriching ? 'AI 正在按选题补全剩余字段…' : '');
   $('world-template-analyze').disabled = worldTemplateAnalyzing;
   $('save-world-template').disabled = worldTemplateAnalyzing;
   const requiredCount = worldTemplateFieldDefs.filter(field => field.required).length;
   $('world-template-title').textContent = `世界观构造 · 已填写 ${filled} 项 · 核心 ${requiredCount} 项必填`;
   const plan = state.novelPlan;
-  $('world-template-plan').hidden = !plan;
-  $('world-template-plan').textContent = plan
+  const note = plan
     ? `预规划：${plan.title} · 目标 ${Number(plan.target).toLocaleString()} 字 · ${plan.range} · ${plan.tagline}`
-    : '';
+    : worldTemplateSource;
+  $('world-template-plan').hidden = !note;
+  $('world-template-plan').textContent = note || '';
 }
 
 const NOVEL_PLANS = [
@@ -4578,14 +4686,17 @@ async function submitCreateWork(event) {
   }
 }
 
-function openWorldTemplateDialog(initialTemplate = null, plan = null) {
+function openWorldTemplateDialog(initialTemplate = null, plan = null, options = {}) {
   if (state.busy) return;
   state.novelPlan = plan || null;
   worldTemplateDraft = {...(initialTemplate || {})};
   if (plan) worldTemplateDraft.target_word_count = plan.target;
   worldTemplateMode = 'progressive';
   worldTemplateAnalyzing = false;
-  $('novel-title').value = '';
+  // 新开一次就作废上一次的选题拆解，避免结果落到新表单里。
+  worldTemplateEnrichToken += 1;
+  worldTemplateSource = options.source || '';
+  $('novel-title').value = options.title || '';
   $('world-template-text').value = '';
   renderWorldTemplateDialog();
   worldTemplateDialog.showModal();

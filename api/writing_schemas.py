@@ -106,6 +106,8 @@ class ChapterPlanRequest(WritingInput):
     # Retained for old clients; planning now derives the whole-volume length
     # from the volume word budget and the 2500–3500 character target.
     chapter_count: int | None = Field(default=None, ge=1, le=80)
+    # 只补齐本卷已有章节区间内的缺号，不重新规划已有章节。
+    fill_gaps: bool = False
 
 
 class DraftRequest(WritingInput):
@@ -850,6 +852,9 @@ class ChapterPlanReceipt(BaseModel):
     volume_id: RowId
     chapters: list[ChapterPlanEntry]
     foreshadow_count: int = 0
+    # 逐章规划时未通过校验、已跳过的章节数；为空表示整卷一次规划成功。
+    failed_count: int = 0
+    warnings: list[str] = Field(default_factory=list)
 
 
 class DraftReceipt(BaseModel):
