@@ -1,4 +1,4 @@
-﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -895,6 +895,7 @@ function renderTaskResult(job, result) {
       message = job.title?.startsWith('润色') ? `正文已润色并保存，共 ${result.word_count} 字。` :
         job.title?.startsWith('续写') ? `续写内容已追加，正文共 ${result.word_count} 字。` :
           `正文已保存，共 ${result.word_count} 字；人物正文进展可另行分析。`;
+      if (result.technique_count) message += ` 本次注入 ${result.technique_count} 条参考技法。`;
       if (result.warning) message += ` ${result.warning}`;
     }
     if (job.kind === 'consistency_repair') {
@@ -904,6 +905,9 @@ function renderTaskResult(job, result) {
     }
     if (job.kind === 'batch_draft') {
       message = `已按顺序保存 ${result.completed_count} 章正文。`;
+      if (result.chapters?.[0]?.technique_count) {
+        message += `每章注入 ${result.chapters[0].technique_count} 条参考技法。`;
+      }
       if (result.failed_count) message += ` 有 ${result.failed_count} 章生成失败已跳过：${result.warning || ''}`;
       else if (result.warning) message += '部分章节的人物进展未保存，详见下方提示。';
       else message += '全部正文生成后已统一分析人物进展。';
@@ -3859,6 +3863,12 @@ function openAction(options) {
   $('action-error').hidden = true;
   $('action-submit').textContent = options.submit;
   $('action-fields').replaceChildren(...options.fields.map(({label, type, value, choices, change, ...attributes}, index) => {
+    if (type === 'checkbox') {
+      // 复选框：值从 FormData 的「有没有这个键」判断，勾选态用 checked。
+      const box = element('input', {...attributes, type: 'checkbox', checked: Boolean(value)});
+      if (index === 0) box.autofocus = true;
+      return element('label', {class: 'control control-checkbox'}, box, label);
+    }
     const input = type === 'select' ? element('select', {...attributes, change}, choices.map(choice =>
       element('option', {value: choice.value}, choice.label))) :
       type === 'textarea' ? element('textarea', attributes) : element('input', {...attributes, type});
@@ -3890,8 +3900,9 @@ $('action-form').addEventListener('submit', async (event) => {
   const form = new FormData(event.currentTarget);
   const data = Object.fromEntries(form);
   for (const field of submitted.fields) {
-    if (field.type === 'number') data[field.name] = Number(data[field.name]);
-    else if (field.name !== 'content') data[field.name] = data[field.name].trim();
+    if (field.type === 'checkbox') data[field.name] = form.has(field.name);
+    else if (field.type === 'number') data[field.name] = Number(data[field.name]);
+    else if (field.name !== 'content') data[field.name] = String(data[field.name] ?? '').trim();
   }
   $('action-error').hidden = true;
   setBusy(submitted.taskPath ? '正在提交后台任务…' : (submitted.pending || '正在保存…'));
@@ -4363,10 +4374,10 @@ async function draftDialog(chapter, mode = 'draft') {
       taskPath: `/writing/chapters/${chapter.id}/polish/tasks`});
     return;
   }
-  openAction({title: '生成正文', description: `角色信息已就绪，为第 ${chapter.chapter_number} 章生成初稿。AI 会根据章节规划自动选择本章参考技法；正文保存后，可单独分析本章人物进展。`,
-    submit: '写作并保存', fields: [numberField('target_characters', '目标篇幅（字符）', 2000, 300, 6000), noteField],
+  openAction({title: '生成正文', description: `角色信息已就绪，为第 ${chapter.chapter_number} 章生成初稿。正文保存后，可单独分析本章人物进展。`,
+    submit: '写作并保存', fields: [numberField('target_characters', '目标篇幅（字符）', 2000, 300, 6000), noteField,
+      {name: 'use_techniques', label: '参考技法（最多注入 2 条，只借方法不搬句式）', type: 'checkbox', value: true}],
     useModel: true,
-    extra: element('p', {class: 'notice'}, '参考技法由 AI 根据本章大纲、剧情节点和人物场景自动选择，不需要手动勾选。'),
     taskPath: `/writing/chapters/${chapter.id}/draft/tasks`,
   });
 }
@@ -4476,10 +4487,11 @@ async function batchDraftDialog() {
     element('legend', {}, `选择待写章节（每行 ${BATCH_COLUMNS} 个，每页 ${BATCH_PAGE_SIZE} 个）`),
     count, grid, pager);
   openAction({title: '批量生成正文',
-    description: `从已有章节规划中选择多章，系统会先按章号生成并保存全部正文，再统一分析和更新各章人物进展。AI 会为每章分别选择参考技法。`,
+    description: `从已有章节规划中选择多章，系统会先按章号生成并保存全部正文，再统一分析和更新各章人物进展。`,
     submit: '后台开始批量写作', wide: true,
-    fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField],
-    extra: element('div', {}, choices, element('p', {class: 'notice'}, '参考技法由 AI 按每章规划自动选择，不需要手动勾选。')),
+    fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField,
+      {name: 'use_techniques', label: '参考技法（每章最多注入 2 条）', type: 'checkbox', value: true}],
+    extra: element('div', {}, choices, element('p', {class: 'notice'}, '参考技法按题材命中排序，取前 2 条；不再为选技法额外调用模型。')),
     useModel: true,
     taskPath: `/writing/projects/${projectId}/chapters/batch-draft/tasks`,
     payload: data => {

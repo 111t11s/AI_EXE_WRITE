@@ -580,3 +580,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .health-check.level-advise{border-color:#d9c48a;background:#fffbf0;color:#8a6a25}
 .health-findings{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
 .health-findings .report-issue{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+
+/* 弹窗里的复选框字段 */
+.control-checkbox{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted)}
+.control-checkbox input{width:16px;height:16px;margin:0;accent-color:var(--green)}

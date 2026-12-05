@@ -1,4 +1,4 @@
-﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
+"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -695,19 +695,30 @@ async def apply_techniques(context: dict, payload: WritingInput, user: CurrentAc
     invalid = [row["name"] for row in rows if row.get("category") not in categories]
     if invalid:
         raise HTTPException(422, f"以下技法分类不适用于本次任务：{'、'.join(invalid)}")
+    if categories == PROSE_TECHNIQUE_CATEGORIES:
+        rows = rows[:MAX_PROSE_TECHNIQUES]
     context["techniques"] = rows
-    lines = ["\n用户从写作技法知识库选择的参考技法（只借鉴写法，不照搬原文；不得改变已确定的人物、世界观、大纲和正文事实）："]
-    for index, row in enumerate(rows, 1):
-        lines.append(f"{index}.〔{row.get('category_label', '')}·{row.get('dimension_label', '')}〕"
-                     f"{row.get('name', '')}：{row.get('summary', '')}")
+    budget = MAX_TECHNIQUE_CHARS
+    lines = ["\n【参考技法】（优先级：用户明确要求 > 本书文风基准 > 参考技法；只借方法，不搬句式，"
+             "不得改变已确定的人物、世界观、大纲和正文事实）"]
+    used = 0
+    for row in rows:
+        entry = (f"- 〔{row.get('category_label', '')}·{row.get('dimension_label', '')}〕"
+                 f"{row.get('name', '')}：{str(row.get('summary') or '')[:200]}")
         if row.get("reuse"):
-            lines.append(f"   复用方式：{row['reuse']}")
-        evidence = row.get("evidence") or []
-        if evidence and evidence[0].get("quote"):
-            lines.append(f"   原文依据：{evidence[0]['quote'][:160]}")
+            entry += f"（复用：{str(row['reuse'])[:220]}）"
+        if used + len(entry) > budget:
+            entry = entry[:max(0, budget - used)]
+        if not entry:
+            break
+        lines.append(entry)
+        used += len(entry)
+        if used >= budget:
+            break
     lines.append("新建内容时用这些技法组织表达；重写、续写或润色时在当前内容基础上融入技法，"
                  "保留原有情节、人物关系、视角和结果，不另起故事。")
     context["technique_prompt"] = "\n".join(lines)
+    context["technique_count"] = len(rows)
     emit_generation_event("status", message=f"已加载 {len(rows)} 条写作技法参考。")
     return context
 
@@ -904,7 +915,7 @@ async def auto_select_techniques(engine, user, context, payload, categories):
     }
     try:
         selected = await generate(agents.TECHNIQUE_SELECTOR, selection_context,
-                                  WritingInput(model=payload.model))
+                                  WritingInput(model=payload.model, thinking=payload.thinking))
         valid = {row["id"] for row in candidates}
         ids = list(dict.fromkeys(int(value) for value in selected.technique_ids
                                  if int(value) in valid))[:5]
@@ -918,8 +929,81 @@ async def auto_select_techniques(engine, user, context, payload, categories):
     return chosen
 
 
+MAX_PROSE_TECHNIQUES = 2
+MAX_TECHNIQUE_CHARS = 800
+CONFIDENCE_RANK = {"high": 3.0, "medium": 2.0, "low": 1.0}
+
+
+def technique_confidence(row) -> float:
+    """技法表里 confidence 是 high/medium/low 字符串，这里换成可排序的分值。"""
+    value = row.get("confidence")
+    if isinstance(value, (int, float)):
+        return float(value)
+    return CONFIDENCE_RANK.get(str(value or "").strip().lower(), 0.0)
+
+
+def rank_prose_techniques(engine, user, context, payload) -> list[dict]:
+    """按题材命中、信心和新鲜度给正文技法排序；纯规则，不调模型。
+
+    小库（几十条）下模型选择的价值低于成本，所以这里直接排序取前两条：
+    同一本书同一卷的结果稳定，也不会每章多一次模型调用。
+    """
+    try:
+        rows = analysis_db.list_techniques(engine, user.id)
+    except Exception:
+        logger.warning("写作技法库读取失败；本次不注入参考技法", exc_info=True)
+        return []
+    candidates = [row for row in rows if row.get("category") in PROSE_TECHNIQUE_CATEGORIES]
+    if not candidates:
+        return []
+    if payload.technique_ids:
+        wanted = [int(value) for value in payload.technique_ids]
+        chosen = [row for value in wanted for row in candidates if int(row["id"]) == value]
+        return chosen[:MAX_PROSE_TECHNIQUES]
+    genre = str((context.get("project") or {}).get("genre") or "")
+    hook_strength = int((context.get("chapter") or {}).get("hook_strength") or 0)
+
+    def score(row) -> tuple:
+        genres = [str(item) for item in (row.get("applicable_genres") or [])]
+        genre_hit = 1 if genre and any(item and (item in genre or genre in item) for item in genres) else 0
+        strength_hit = 1 if hook_strength >= 4 and "紧张" in str(row.get("summary") or "") else 0
+        confidence = technique_confidence(row)
+        return (genre_hit, strength_hit, confidence, -int(row.get("id") or 0))
+
+    return sorted(candidates, key=score, reverse=True)[:MAX_PROSE_TECHNIQUES]
+
+
+def inject_prose_techniques(context, rows) -> dict:
+    """把选中的技法写进 prompt；数量与总字数都有上限，并声明优先级。"""
+    if not rows:
+        return context
+    budget = MAX_TECHNIQUE_CHARS
+    lines = ["\n【参考技法】（优先级：用户明确要求 > 本书文风基准 > 参考技法；只借方法，不搬句式，不改既定事实）"]
+    used = 0
+    for row in rows:
+        summary = str(row.get("summary") or "")[:200]
+        reuse = str(row.get("reuse") or "")[:220]
+        entry = f"- 〔{row.get('dimension_label', '')}〕{row.get('name', '')}：{summary}"
+        if reuse:
+            entry += f"（复用：{reuse}）"
+        if used + len(entry) > budget:
+            entry = entry[:max(0, budget - used)]
+        if not entry:
+            break
+        lines.append(entry)
+        used += len(entry)
+        if used >= budget:
+            break
+    context["techniques"] = rows
+    context["technique_prompt"] = "\n".join(lines)
+    context["technique_count"] = len(rows)
+    emit_generation_event("status", message=f"已注入 {len(rows)} 条写作技法参考（上限 {MAX_PROSE_TECHNIQUES} 条）。")
+    return context
+
+
 async def auto_select_prose_techniques(engine, user, context, payload):
-    return await auto_select_techniques(engine, user, context, payload, PROSE_TECHNIQUE_CATEGORIES)
+    """兼容旧调用：返回规则排序后的技法（不再调用模型）。"""
+    return await run_in_threadpool(rank_prose_techniques, engine, user, context, payload)
 
 
 async def attach_chapter_characters(engine, chapter_id, context):
@@ -954,10 +1038,12 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
-    selected_techniques = await auto_select_prose_techniques(engine, user, context, payload)
-    technique_payload = payload.model_copy(update={
-        "technique_ids": [row["id"] for row in selected_techniques]})
-    context = await apply_techniques(context, technique_payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
+    technique_count = 0
+    if payload.use_techniques:
+        # 规则排序直接取前两条：不再为「从几条里挑几条」额外调一次模型。
+        rows = await auto_select_prose_techniques(engine, user, context, payload)
+        context = inject_prose_techniques(context, rows)
+        technique_count = len(context.get("techniques") or [])
     # 先算出本章允许的字数区间：生成时作为目标，生成后再校验并按需修复。
     word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
     if word_range:
@@ -974,6 +1060,7 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
+    receipt = receipt.model_copy(update={"technique_count": technique_count})
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
     chapter = context["chapter"]
     if int(chapter.get("chapter_number") or 0) == 1:
@@ -1065,7 +1152,8 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
         try:
             draft = await write_draft(chapter["id"], DraftRequest(
                 target_characters=payload.target_characters, instruction=payload.instruction,
-                model=payload.model, technique_ids=payload.technique_ids),
+                model=payload.model, technique_ids=payload.technique_ids,
+                use_techniques=payload.use_techniques),
                 user, engine)
         except HTTPException as exc:
             # 单章失败不拖垮整批：记 warning，继续后面的章节。
@@ -1099,7 +1187,8 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
             emit_generation_event("status", message=f"已更新第 {chapter['chapter_number']} 章的人物进展档案。")
         completed.append(BatchDraftChapterReceipt(
             chapter_id=chapter["id"], chapter_number=chapter["chapter_number"], title=chapter["title"],
-            word_count=draft.word_count, progress_count=progress_count))
+            word_count=draft.word_count, progress_count=progress_count,
+            technique_count=draft.technique_count))
     emit_generation_event("status", message=f"批量写作完成：成功 {len(completed)}/{len(chapters)} 章。")
     return BatchDraftReceipt(project_id=project_id, completed_count=len(completed), chapters=completed,
                              warning="；".join(warnings), failed_count=len(chapters) - len(drafts))

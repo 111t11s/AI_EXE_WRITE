@@ -114,6 +114,8 @@ class ChapterPlanRequest(WritingInput):
 
 class DraftRequest(WritingInput):
     target_characters: int = Field(default=2000, ge=300, le=6000)
+    # 是否注入参考技法；关掉可以省 prompt，生成过程也更可控。
+    use_techniques: bool = True
 
 
 class BatchDraftRequest(DraftRequest):
@@ -923,6 +925,8 @@ class DraftReceipt(BaseModel):
     chapter_id: RowId
     status: Literal["draft"] = "draft"
     word_count: int
+    # 本次注入了多少条参考技法（0 表示没有技法库或已关闭开关）。
+    technique_count: int = 0
     # 字数未落在分卷预算折算出的区间时给出的提示；为空表示无需处理。
     warning: str = ""
 
@@ -940,6 +944,7 @@ class BatchDraftChapterReceipt(BaseModel):
     title: str
     word_count: int
     progress_count: int
+    technique_count: int = 0
 
 
 class BatchDraftReceipt(BaseModel):
