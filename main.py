@@ -56,6 +56,7 @@ from api.novel_assistant_api import router as assistant_router
 from api.novel_contracts import CRUD_PREFIX
 from api.project_trash_api import router as project_trash_router
 from api.novel_crud_api import router as crud_router
+from api.novel_import_api import router as import_router
 from api.novel_writing_api import router as writing_router
 from api.novel_consistency_api import router as consistency_router
 from api.novel_character_profile_api import router as character_profile_router
@@ -118,6 +119,7 @@ app.include_router(jobs_router, prefix="/api/v1")
 app.include_router(public_library_router, prefix=CRUD_PREFIX)
 app.include_router(project_trash_router, prefix=CRUD_PREFIX)
 app.include_router(crud_router, prefix=CRUD_PREFIX)
+app.include_router(import_router, prefix=CRUD_PREFIX)
 app.include_router(writing_router, prefix=CRUD_PREFIX)
 app.include_router(consistency_router, prefix=CRUD_PREFIX)
 app.include_router(character_profile_router, prefix=CRUD_PREFIX)

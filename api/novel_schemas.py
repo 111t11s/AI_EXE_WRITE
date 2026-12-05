@@ -1,4 +1,4 @@
-﻿"""Request contracts for persisted rows, separate from generated blueprints."""
+"""Request contracts for persisted rows, separate from generated blueprints."""
 
 from typing import Annotated, Literal
 
@@ -19,6 +19,7 @@ class RowInput(BaseModel):
 
 class ProjectCreate(RowInput):
     title: Title = "待命名小说"
+    author: str = Field(default="", max_length=120)
     genre: str = Field(min_length=1, max_length=80)
     setting: str = Field(min_length=1, max_length=500)
     tone: str = Field(min_length=1, max_length=200)

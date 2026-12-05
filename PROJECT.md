@@ -155,7 +155,7 @@ FastAPI app (main.py)
 
 ### 5.1 路由装配
 
-`main.py:107-124` 依次挂载 17 个 router，统一前缀 `/api/v1`（`CRUD_PREFIX`，定义在 `api/novel_contracts.py:12`）。路径前缀：
+`main.py:107-125` 依次挂载 18 个 router，统一前缀 `/api/v1`（`CRUD_PREFIX`，定义在 `api/novel_contracts.py:12`）。路径前缀：
 
 | 前缀 | router | 主要用途 |
 |---|---|---|
@@ -164,19 +164,19 @@ FastAPI app (main.py)
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表/详情/删除/子任务/SSE `events` |
-| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
+| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
 | `/document-topics` | `document_topics_api` | 文件选题、设定补全、历史 |
 | `/novel-analysis` | `novel_analysis_api` | 小说拆解、技法库、技法审核 |
 | `/approvals` | `approvals_api` | 审批中心聚合与状态 |
-| 16 个小说资源路径（见下） | `novel_crud_api` | **声明式 CRUD**：每资源 5 条路由 |
+| 18 个小说资源路径（见下） | `novel_crud_api` | **声明式 CRUD**：每资源 5 条路由 |
 
 CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-messages`、`/worlds`、`/regions`、`/power-systems`、`/power-ranks`、`/cheat-systems`、`/factions`、`/characters`、`/character-relationships`、`/outlines`、`/outline-volumes`、`/plot-beats`、`/volume-characters`、`/chapters`。注意 `/projects` 前缀同时被回收站 router 使用（子路径不同，不冲突）。
 
 ### 5.2 声明式 CRUD（改表时最常碰的地方）
 
-`api/novel_contracts.py` 里 `CRUD_RESOURCES` 元组声明 16 个资源（项目、会话、消息、世界观、地域、力量体系、等级、金手指、势力、角色、角色关系、大纲、分卷、剧情节点、分卷戏份、章节），`api/novel_crud_api.py:215-216` 遍历它自动注册 5 条路由（列表/新增/读取/更新/删除），并按 `create_schema` 动态生成 Patch/Read/Page/Filter 模型。
+`api/novel_contracts.py` 里 `CRUD_RESOURCES` 元组声明 18 个资源（项目、会话、消息、世界观、地域、力量体系、等级、金手指、势力、角色、角色别名、角色关系、大纲、分卷、剧情节点、分卷戏份、章节、事实词典），`api/novel_crud_api.py:215-216` 遍历它自动注册 5 条路由（列表/新增/读取/更新/删除），并按 `create_schema` 动态生成 Patch/Read/Page/Filter 模型。
 
 **加一张可 CRUD 的表怎么做**：`novel_schemas.py` 加 Create 模型 → `novel_tables.py` 的 `tables` 注册表名 → `novel_contracts.py` 追加 `CrudResource` → `ownership.py` 的 `LINKS` 补父表关系（否则跨账号可越权）。不需要写路由。
 
@@ -230,11 +230,32 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
 
+### 5.7 TXT 导入（`api/txt_import.py` + `api/novel_import_api.py`）
+
+把网络下载的 txt 解析成「书籍详情 + 分卷 + 章节」，预览后一键建成项目。
+
+| 接口 | 作用 |
+|---|---|
+| `POST /api/v1/writing/imports/preview` | 只解析返回（书名/作者/简介/分卷章节清单/字数/提示），**不写库** |
+| `POST /api/v1/writing/imports` | 建 项目 + 大纲 v1 + 分卷 + 章节（正文直接落库，`status=draft`、`word_count` 已算） |
+
+解析规则（`parse_novel`）：
+
+- 编码依次尝试 `utf-8-sig` / `utf-8` / `gb18030` / `gbk` / `utf-16`，支持 BOM。
+- 书名取首个非空短行（≤40 字、排除「作者」「简介」）；作者取 `作者: xxx`；文件名兜底。
+- 简介从 `简介:` / `简介：` 开始，**跳过点击/收藏/更新时间/书友群等统计行**（`NOISE_PREFIXES` + `☁👻` 标记）。
+- 章节标题：`第X章|回|节` + 标题，序号支持中文数字（十二/一百零五）与全角阿拉伯数字；`第X卷` / `卷X` 分卷；`Chapter 12` 兼容。
+- 正文逐行去全角缩进、压掉多余空行；`chars` 与正文保存口径一致（非空白字符数）。
+- 缺号/重号/空章只写进 `warnings`（例如「章号不连续：缺第 5 章」），**不擅自补章或改号**。
+- 请求上限：文本 8,000,000 字符；前端文件上限 8 MB，超出提示按卷拆分。
+
+导入结果：项目 `status=writing`、`target_word_count=总字数`、`premise=原书简介`；大纲 v1 `status=active`；分卷写入 `planned_chapter_start/end`（导入首末章号），让「补齐缺号」不用重新规划。
+
 ---
 
 ## 6. 数据层
 
-### 6.1 表清单（32 张，正源 `db/schema.sql`）
+### 6.1 表清单（35 张，正源 `db/schema.sql`）
 
 | 域 | 表 |
 |---|---|
@@ -244,7 +265,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 设定问答 | `novel_design_session`（UUID 主键、`collected_data` JSON）、`novel_design_message` |
 | 世界观 | `novel_world`（`template` JSON、`is_current`）、`novel_region`、`novel_power_system`、`novel_power_rank`、`novel_cheat_system`、`novel_faction` |
 | 角色 | `novel_character`（含 `gender/age/appearance/speech_style/arc_stage`、`profile_stale`）、`novel_character_relationship`（关系边，`status` active/ended）、`app_character_alias`（别名/称谓）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
-| 项目 | `novel_project`（含 `style_baseline` 全书文风基准、`protagonist_mode` 主角配置、`target_word_count`、`is_public`） |
+| 项目 | `novel_project`（含 `author` 作者署名、`style_baseline` 全书文风基准、`protagonist_mode` 主角配置、`target_word_count`、`is_public`） |
 | 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要、`opening_type/hook_type/hook_strength` 开篇钩子形态） |
 | 设定/事实词典 | `novel_fact`（年龄、时间线、金额、物品归属、承诺；`project_id` 级，正文生成时注入，自报数字核对） |
 | 伏笔/杂记 | `novel_foreshadow`、`novel_foreshadow_chapter`（跨章链路）、`novel_misc_note` |
@@ -280,7 +301,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个迁移 SQL，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-29 个迁移脚本、26 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
+30 个迁移脚本、27 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -595,7 +616,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 63 个 `test_*.py`，约 697 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 64 个 `test_*.py`，约 705 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -609,7 +630,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 697 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 705 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

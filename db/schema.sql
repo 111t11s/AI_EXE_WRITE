@@ -1,4 +1,4 @@
-﻿-- Novel project schema v1.2 (MySQL 8.0+, InnoDB, utf8mb4)
+-- Novel project schema v1.2 (MySQL 8.0+, InnoDB, utf8mb4)
 -- For existing installations run: python -m db.migrate_accounts
 
 CREATE TABLE IF NOT EXISTS app_account (
@@ -176,6 +176,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '项目主键',
     account_id BIGINT UNSIGNED NULL COMMENT '所属账号，旧项目待迁移',
     title VARCHAR(200) NOT NULL DEFAULT '待命名小说' COMMENT '小说名称',
+    author VARCHAR(120) NOT NULL DEFAULT '' COMMENT '作者署名（导入 txt 时从文件读取）',
     genre VARCHAR(80) NOT NULL COMMENT '小说类型',
     setting VARCHAR(500) NOT NULL COMMENT '时代与背景',
     tone VARCHAR(200) NOT NULL COMMENT '故事基调',

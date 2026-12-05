@@ -451,11 +451,12 @@ function libraryView() {
   });
   return stack(
     panel('项目书架', muted(projects.length ? `共 ${projects.length} 本小说，点开任意一本继续创作。` : '还没有小说项目。'),
-      actions(button('＋ 新建小说', openWizard, 'primary'), button('回收站', openTrash, 'secondary'),
+      actions(button('＋ 新建小说', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'),
+        button('回收站', openTrash, 'secondary'),
         button('刷新', () => loadLibrary(), 'secondary'))),
     projects.length ? element('div', {class: 'library-grid'}, ...cards)
       : empty('开始一本新小说', '先和世界观助手聊聊，也可以从左侧打开已有项目。',
-        button('新建小说', openWizard, 'primary')));
+        actions(button('新建小说', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'))));
 }
 
 async function decideEntityApproval(item, action) {
@@ -5213,6 +5214,78 @@ function preferencesDialog() {
 function openWizard() {
   if (state.busy) return;
   openNovelPlanDialog();
+}
+
+// —— TXT 导入：书名/作者/简介/分卷/章节 ——
+
+async function readNovelTextFile(file) {
+  const buffer = await file.arrayBuffer();
+  for (const encoding of ['utf-8', 'gb18030']) {
+    try {
+      return new TextDecoder(encoding, {fatal: true}).decode(buffer);
+    } catch {
+      // 换下一种编码再试
+    }
+  }
+  return new TextDecoder('utf-8').decode(buffer);
+}
+
+function importNovelDialog() {
+  if (state.busy) return;
+  const picker = element('input', {type: 'file', accept: '.txt,text/plain'});
+  picker.hidden = true;
+  picker.addEventListener('change', async () => {
+    const file = picker.files?.[0];
+    picker.remove();
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      notify('文件超过 8 MB，请按卷拆分后再导入。', 'error');
+      return;
+    }
+    notify('正在解析 TXT…');
+    try {
+      const text = await readNovelTextFile(file);
+      const preview = await api('/writing/imports/preview', {method: 'POST',
+        data: {filename: file.name, text}});
+      importPreviewDialog(preview, file.name, text);
+    } catch (error) {
+      notify(`解析失败：${error.message}`, 'error');
+    }
+  });
+  document.body.append(picker);
+  picker.click();
+}
+
+function importPreviewDialog(preview, filename, text) {
+  const intro = String(preview.intro || '').trim();
+  const warnings = (preview.warnings || []).slice(0, 4);
+  const description = [
+    `识别到 ${preview.chapter_count} 章、约 ${Number(preview.total_chars || 0).toLocaleString()} 字、` +
+      `${(preview.volumes || []).length} 个分卷。导入后正文按章保存，可继续写、拆分或做一致性核对。`,
+    intro ? `原书简介：${intro.slice(0, 220)}${intro.length > 220 ? '…' : ''}` : '',
+    warnings.length ? `提示：${warnings.join('；')}` : '',
+  ].filter(Boolean).join('\n\n');
+  openAction({
+    title: `导入 TXT · ${preview.title || filename}`,
+    description, submit: '导入为小说项目',
+    fields: [
+      {name: 'title', label: '书名', value: preview.title || '', maxlength: 200},
+      {name: 'author', label: '作者', value: preview.author || '', maxlength: 120},
+      {name: 'genre', label: '题材', value: '其他', maxlength: 80},
+      {name: 'tone', label: '基调', value: '自然', maxlength: 200},
+      {name: 'target_length', label: '篇幅', value: '长篇', maxlength: 120},
+      {name: 'protagonist_goal', label: '主角核心目标（可后补）', value: '待补充', maxlength: 500},
+    ],
+    send: async data => {
+      const result = await api('/writing/imports', {method: 'POST',
+        data: {...data, filename, text}});
+      notify(`导入完成：${result.title} · ${result.chapter_count} 章 · ` +
+        `${Number(result.word_count || 0).toLocaleString()} 字。`);
+      await loadLibrary();
+      if (result.project_id) await openProject(result.project_id);
+      return result;
+    },
+  });
 }
 
 $('new-project').onclick = openWizard;

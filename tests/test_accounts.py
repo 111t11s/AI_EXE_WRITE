@@ -73,6 +73,7 @@ def graph(client, user):
     create("cheat-systems", world_id=world, name="古印", cheat_type="传承")
     faction = create("factions", world_id=world, name="云宗", summary="守护灵脉")
     source = create("characters", project_id=project, faction_id=faction, name="林舟", role="主角", summary="少年")
+    create("character-aliases", project_id=project, character_id=source, alias="林小舟")
     target_response = client.post("/api/v1/characters", headers=headers(user), json={
         "project_id": project, "name": "云宁", "role": "同伴", "summary": "药师"})
     assert target_response.status_code == 201
@@ -83,6 +84,7 @@ def graph(client, user):
     create("plot-beats", volume_id=volume, sort_order=1, title="遇险", summary="山中遭遇")
     create("volume-characters", volume_id=volume, character_id=target_response.json()["id"], scenes="药师在山中救助主角")
     create("chapters", project_id=project, volume_id=volume, chapter_number=1, title="初行")
+    create("facts", project_id=project, name="主角年龄", category="number", value="十八岁", first_chapter=1)
     return rows
 
 
