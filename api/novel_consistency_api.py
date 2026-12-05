@@ -468,7 +468,7 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
 
 STAGED_CHAPTER_LIMIT = 5
 STAGED_TEXT_LIMIT = 30000
-CHUNK_MAX_CHARS = 22000
+CHUNK_MAX_CHARS = 18000
 CHUNK_MAX_CHAPTERS = 6
 
 
@@ -610,12 +610,18 @@ async def staged_consistency(context, payload, account_id):
     for index, chunk in enumerate(chunks, 1):
         emit_generation_event("status", message=f"第一阶段：分片取证 {index}/{len(chunks)}，"
                                                f"第 {chunk[0]['chapter_number']}—{chunk[-1]['chapter_number']} 章…")
+        scope_text = f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。"
         try:
-            chunk_context = build_consistency_scope(
-                context, chunk, include_content=True,
-                text=f"当前为分片 {index}/{len(chunks)}，只读取本片章节正文。")
+            chunk_context = build_consistency_scope(context, chunk, include_content=True, text=scope_text)
         except ConsistencyContextError as exc:
-            raise HTTPException(422, str(exc))
+            # 资料实在太多时先放宽一次预算；还不行才要求缩小范围，避免整次核对直接失败。
+            logger.warning("分片上下文超出预算，放宽后重试：分片=%s/%s，原因=%s", index, len(chunks), exc)
+            try:
+                chunk_context = build_consistency_scope(
+                    context, chunk, include_content=True, text=scope_text,
+                    max_chars=MAX_STAGE_CONTEXT + 20000)
+            except ConsistencyContextError:
+                raise HTTPException(422, "所选章节的设定资料过多，单次核对装不下；请缩小章节范围后重试")
         chunk_context["selected_chapters"] = chunk
         validation_context = {**context, "selected_chapters": context["selected_chapters"]}
         async def chunk_operation(index=index, chunk=chunk, chunk_context=chunk_context,
@@ -790,8 +796,9 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     # 先跑一次全书体检，把形式问题作为已知项传给核对，避免两边重复劳动。
     health = await compute_health(engine, project_id)
     context["known_health_issues"] = [
-        {"chapter": row.get("chapter"), "kind": row.get("kind"), "detail": row.get("detail")}
-        for row in health.get("findings") or [] if row.get("level") in {"fix", "advise"}][:15]
+        {"chapter": row.get("chapter"), "kind": row.get("kind"),
+         "detail": str(row.get("detail") or "")[:200]}
+        for row in health.get("findings") or [] if row.get("level") in {"fix", "advise"}][:10]
     if context["known_health_issues"]:
         context.setdefault("scope_notes", []).append(
             f"本次已先跑全书体检，{len(context['known_health_issues'])} 条形式问题作为已知项传入；"

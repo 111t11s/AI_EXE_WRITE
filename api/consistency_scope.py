@@ -7,7 +7,7 @@ import re
 from collections import Counter
 
 
-MAX_STAGE_CONTEXT = 45_000
+MAX_STAGE_CONTEXT = 60_000
 MAX_SCOPE_CHARACTERS = 18
 
 
@@ -226,7 +226,7 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
             for row in payoff_rows
         ],
         "id_note": "id 是数据库内部主键，不是章节号或卷号；章节顺序只看 selected_chapters 的 chapter_number，卷顺序只看 volumes 的 volume_number。未出现在 selected_chapters 的 chapter_id 不属于本次核对范围；auxiliary_chapters 是为核对伏笔回收而额外读取的预埋章节，不算核对范围。",
-        "known_health_issues": [dict(row) for row in (context.get("known_health_issues") or [])][:15],
+        "known_health_issues": [dict(row) for row in (context.get("known_health_issues") or [])][:8],
         "scope_notes": list(context.get("scope_notes") or []) + [
             "本阶段只加载当前分片相关的人物、分卷、剧情节点、伏笔和世界规则，未加载无关档案。",
             *(["known_health_issues 是全书体检已经发现的形式问题（章号/引号/字数/摘要/形态/自报数字等），"
@@ -245,6 +245,16 @@ def fit_scope_budget(scope: dict, *, max_chars=MAX_STAGE_CONTEXT) -> dict:
 
     if size(scope) <= max_chars:
         return scope
+    # 体检已知项只是提示，不够预算时先砍它，别因为提示挤掉正文证据。
+    if scope.get("known_health_issues"):
+        scope["known_health_issues"] = [dict(row, detail=_text(row.get("detail"), 120))
+                                        for row in scope["known_health_issues"][:4]]
+        if size(scope) > max_chars:
+            scope["known_health_issues"] = []
+            scope["scope_notes"] = [*(scope.get("scope_notes") or []),
+                                    "体检已知项因上下文预算被省略。"]
+        if size(scope) <= max_chars:
+            return scope
     # 先删可选资料，再压缩长字段；章节正文保持完整，避免破坏原文证据。
     for key in ("power_system", "power_ranks", "cheat_system", "region", "faction"):
         scope[key] = []
