@@ -1,4 +1,4 @@
-"""CrewAI specialists for outlining, chapter planning, drafting and review."""
+﻿"""CrewAI specialists for outlining, chapter planning, drafting and review."""
 
 import json
 from dataclasses import dataclass
@@ -215,7 +215,8 @@ CHAPTER_SUMMARY = WritingRole(
     "也不要把打算写成已经发生的行动；长期事实可以只写「见设定」，不重复抄录。"
     "另外把本章**首次出现、后续不能改口**的硬事实登记到 facts（最多 8 条）：年龄、时间线（「X年前」）、时长、金额、人数、"
     "物品归属、承诺与代价；name 用它在这本书里的固定叫法（例如「主角年龄」「旧票日期」「密旨字数」），"
-    "value 写正文里已经出现的具体表述，不要在 facts 里写推测或未来计划；本章没有新的硬事实就返回空数组。",
+    "value 写正文里已经出现的具体表述，不要在 facts 里写推测或未来计划；本章没有新的硬事实就返回空数组。"
+    "如果资料里给了 facts（已登记的设定与事实），逐条对照本章正文：正文与已登记事实明显对不上（数字、时间线、物品归属、承诺）时，写入 fact_conflicts（name 用登记名、fact_value 抄登记值、conflict 写清本章哪里对不上）；没有矛盾就返回空数组，不要为了凑数挑刺。",
     ChapterSummaryDraft, (),
 )
 STYLE_BASELINE = WritingRole(

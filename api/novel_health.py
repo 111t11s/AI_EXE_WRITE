@@ -25,7 +25,7 @@ CHECK_NAMES = [
     ("numbering", "章号连续性"), ("quote", "引号配对"), ("words", "字数区间"),
     ("rhythm", "节奏突变"), ("dialogue", "对话占比"), ("presence", "人物断档"),
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
-    ("numbers", "自报数字"), ("shape", "开篇与钩子"),
+    ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -235,6 +235,25 @@ def shape_flags(chapters) -> list[dict]:
                              "detail": "本章没有标注章末钩子类型；重新规划时可补 hook_type，体检才能核对钩子形态。"})
     return findings
 
+def fact_conflict_flags(chapters) -> list[dict]:
+    """事后摘要登记的事实矛盾：数字/时间线/物品归属对不上，属于必须处理的硬伤。"""
+    findings = []
+    for row in chapters:
+        conflicts = row.get("fact_conflicts") or []
+        if not conflicts:
+            continue
+        number = row["chapter_number"]
+        title = f"第 {number} 章 {row.get('title') or ''}".strip()
+        for item in conflicts[:5]:
+            detail = f"与事实「{item.get('name', '')}」矛盾"
+            if item.get("fact_value"):
+                detail += f"（登记为 {item['fact_value']}）"
+            if item.get("conflict"):
+                detail += f"：{item['conflict']}"
+            findings.append({"level": "fix", "kind": "fact", "chapter": number, "title": title,
+                             "detail": detail})
+    return findings
+
 def build_health_report(chapters, characters, minimum: int | None = None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
@@ -260,6 +279,7 @@ def build_health_report(chapters, characters, minimum: int | None = None) -> dic
             findings.append({"level": "note", "kind": "summary", "chapter": number, "title": title,
                              "detail": "本章已有正文但没有事后摘要，下一章只能沿用计划摘要；可点「生成事后摘要」补上。"})
 
+    findings.extend(fact_conflict_flags(chapters))
     findings.extend(shape_flags(chapters))
     findings.extend(rhythm_flags(chapters, minimum))
     findings.extend(ending_flags(chapters))

@@ -1,4 +1,4 @@
-﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -3619,11 +3619,13 @@ const hookTypeNames = {reveal: '突然揭示', crisis: '紧急危机', unfinishe
 function chapterShapePills(chapter) {
   const opening = openingTypeNames[chapter.opening_type];
   const hook = hookTypeNames[chapter.hook_type];
+  const conflicts = (chapter.fact_conflicts || []).length;
   return [
     opening ? pill(`章首：${opening}`) : pill('章首：未标注', true),
     hook ? pill(`章末：${hook}${chapter.hook_strength ? ` · 强度 ${chapter.hook_strength}` : ''}`)
       : pill('章末：未标注', true),
-  ];
+    conflicts ? pill(`事实矛盾 ${conflicts}`, true) : null,
+  ].filter(Boolean);
 }
 
 function chapterContractView(contract) {
@@ -5127,9 +5129,46 @@ function preferencesPanel() {
   const rows = [['genres', '常用题材'], ['styles', '风格'], ['tones', '基调'], ['lengths', '篇幅'], ['dislikes', '避开']]
     .flatMap(([key, label]) => (prefs[key] || []).map(value => pill(`${label}：${value}`)));
   if (prefs.typical_chapters) rows.push(pill(`常用章数：${prefs.typical_chapters}`));
-  if (!rows.length) return null;
-  return panel('创作偏好', element('div', {class: 'hero-meta'}, ...rows),
-    '来自手动设置与历史作品归纳；新建小说时会自动预填这些选项。');
+  return panel('创作偏好',
+    rows.length ? element('div', {class: 'hero-meta'}, ...rows) : prose('还没有偏好，点「编辑偏好」添加。'),
+    '手动设置与历史作品归纳合并；新建小说时会自动预填题材、风格和章数。',
+    button('编辑偏好', preferencesDialog, 'secondary'));
+}
+
+const preferenceTextFields = [
+  ['genres', '常用题材（每行一个）', '例如：都市悬疑\n民国'],
+  ['styles', '风格（每行一个）', '例如：冷静克制\n白描'],
+  ['tones', '基调（每行一个）', '例如：轻松\n沉重'],
+  ['lengths', '篇幅（每行一个）', '例如：长篇\n短篇'],
+  ['dislikes', '避开（每行一个）', '例如：穿越\n系统文'],
+];
+
+function splitPreferenceList(value) {
+  return String(value || '').split(/[\n,，、;；]+/).map(item => item.trim()).filter(Boolean);
+}
+
+function preferencesDialog() {
+  const prefs = state.preferences || {};
+  const fields = preferenceTextFields.map(([name, label, placeholder]) => ({
+    name, label, type: 'textarea', rows: 2, maxlength: 600,
+    value: (prefs[name] || []).join('\n'), placeholder,
+  }));
+  fields.push({name: 'typical_chapters', label: '常用章数（可留空）', type: 'number', min: 0, max: 500,
+    value: prefs.typical_chapters || ''});
+  openAction({title: '编辑创作偏好',
+    description: '只保存手动填写部分；历史作品归纳的题材/基调/篇幅会自动补在后面，不会被覆盖。留空表示清除该项。',
+    submit: '保存偏好', fields,
+    send: async data => {
+      const payload = {};
+      for (const [name] of preferenceTextFields) payload[name] = splitPreferenceList(data[name]);
+      const chapters = Number(data.typical_chapters);
+      payload.typical_chapters = chapters > 0 ? chapters : null;
+      const result = await api('/account/preferences', {method: 'PATCH', data: payload});
+      state.preferences = result.preferences || null;
+      render();
+      notify('偏好已保存。');
+      return result;
+    }});
 }
 
 function openWizard() {

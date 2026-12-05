@@ -1,4 +1,4 @@
-"""Coordinate writing agents with scoped MCP context and validated saves."""
+﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -25,7 +25,7 @@ from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_sess
 from api.novel_crud_api import Database, get_row, response_row
 from api.novel_schemas import RowId
 from api.novel_writing_store import (character_name_key, clean_chapter_summary, next_volume_number,
-                                     outline_volume_number, require_empty_plan, save_chapter_plan, save_chapter_summary, save_draft,
+                                     outline_volume_number, require_empty_plan, save_chapter_conflicts, save_chapter_plan, save_chapter_summary, save_draft,
                                      save_outline, save_planned_chapter, save_style_baseline, set_planned_range,
                                      save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
@@ -1410,7 +1410,7 @@ def load_health_chapters(engine, project_id):
     with engine.connect() as connection:
         rows = connection.execute(select(
             chapter.c.chapter_number, chapter.c.title, chapter.c.content,
-            chapter.c.word_count, chapter.c.actual_summary, chapter.c.status,
+            chapter.c.word_count, chapter.c.actual_summary, chapter.c.status, chapter.c.fact_conflicts,
         ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
     return [dict(row) for row in rows]
 
@@ -1572,7 +1572,7 @@ async def start_style_baseline(project_id: RowId, payload: WritingInput, user: C
 
 
 async def chapter_summary_context(session, chapter_id):
-    """事后摘要的输入：本章正文 + 计划摘要 + 出场角色（不含大纲，摘要只写实际发生的事）。"""
+    """事后摘要的输入：本章正文 + 计划摘要 + 出场角色 + 已登记事实（用于查矛盾）。"""
     chapter = await read(session, "chapter", chapter_id)
     content = (chapter.get("content") or "").strip()
     if not content:
@@ -1585,7 +1585,21 @@ async def chapter_summary_context(session, chapter_id):
         "content": content[:30000],
         "characters": [excerpt(item, "id", "name", "role", "personality", "goal", "weakness", limit=400)
                        for item in characters[:20]],
+        "facts": await facts_context(project["id"]),
     }
+
+
+async def facts_context(project_id):
+    """读已登记事实；读不到时返回空数组，不让摘要任务失败。"""
+    try:
+        async with novel_session() as session:
+            page = await call_novel_tool(session, "list_novel_fact", {"filters": {"project_id": project_id,
+                                                                                "limit": 80}})
+        return [{"name": row.get("name"), "category": row.get("category"), "value": row.get("value"),
+                 "first_chapter": row.get("first_chapter")} for row in page["items"]]
+    except Exception:
+        logger.warning("事实词典读取失败；本章不做事实矛盾检查", exc_info=True)
+        return []
 
 
 async def refresh_chapter_summary(chapter_id, payload, user, engine) -> str:
@@ -1595,6 +1609,12 @@ async def refresh_chapter_summary(chapter_id, payload, user, engine) -> str:
             context = await chapter_summary_context(session, chapter_id)
         artifact = await generate(agents.CHAPTER_SUMMARY, context, payload)
         await run_in_threadpool(save_chapter_summary, engine, chapter_id, artifact.summary)
+        conflicts = [item.model_dump() for item in artifact.fact_conflicts]
+        await run_in_threadpool(save_chapter_conflicts, engine, chapter_id, conflicts)
+        if conflicts:
+            detail = "；".join(f"{item['name']}（登记：{item['fact_value']}）{item['conflict']}"
+                              for item in conflicts[:3])
+            emit_generation_event("status", message=f"本章与事实词典有 {len(conflicts)} 处矛盾，已记录到章节。")
         try:
             saved = await run_in_threadpool(facts_db.save_facts, engine, context["project"]["id"],
                                             int(context["chapter"]["chapter_number"]), artifact.facts)
@@ -1609,6 +1629,8 @@ async def refresh_chapter_summary(chapter_id, payload, user, engine) -> str:
         logger.warning("事后摘要生成失败：章节=%s，错误=%s", chapter_id, exc)
         return "事后摘要未生成，下一章会沿用章节计划摘要。"
     emit_generation_event("status", message="本章事后摘要已保存，下一章会据此承接。")
+    if conflicts:
+        return f"本章与事实词典有 {len(conflicts)} 处矛盾：{detail}"
     return ""
 
 

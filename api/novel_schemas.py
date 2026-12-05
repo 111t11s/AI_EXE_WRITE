@@ -205,6 +205,8 @@ class ChapterCreate(RowInput):
     hook_strength: int = Field(default=0, ge=0, le=5)
     # 本章注入过的参考技法 ID（审读据此判断技法是否落地）。
     technique_ids: list[int] | None = None
+    # 本章与已登记事实的矛盾（事后摘要时比对得到）。
+    fact_conflicts: list[dict] | None = None
     content: str = ""
     status: Literal["planned", "draft", "reviewed", "published"] = "planned"
     word_count: Count = 0

@@ -7,7 +7,7 @@ from api.novel_contracts import CRUD_RESOURCES
 
 _sql_types = {"collected_data": JSON(), "template": JSON(), "foreshadow_categories": JSON(),
               "is_current": Boolean(), "is_public": Boolean(), "target_word_count": Integer(),
-              "style_baseline": JSON(), "technique_ids": JSON()}
+              "style_baseline": JSON(), "technique_ids": JSON(), "fact_conflicts": JSON()}
 tables = {
     resource.table_name: table(
         resource.table_name, column("id"),

@@ -429,6 +429,7 @@ CREATE TABLE IF NOT EXISTS novel_chapter (
     hook_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '章末钩子类型（规划填）',
     hook_strength INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '钩子强度 1-5，0 表示未标注',
     technique_ids JSON NULL COMMENT '本章注入的参考技法 ID 列表',
+    fact_conflicts JSON NULL COMMENT '本章与事实词典的矛盾（name/fact_value/conflict）',
     content LONGTEXT NOT NULL COMMENT '章节正文',
     status ENUM('planned','draft','reviewed','published') NOT NULL DEFAULT 'planned' COMMENT '章节状态：计划中/草稿/已审阅/已发布',
     word_count INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '正文总字数',

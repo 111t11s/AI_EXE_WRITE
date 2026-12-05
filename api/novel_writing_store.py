@@ -1,4 +1,4 @@
-"""Transactional saves for artifacts produced by the writing agents."""
+﻿"""Transactional saves for artifacts produced by the writing agents."""
 
 import re
 from fastapi import HTTPException
@@ -369,6 +369,18 @@ def save_draft(engine, chapter_id: int, content: str, original: dict, character_
             **storage_values(values, json_columns)))
         return DraftReceipt(chapter_id=chapter_id, word_count=count)
 
+
+def save_chapter_conflicts(engine, chapter_id: int, conflicts) -> None:
+    """保存本章与事实词典的矛盾；空列表写 NULL，表示没有发现矛盾。"""
+    chapter = tables["novel_chapter"]
+    items = [{"name": str(item.get("name") or "")[:200],
+              "fact_value": str(item.get("fact_value") or "")[:500],
+              "conflict": str(item.get("conflict") or "")[:600]}
+             for item in (conflicts or [])][:5]
+    with transaction(engine) as connection:
+        get_row(connection, chapter, chapter_id, lock=True)
+        connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
+            fact_conflicts=items or None))
 
 def save_style_baseline(engine, project_id: int, baseline: dict) -> None:
     """保存全书文风基准（整份覆盖）。"""

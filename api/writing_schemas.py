@@ -330,10 +330,19 @@ class ChapterFact(Generated):
     value: str = Field(min_length=1, max_length=500)
 
 
+class FactConflict(Generated):
+    """本章正文与已登记事实的矛盾；只记真的对不上的，不要推测。"""
+    name: str = Field(min_length=1, max_length=200)
+    fact_value: str = Field(default="", max_length=500)
+    conflict: str = Field(min_length=1, max_length=600)
+
+
 class ChapterSummaryDraft(Generated):
     """正文写完后的事后摘要：只记实际发生了什么，供下一章承接。"""
     summary: str = Field(min_length=100, max_length=2000)
     facts: list[ChapterFact] = Field(default_factory=list, max_length=8)
+    # 与 context.facts 里已登记事实的矛盾；没有矛盾时返回空数组。
+    fact_conflicts: list[FactConflict] = Field(default_factory=list, max_length=5)
 
 
 class StyleBaselineDraft(Generated):
