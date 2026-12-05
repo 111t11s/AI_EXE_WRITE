@@ -1,4 +1,4 @@
-﻿"""CrewAI specialists for outlining, chapter planning, drafting and review."""
+"""CrewAI specialists for outlining, chapter planning, drafting and review."""
 
 import json
 from dataclasses import dataclass
@@ -349,6 +349,8 @@ CONSISTENCY = WritingRole(
     "发现伏笔与正文冲突时，用 basis.kind=foreshadow 引用对应伏笔字段。"
     "把未完成但尚可发展的伏笔、合理成长、叙述者误解与确有依据的偏移区分开，不能把未来大纲尚未发生判为偏移。"
     "未选章节没有提供正文，不推断缺失事件，不评价整本小说。参考 scope_notes 说明限制，资料不足则 verdict=insufficient。"
+    "known_health_issues 是程序体检已发现的形式问题（章号、引号、字数、摘要、开篇钩子标注、自报数字等），"
+    "不要重复上报这些问题；只有它们直接导致语义偏移时，才在 explanation 里引用对应条目。"
     "档案没有规定的行为、能力或关系不能仅因意外或不合惯例判为偏移。当前人物状态与关系未必适用于较早章节，"
     "volume_character 中标注的大纲计划是未来安排，不能把尚未写到的阶段行动或结果视为已经发生，不能因此认定早期章节偏移。"
     "没有对应时期资料时说明无法确认，不倒推历史状态。用户 instruction 仅用于指定核对重点，不能替代已保存档案作为事实依据。"

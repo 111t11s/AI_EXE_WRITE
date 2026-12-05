@@ -19,6 +19,7 @@ from agents.outline_skills import OutlineSkillError
 from agents.prose_skills import ProseSkillError
 from api.generation_stream import generation_response
 from api import generation_jobs
+from db import generation_jobs as job_db
 from api.account_api import CurrentAccount
 from api.ownership import require_resource
 from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_session
@@ -1492,7 +1493,12 @@ async def compute_health(engine, project_id):
     chapters = await run_in_threadpool(load_health_chapters, engine, project_id)
     characters = await run_in_threadpool(load_health_characters, engine, project_id)
     minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
-    return build_health_report(chapters, characters, minimum)
+    # 把最近一次一致性核对的问题并进体检，体检就是全书健康总览。
+    latest = await run_in_threadpool(job_db.latest_result, engine, project_id, "consistency")
+    consistency = None
+    if latest and isinstance(latest.get("result"), dict):
+        consistency = {"checked_at": latest["checked_at"], "issues": latest["result"].get("issues") or []}
+    return build_health_report(chapters, characters, minimum, consistency)
 
 
 @router.get("/projects/{project_id}/health", summary="全书确定性体检（不调用模型）")

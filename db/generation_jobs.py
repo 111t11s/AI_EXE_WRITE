@@ -98,6 +98,18 @@ def save_values(engine, values: dict) -> None:
             connection.execute(insert(generation_job).values(**values))
 
 
+def latest_result(engine, project_id: int, kind: str) -> dict | None:
+    """取某项目最近一次成功任务的结果（体检用来引用最近一次一致性核对）。"""
+    with engine.connect() as connection:
+        row = connection.execute(select(generation_job).where(
+            generation_job.c.project_id == project_id,
+            generation_job.c.kind == kind,
+            generation_job.c.status == "completed",
+        ).order_by(generation_job.c.finished_at.desc(), generation_job.c.created_at.desc()).limit(1)).mappings().first()
+    if row is None:
+        return None
+    return {"checked_at": row["finished_at"] or row["created_at"], "result": _load(row["result"])}
+
 def delete_rows(engine, job_ids) -> int:
     ids = [job_id for job_id in job_ids if job_id]
     if not ids:

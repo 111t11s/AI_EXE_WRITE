@@ -21,7 +21,7 @@ from api.novel_schemas import RowId
 from api.novel_crud_api import get_row, response_row, storage_values
 from api.character_progress import replace_progress
 from api.novel_tables import tables
-from api.novel_writing_api import (all_context_rows, chapter_context, character_context, generate,
+from api.novel_writing_api import (compute_health, all_context_rows, chapter_context, character_context, generate,
                                    latest_outline_id, load_context, read)
 from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
@@ -787,6 +787,16 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     # 别名用于新角色去重（正文里「陈哥」不该再建一个角色）。
     alias_map = await run_in_threadpool(alias_db.aliases_by_character, engine, project_id)
     context["character_aliases"] = [alias for values in alias_map.values() for alias in values]
+    # 先跑一次全书体检，把形式问题作为已知项传给核对，避免两边重复劳动。
+    health = await compute_health(engine, project_id)
+    context["known_health_issues"] = [
+        {"chapter": row.get("chapter"), "kind": row.get("kind"), "detail": row.get("detail")}
+        for row in health.get("findings") or [] if row.get("level") in {"fix", "advise"}][:15]
+    if context["known_health_issues"]:
+        context.setdefault("scope_notes", []).append(
+            f"本次已先跑全书体检，{len(context['known_health_issues'])} 条形式问题作为已知项传入；"
+            "核对不必重复上报这些形式问题，只有它们直接导致语义偏移时才引用。")
+        emit_generation_event("status", message=f"已把 {len(context['known_health_issues'])} 条体检结论作为已知项传给核对。")
     volume_ids = sorted({row["volume_id"] for row in context["selected_chapters"] if row["volume_id"] is not None})
     context["foreshadows"] = await run_in_threadpool(
         foreshadow_db.list_for_chapters, engine, project_id, payload.chapter_ids, volume_ids)

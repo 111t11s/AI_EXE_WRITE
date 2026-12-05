@@ -1,4 +1,4 @@
-﻿"""全书确定性体检：不调用模型，只做可复现的统计与比对。
+"""全书确定性体检：不调用模型，只做可复现的统计与比对。
 
 移植自 chinese-novelist-skill 的审读引擎（`scripts/visual/analysis.mjs`），
 裁成适合本项目的八项：章号连续性、引号配对、字数区间、节奏突变、对话占比、
@@ -26,6 +26,7 @@ CHECK_NAMES = [
     ("rhythm", "节奏突变"), ("dialogue", "对话占比"), ("presence", "人物断档"),
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
     ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"), ("voice", "人物声音"),
+    ("consistency", "一致性核对"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -294,7 +295,30 @@ def voice_flags(chapters, characters) -> list[dict]:
                                  "detail": f"口头禅「{phrase}」全书出现 {total} 次，注意是否沦为机械复读。"})
     return findings
 
-def build_health_report(chapters, characters, minimum: int | None = None) -> dict:
+CONSISTENCY_LEVEL = {"major": "fix", "minor": "advise"}
+
+
+def consistency_findings(consistency) -> list[dict]:
+    """把最近一次一致性核对的问题并进体检，让体检成为全书健康总览。"""
+    issues = (consistency or {}).get("issues") or []
+    findings = []
+    for issue in issues[:20]:
+        evidence = issue.get("evidence") or []
+        chapter = None
+        if evidence:
+            chapter = evidence[0].get("chapter_number")
+        title = issue.get("title") or "一致性问题"
+        explanation = issue.get("explanation") or ""
+        findings.append({
+            "level": CONSISTENCY_LEVEL.get(str(issue.get("severity")), "advise"),
+            "kind": "consistency",
+            "chapter": chapter,
+            "title": f"一致性 · {title}",
+            "detail": f"[{issue.get('category') or 'other'}] {explanation[:240]}",
+        })
+    return findings
+
+def build_health_report(chapters, characters, minimum: int | None = None, consistency=None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
     written = [row for row in chapters if (row.get("content") or "").strip()]
@@ -321,6 +345,7 @@ def build_health_report(chapters, characters, minimum: int | None = None) -> dic
 
     findings.extend(fact_conflict_flags(chapters))
     findings.extend(voice_flags(chapters, characters))
+    findings.extend(consistency_findings(consistency))
     findings.extend(shape_flags(chapters))
     findings.extend(rhythm_flags(chapters, minimum))
     findings.extend(ending_flags(chapters))
@@ -354,7 +379,8 @@ def build_health_report(chapters, characters, minimum: int | None = None) -> dic
     words = [cjk_count(row["content"]) for row in written]
     return {
         "stats": {"chapters": len(chapters), "written": len(written), "words": sum(words),
-                  "median": median_of(words) or 0, "dialogue": round((median_ratio or 0) * 100)},
+                  "median": median_of(words) or 0, "dialogue": round((median_ratio or 0) * 100),
+                  "consistency_checked_at": (consistency or {}).get("checked_at")},
         "checks": checks,
         "findings": findings,
         "repeats": repeats,

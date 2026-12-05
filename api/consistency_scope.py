@@ -226,8 +226,12 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
             for row in payoff_rows
         ],
         "id_note": "id 是数据库内部主键，不是章节号或卷号；章节顺序只看 selected_chapters 的 chapter_number，卷顺序只看 volumes 的 volume_number。未出现在 selected_chapters 的 chapter_id 不属于本次核对范围；auxiliary_chapters 是为核对伏笔回收而额外读取的预埋章节，不算核对范围。",
+        "known_health_issues": [dict(row) for row in (context.get("known_health_issues") or [])][:15],
         "scope_notes": list(context.get("scope_notes") or []) + [
             "本阶段只加载当前分片相关的人物、分卷、剧情节点、伏笔和世界规则，未加载无关档案。",
+            *(["known_health_issues 是全书体检已经发现的形式问题（章号/引号/字数/摘要/形态/自报数字等），"
+               "不要重复上报；只有它们直接导致语义偏移时才在 explanation 里引用。"]
+              if context.get("known_health_issues") else []),
             *(["伏笔回收的双重核对：auxiliary_chapters 只用于比对伏笔前后是否一致，不能据此判定其他偏移。"]
               if payoff_rows else [])],
     }

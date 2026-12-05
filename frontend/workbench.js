@@ -3786,6 +3786,9 @@ function healthView(report) {
     element('div', {class: 'hero-meta'},
       pill(`章节 ${stats.chapters ?? 0} 章`), pill(`已写 ${stats.written ?? 0} 章`),
       pill(`总字 ${Number(stats.words || 0).toLocaleString()}`), pill(`中位 ${Number(stats.median || 0).toLocaleString()} 字`),
+      stats.consistency_checked_at
+        ? pill(`已并入一致性核对 ${String(stats.consistency_checked_at).slice(0, 16).replace('T', ' ')}`)
+        : null,
       pill(`对话占比 ${stats.dialogue ?? 0}%`),
       diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
         delta.words < 0) : null),
