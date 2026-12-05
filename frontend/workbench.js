@@ -5238,8 +5238,8 @@ function importNovelDialog() {
     const file = picker.files?.[0];
     picker.remove();
     if (!file) return;
-    if (file.size > 8 * 1024 * 1024) {
-      notify('文件超过 8 MB，请按卷拆分后再导入。', 'error');
+    if (file.size > 25 * 1024 * 1024) {
+      notify('文件超过 25 MB，请按卷拆分后再导入。', 'error');
       return;
     }
     notify('正在解析 TXT…');

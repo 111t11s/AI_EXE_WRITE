@@ -1527,7 +1527,11 @@ async def compute_health(engine, project_id):
     latest = await run_in_threadpool(job_db.latest_result, engine, project_id, "consistency")
     consistency = None
     if latest and isinstance(latest.get("result"), dict):
-        consistency = {"checked_at": latest["checked_at"], "issues": latest["result"].get("issues") or []}
+        checked_at = latest["checked_at"]
+        # 存快照/导出时会把整份报告 json.dumps，时间先转成字符串。
+        if hasattr(checked_at, "isoformat"):
+            checked_at = checked_at.isoformat()
+        consistency = {"checked_at": checked_at, "issues": latest["result"].get("issues") or []}
     return build_health_report(chapters, characters, minimum, consistency)
 
 
@@ -1576,7 +1580,7 @@ async def export_health_report(project_id: RowId, user: CurrentAccount, engine: 
         title = connection.execute(select(tables["novel_project"].c.title).where(
             tables["novel_project"].c.id == project_id)).scalar() or title
     if format == "json":
-        body = json.dumps(report, ensure_ascii=False, indent=2)
+        body = json.dumps(report, ensure_ascii=False, indent=2, default=str)
         media, suffix = "application/json; charset=utf-8", "json"
     else:
         body = health_reports.render_markdown(report, title, created_at)

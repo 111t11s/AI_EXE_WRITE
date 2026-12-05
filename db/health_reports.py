@@ -1,4 +1,4 @@
-﻿"""全书体检快照：保存、列表、与上次对比、导出用的 Markdown 渲染。"""
+"""全书体检快照：保存、列表、与上次对比、导出用的 Markdown 渲染。"""
 
 from sqlalchemy import (BigInteger, Column, DateTime, Integer, String, Table, Text, delete, select)
 from sqlalchemy.dialects.mysql import BIGINT, LONGTEXT
@@ -44,7 +44,7 @@ def save_snapshot(engine, project_id: int, account_id: int, report: dict) -> int
         from sqlalchemy import insert
         return connection.execute(insert(health_snapshot).values(
             account_id=account_id, project_id=project_id,
-            report=json.dumps(report, ensure_ascii=False), **values)).inserted_primary_key[0]
+            report=json.dumps(report, ensure_ascii=False, default=str), **values)).inserted_primary_key[0]
 
 
 def list_snapshots(engine, project_id: int, limit: int = 20) -> list[dict]:

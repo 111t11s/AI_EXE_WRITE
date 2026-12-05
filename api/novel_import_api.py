@@ -17,7 +17,8 @@ from api.txt_import import parse_novel, summarize, text_length
 
 router = APIRouter(prefix="/writing", tags=["小说导入"])
 
-MAX_TEXT_CHARS = 8_000_000
+MAX_TEXT_CHARS = 25_000_000
+CHAPTER_INSERT_BATCH = 200
 
 
 class ImportTextRequest(BaseModel):
@@ -81,12 +82,15 @@ def create_project_from_text(engine, account_id: int, payload: ImportRequest) ->
                 planned_chapter_end=max(numbers),
             ).model_dump()
             volume_id = connection.execute(insert(volume_table).values(**volume_values)).lastrowid
-            connection.execute(insert(chapter_table), [ChapterCreate(
+            rows = [ChapterCreate(
                 project_id=project_id, volume_id=volume_id, chapter_number=row["chapter_number"],
                 title=row["title"][:200], summary=row["content"][:120],
                 actual_summary=row["content"][:120], content=row["content"],
                 word_count=text_length(row["content"]), status="draft",
-            ).model_dump() for row in volume["chapters"]])
+            ).model_dump() for row in volume["chapters"]]
+            # 整本导入可能有几千章，按批写，避免一次语句参数过多、包过大。
+            for start in range(0, len(rows), CHAPTER_INSERT_BATCH):
+                connection.execute(insert(chapter_table), rows[start:start + CHAPTER_INSERT_BATCH])
     return {"project_id": project_id, "outline_id": outline_id, "title": title, "author": author,
             "chapter_count": len(chapters), "word_count": parsed["total_chars"],
             "volumes": [{"volume_number": volume["volume_number"], "title": volume["title"],

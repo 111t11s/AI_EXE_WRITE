@@ -41,8 +41,9 @@ def novel(monkeypatch):
         volume = create("outline-volumes", outline_id=outline, volume_number=1, title="第一卷", summary="卷摘要")
         create("chapters", project_id=project, volume_id=volume, chapter_number=1, title="第 1 章",
                summary="计划摘要", content=BODY, status="draft", word_count=len(BODY))
+        account_id = client.get("/api/v1/auth/me", headers=headers).json()["id"]
         yield SimpleNamespace(engine=engine, client=client, headers=headers, project=project,
-                              volume=volume)
+                              volume=volume, account_id=account_id)
 
 
 def test_diff_reports_tracks_added_and_resolved():
@@ -114,3 +115,34 @@ def test_export_markdown_and_json(novel):
     missing = novel.client.get(f"/api/v1/writing/projects/{novel.project}/health/export",
                                params={"snapshot_id": 999999}, headers=novel.headers)
     assert missing.status_code == 404
+
+
+def test_snapshot_and_json_export_survive_datetime(novel):
+    """一致性核对的时间是 datetime：快照/导出不能因此 500。"""
+    import json
+
+    from db.generation_jobs import generation_job
+    with novel.engine.begin() as connection:
+        connection.execute(generation_job.insert().values(
+            id="job-consistency-dt", account_id=novel.account_id, job_key="consistency:dt",
+            kind="consistency", title="一致性核对", project_id=novel.project, status="completed",
+            result=json.dumps({"verdict": "drifted", "issues": [{
+                "severity": "major", "category": "plot", "title": "期限对不上",
+                "evidence": [{"chapter_id": 1, "chapter_number": 1, "quote": "正文"}],
+                "explanation": "前后矛盾"}], "summary": "有偏移"}, ensure_ascii=False),
+            event_sequence=1))
+
+    saved = novel.client.post(f"/api/v1/writing/projects/{novel.project}/health/snapshots",
+                              headers=novel.headers)
+    assert saved.status_code == 201, saved.text
+    body = saved.json()
+    snapshot_id = body["snapshot_id"]
+    assert body["report"]["stats"]["consistency_checked_at"]
+
+    exported = novel.client.get(f"/api/v1/writing/projects/{novel.project}/health/export",
+                                params={"format": "json", "snapshot_id": snapshot_id},
+                                headers=novel.headers)
+    assert exported.status_code == 200, exported.text
+    payload = json.loads(exported.content.decode("utf-8"))
+    assert payload["stats"]["consistency_checked_at"]
+    assert any(row["kind"] == "consistency" for row in payload["findings"])
