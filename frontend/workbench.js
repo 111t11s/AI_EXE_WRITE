@@ -1,4 +1,4 @@
-import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -3606,11 +3606,31 @@ function chapterConformanceView(report) {
     ...(report.limitations || []).map(item => muted(item))));
 }
 
+const openingTypeNames = {dialogue: '对话引子', conflict: '冲突引子', countdown: '倒计时引子',
+  flashforward: '闪前碎片', image: '意象引子', mystery: '神秘独白', scene: '场景引子'};
+const hookTypeNames = {reveal: '突然揭示', crisis: '紧急危机', unfinished: '未完成动作', twist: '身份反转',
+  dilemma: '两难选择', clue: '神秘线索', deadline: '时间限制', threat: '承诺或威胁', vanish: '离奇消失',
+  subtext: '言外之意', image: '意象钩子', echo: '回声钩子', blank: '留白钩子'};
+
+function chapterShapePills(chapter) {
+  const opening = openingTypeNames[chapter.opening_type];
+  const hook = hookTypeNames[chapter.hook_type];
+  return [
+    opening ? pill(`章首：${opening}`) : pill('章首：未标注', true),
+    hook ? pill(`章末：${hook}${chapter.hook_strength ? ` · 强度 ${chapter.hook_strength}` : ''}`)
+      : pill('章末：未标注', true),
+  ];
+}
+
 function chapterContractView(contract) {
+  const opening = contract.opening || {};
+  const hook = contract.hook || {};
   return stack(
     prose(`第 ${contract.chapter_number} 章 · ${contract.title || '未命名章节'}`),
     element('div', {class: 'hero-meta'}, pill(contract.confirmed ? '作者已确认' : '由章节计划推导'),
-      pill(`人物 ${contract.cast?.length || 0}`), pill(`伏笔 ${contract.foreshadows?.length || 0}`)),
+      pill(`人物 ${contract.cast?.length || 0}`), pill(`伏笔 ${contract.foreshadows?.length || 0}`),
+      pill(`章首：${opening.label || '未标注'}`, !opening.label),
+      pill(`章末：${hook.label || '未标注'}${hook.strength ? ` · 强度 ${hook.strength}` : ''}`, !hook.label)),
     details(['章节目标', contract.goal || '未填写'],
       ['必须发生', (contract.must_events || []).join('；') || '未填写'],
       ['人物进入状态', (contract.entry_state || []).map(row => `${row.name}：${row.current_state || '未记录'}`).join('；') || '未记录'],
@@ -3664,6 +3684,7 @@ function chapterReaderPane() {
         volume ? element('button', {type: 'button', class: 'pill pill-button',
           title: `${volume.title || '未命名分卷'} · 打开该卷大纲`,
           click: () => openOutlineVolume(volume.id)}, `大纲：第 ${volume.volume_number} 卷`) : null,
+        ...chapterShapePills(chapter),
         readOnlyProject() ? pill('只读作品', true) : null),
       details(['章节规划', chapter.summary || '未填写'],
         ...(chapter.actual_summary ? [['事后摘要（下一章据此承接）', chapter.actual_summary]] : [])),

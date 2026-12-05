@@ -20,6 +20,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport)
+from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -28,6 +29,8 @@ from core.models import resolve_profile
 
 
 logger = get_logger("writing_agents")
+# 规划角色共用：开篇/钩子形态的可选值与强度约定
+shape_rule = "\n" + shape_prompt()
 BACKSTORY = "你是严谨的中文小说创作者，尊重已有设定与上下文。"
 
 
@@ -186,7 +189,8 @@ PLAN = WritingRole(
     "本章新出现、需要后续回填的线索写入 new_foreshadows（title、category、summary、details、payoff、scope），不要为了凑数每章新增。"
     "new_foreshadows 会写入伏笔表，consume_foreshadow_ids 会把对应伏笔标记为已消费；同一条伏笔不能在同一章同时埋设和回收。"
     "优先让一条伏笔跨 2—3 个章节形成“截断式埋下—强化—回收”，没有伏笔的章节保持空数组。"
-    "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。",
+    "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。"
+    + shape_rule,
     ChapterPlanDraft, CHAPTER_TOOLS,
 )
 PLAN_CHAPTER = WritingRole(
@@ -198,7 +202,8 @@ PLAN_CHAPTER = WritingRole(
     "再写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】或【承／转／合…】；不要单独写“伏笔：”说明行。"
     "按 character_id 只选择本章真正出场的角色，不编造 ID；继续埋设或强化已有伏笔用 foreshadow_ids，回收用 consume_foreshadow_ids，"
     "新线索写入 new_foreshadows（title、category、summary、details、payoff、scope），同一条伏笔不能在同一章既埋设又回收。"
-    "不要重复 previous_chapters 已经写过的内容，也不要把整卷剧情压进一章：本章只完成本卷剧情节点中属于它的一段推进。",
+    "不要重复 previous_chapters 已经写过的内容，也不要把整卷剧情压进一章：本章只完成本卷剧情节点中属于它的一段推进。"
+    + shape_rule,
     ChapterPlan, CHAPTER_TOOLS,
 )
 CHAPTER_SUMMARY = WritingRole(

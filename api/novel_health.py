@@ -1,4 +1,4 @@
-"""全书确定性体检：不调用模型，只做可复现的统计与比对。
+﻿"""全书确定性体检：不调用模型，只做可复现的统计与比对。
 
 移植自 chinese-novelist-skill 的审读引擎（`scripts/visual/analysis.mjs`），
 裁成适合本项目的八项：章号连续性、引号配对、字数区间、节奏突变、对话占比、
@@ -25,7 +25,7 @@ CHECK_NAMES = [
     ("numbering", "章号连续性"), ("quote", "引号配对"), ("words", "字数区间"),
     ("rhythm", "节奏突变"), ("dialogue", "对话占比"), ("presence", "人物断档"),
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
-    ("numbers", "自报数字"),
+    ("numbers", "自报数字"), ("shape", "开篇与钩子"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -219,6 +219,22 @@ def ending_flags(chapters) -> list[dict]:
     return findings
 
 
+def shape_flags(chapters) -> list[dict]:
+    """规划应给出开篇/钩子形态；缺标注时体检无法核对，给提示而不是错误。"""
+    findings = []
+    for row in chapters:
+        if not (row.get("content") or "").strip():
+            continue
+        number = row["chapter_number"]
+        title = f"第 {number} 章 {row.get('title') or ''}".strip()
+        if not (row.get("opening_type") or "").strip():
+            findings.append({"level": "note", "kind": "shape", "chapter": number, "title": title,
+                             "detail": "本章没有标注章首引子类型；重新规划时可补 opening_type，方便核对开篇是否成立。"})
+        if not (row.get("hook_type") or "").strip():
+            findings.append({"level": "note", "kind": "shape", "chapter": number, "title": title,
+                             "detail": "本章没有标注章末钩子类型；重新规划时可补 hook_type，体检才能核对钩子形态。"})
+    return findings
+
 def build_health_report(chapters, characters, minimum: int | None = None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
@@ -244,6 +260,7 @@ def build_health_report(chapters, characters, minimum: int | None = None) -> dic
             findings.append({"level": "note", "kind": "summary", "chapter": number, "title": title,
                              "detail": "本章已有正文但没有事后摘要，下一章只能沿用计划摘要；可点「生成事后摘要」补上。"})
 
+    findings.extend(shape_flags(chapters))
     findings.extend(rhythm_flags(chapters, minimum))
     findings.extend(ending_flags(chapters))
     findings.extend(presence_gaps(chapters, characters))

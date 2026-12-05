@@ -283,6 +283,10 @@ class OutlineDraft(Generated):
 class ChapterPlan(Generated):
     title: Title
     summary: Detail
+    # 规划阶段定下的开篇与钩子形态：写作照着写，符合度核对与体检按它检查。
+    opening_type: str = Field(default="scene", max_length=32)
+    hook_type: str = Field(default="unfinished", max_length=32)
+    hook_strength: int = Field(default=3, ge=1, le=5)
     character_ids: list[RowId] = Field(default_factory=list, max_length=30)
     foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=20)
     consume_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=20)

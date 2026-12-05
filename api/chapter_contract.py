@@ -12,6 +12,7 @@ import re
 
 from sqlalchemy import select
 
+from api.chapter_shape import hook_label, opening_label
 from api.novel_tables import tables
 from db.chapter_characters import chapter_character
 from db.character_progress import character_progress
@@ -124,7 +125,12 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         "reader_learns": [],
         "emotion_target": "",
         "word_range": {"min": None, "max": None},
-        "hook": "",
+        # 规划阶段定下的开篇与钩子形态；未标注时 label 为空，由体检提示补规划。
+        "opening": {"type": chapter.get("opening_type") or "",
+                    "label": opening_label(chapter.get("opening_type") or "")},
+        "hook": {"type": chapter.get("hook_type") or "",
+                 "label": hook_label(chapter.get("hook_type") or ""),
+                 "strength": int(chapter.get("hook_strength") or 0)},
         "volume": volume_data,
         "previous_chapter": {
             "chapter_number": previous.get("chapter_number"),

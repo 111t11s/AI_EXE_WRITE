@@ -199,6 +199,10 @@ class ChapterCreate(RowInput):
     summary: str = ""
     # 正文写完后由总结角色生成，记录"实际发生了什么"，供后续章节承接；为空时回退到 summary。
     actual_summary: str | None = ""
+    # 规划阶段定下的开篇/钩子形态，写作与核对都按它执行。
+    opening_type: str = Field(default="", max_length=32)
+    hook_type: str = Field(default="", max_length=32)
+    hook_strength: int = Field(default=0, ge=0, le=5)
     content: str = ""
     status: Literal["planned", "draft", "reviewed", "published"] = "planned"
     word_count: Count = 0

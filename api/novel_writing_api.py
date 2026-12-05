@@ -1,4 +1,4 @@
-"""Coordinate writing agents with scoped MCP context and validated saves."""
+﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -552,7 +552,7 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
         raise HTTPException(409, "尚未生成角色信息，请先在角色页面设置数量并生成角色，再生成正文")
     if len(chapter["summary"]) > 8000:
         raise HTTPException(422, "章节摘要超过单次写作上限 8000 字符")
-    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary")}
+    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength") if key in chapter}
     context["previous_chapter"] = await previous_chapter(session, chapter["project_id"], chapter["chapter_number"])
     context["character_progress"] = []
     while True:

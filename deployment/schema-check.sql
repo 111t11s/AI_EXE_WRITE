@@ -1,4 +1,4 @@
-﻿-- 数据库结构体检（只读，SELECT only，不改任何数据、不需要写权限）
+-- 数据库结构体检（只读，SELECT only，不改任何数据、不需要写权限）
 --
 -- 用法（在服务器上，数据库账号需能读 information_schema）：
 --   mysql -u <用户> -p <数据库名> < deployment/schema-check.sql
@@ -34,6 +34,7 @@
 --   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql
 --   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
+--   novel_chapter 形态三列                     python -m db.migrate_chapter_plan_shape / deployment/chapter-plan-shape.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 SELECT CONCAT('缺表：', n.t) AS missing
@@ -142,6 +143,12 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_outline_volume' AS t, 'planned_chapter_end' AS c
     UNION ALL
     SELECT 'novel_chapter' AS t, 'actual_summary' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'opening_type' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'hook_type' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'hook_strength' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL
