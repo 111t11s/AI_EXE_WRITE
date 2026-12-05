@@ -570,3 +570,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .rail-thinking{display:flex;align-items:center;gap:7px;margin:2px 0 6px;padding:6px 9px;border:1px solid #ffffff22;border-radius:8px;background:#ffffff0d;color:#d6e0d3;font-size:.76rem;cursor:pointer;user-select:none}
 .rail-thinking input{width:15px;height:15px;margin:0;accent-color:#7aa06f;cursor:pointer}
 .rail-thinking:hover{background:#ffffff14}
+
+/* 全书体检：概览胶囊 + 检查项网格 + 结论列表 */
+.chapter-page{display:flex;flex-direction:column;gap:10px;min-height:0}
+.health-checks{display:flex;flex-wrap:wrap;gap:6px}
+.health-check{padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:var(--surface);font-size:.74rem;color:var(--muted)}
+.health-check.level-pass{border-color:#9dc39d;background:#f2fbf2;color:#3f7a45}
+.health-check.level-fix{border-color:#d89494;background:#fff5f5;color:#a33f3f}
+.health-check.level-advise{border-color:#d9c48a;background:#fffbf0;color:#8a6a25}
+.health-findings{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+.health-findings .report-issue{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}

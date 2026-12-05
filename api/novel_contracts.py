@@ -104,4 +104,7 @@ CRUD_RESOURCES = (
     CrudResource("/chapters", "novel_chapter", "小说章节", schemas.ChapterCreate,
                  owner="project_id", filters=("volume_id", "chapter_number", "status"),
                  order=("project_id", "chapter_number"), timestamps=AUDIT),
+    CrudResource("/facts", "novel_fact", "设定与事实词典", schemas.FactCreate,
+                 owner="project_id", filters=("category", "status"),
+                 order=("project_id", "first_chapter")),
 )

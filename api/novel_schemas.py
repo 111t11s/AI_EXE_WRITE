@@ -1,4 +1,4 @@
-"""Request contracts for persisted rows, separate from generated blueprints."""
+﻿"""Request contracts for persisted rows, separate from generated blueprints."""
 
 from typing import Annotated, Literal
 
@@ -28,6 +28,8 @@ class ProjectCreate(RowInput):
     protagonist_goal: str = Field(min_length=1, max_length=500)
     status: Literal["planning", "writing", "completed", "paused"] = "planning"
     is_public: bool = False
+    # 全书文风基准：由 STYLE_BASELINE 角色生成，正文生成时注入 prompt。
+    style_baseline: dict[str, JsonValue] | None = None
 
 
 class DesignSessionCreate(RowInput):
@@ -161,6 +163,19 @@ class OutlineVolumeCreate(RowInput):
     planned_chapter_end: int | None = Field(default=None, ge=0, le=2**32 - 1)
 
 
+class FactCreate(RowInput):
+    """设定与事实词典条目：跨章节不能改口的硬事实。"""
+    project_id: RowId
+    name: Name
+    category: Literal["number", "timeline", "item", "term", "promise", "other"] = "number"
+    value: str = Field(default="", max_length=500)
+    first_chapter: Sequence | None = None
+    known: str = Field(default="", max_length=1000)
+    truth: str | None = None
+    reveal_chapter: Sequence | None = None
+    status: Literal["active", "revealed", "abandoned"] = "active"
+    source: str = Field(default="chapter", max_length=16)
+
 class PlotBeatCreate(RowInput):
     volume_id: RowId
     sort_order: Sequence
@@ -182,6 +197,8 @@ class ChapterCreate(RowInput):
     chapter_number: Sequence
     title: str = Field(default="", max_length=200)
     summary: str = ""
+    # 正文写完后由总结角色生成，记录"实际发生了什么"，供后续章节承接；为空时回退到 summary。
+    actual_summary: str | None = ""
     content: str = ""
     status: Literal["planned", "draft", "reviewed", "published"] = "planned"
     word_count: Count = 0

@@ -1,4 +1,4 @@
-﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -27,6 +27,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   approvalSelection: new Set(), approvalTechniqueCategories: new Map(),
   projectStats: null,
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
+  facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
   trash: null, trashLoading: false, trashError: null,
@@ -43,7 +44,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
-  modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(),
+  modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(), healthReport: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
@@ -902,7 +903,8 @@ function renderTaskResult(job, result) {
     }
     if (job.kind === 'batch_draft') {
       message = `已按顺序保存 ${result.completed_count} 章正文。`;
-      if (result.warning) message += '部分章节的人物进展未保存，详见下方提示。';
+      if (result.failed_count) message += ` 有 ${result.failed_count} 章生成失败已跳过：${result.warning || ''}`;
+      else if (result.warning) message += '部分章节的人物进展未保存，详见下方提示。';
       else message += '全部正文生成后已统一分析人物进展。';
     }
     if (job.kind === 'character_progress') {
@@ -943,6 +945,10 @@ function renderTaskResult(job, result) {
         if (result.outline_id) state.characterOutlineId = result.outline_id;
         await loadCharacters();
       }
+    } else if (job.kind === 'style_baseline') {
+      state.tab = 'chapters';
+      try { state.project = await api(`/projects/${job.project_id || job.resource_id}`, {}); }
+      catch (error) { /* 读取失败时保留旧基准，不影响其它操作 */ }
     } else if (job.kind === 'character_progress') {
       state.tab = 'characters';
       await loadCharacters();
@@ -950,7 +956,7 @@ function renderTaskResult(job, result) {
       state.tab = 'outline';
       state.volumeIndex = null;
       await loadOutline(result.outline_id);
-    } else if (['plan', 'draft', 'batch_draft', 'review', 'consistency_repair'].includes(job.kind)) {
+    } else if (['plan', 'draft', 'batch_draft', 'review', 'consistency_repair', 'chapter_summary'].includes(job.kind)) {
       state.tab = 'chapters';
       if (job.kind === 'review') state.reviews.set(job.resource_id, result);
       await loadChapters(0, result.chapters?.[0]?.chapter_id || job.resource_id);
@@ -2133,7 +2139,52 @@ function foreshadowView() {
         button('新增伏笔', foreshadowCreateDialog, 'primary'),
         button('刷新', () => loadForeshadows(page?.page || 1), 'secondary', state.foreshadowLoading)),
       page ? storyPaging(page, loadForeshadows) : null),
-    list);
+    list,
+    factsView());
+}
+
+async function loadFacts() {
+  if (!state.project) return;
+  try {
+    const page = await allRows('/facts', {project_id: state.project.id});
+    state.facts = page;
+  } catch (error) {
+    state.facts = [];
+    state.factsError = error.message;
+  }
+  if (state.screen === 'project' && state.tab === 'foreshadows') render();
+}
+
+function factsView() {
+  const facts = state.facts || [];
+  const rows = facts.map(fact => element('div', {class: 'story-row'},
+    element('div', {class: 'story-main'}, element('strong', {}, fact.name),
+      element('div', {class: 'story-tags'},
+        pill(factCategoryNames[fact.category] || fact.category),
+        fact.first_chapter ? pill(`首现第 ${fact.first_chapter} 章`) : null,
+        fact.status !== 'active' ? pill(fact.status === 'revealed' ? '已揭示' : '已停用', true) : null)),
+    element('div', {class: 'story-where'}, prose(fact.value || fact.known || '未填写'),
+      fact.truth ? muted(`真相：${fact.truth}`) : null),
+    button('删除', () => deleteFact(fact), 'danger')));
+  return panel('设定与事实词典',
+    rows.length ? element('div', {class: 'story-list'}, ...rows)
+      : empty('还没有登记事实', state.factsError ? `读取失败：${state.factsError}` : '生成正文后，事后摘要会把年龄、时间线、金额、物品归属等硬事实自动登记到这里。'),
+    '跨章节不能改口的数字与归属；写正文时会注入，避免现场编数字。',
+    button('刷新', loadFacts, 'secondary'));
+}
+
+const factCategoryNames = {number: '数字', timeline: '时间线', item: '物品归属',
+  term: '设定名词', promise: '承诺与代价', other: '其他'};
+
+async function deleteFact(fact) {
+  if (!confirm(`删除事实「${fact.name}」？后续章节将不再注入这条。`)) return;
+  try {
+    await api(`/facts/${fact.id}`, {method: 'DELETE'});
+    notify('事实已删除。');
+  } catch (error) {
+    notify(`删除失败：${error.message}`, 'error');
+  }
+  await loadFacts();
 }
 
 function miscView() {
@@ -2504,11 +2555,41 @@ function overview() {
 function renderToplineAction() {
   const slot = $('topline-action');
   // 批量生成属于整本书的操作，放在顶部工具条，不挤进单章的操作行。
-  const batch = state.screen === 'project' && state.tab === 'chapters'
+  const onChapters = state.screen === 'project' && state.tab === 'chapters';
+  const batch = onChapters
     ? mutationButton('批量生成正文', batchDraftDialog, 'primary', state.busy || state.worlds.length !== 1)
     : null;
+  // 全书文风基准同样是整本书的操作：生成后所有正文都按它对齐语感。
+  const style = onChapters
+    ? mutationButton(hasStyleBaseline() ? '文风基准 ✓' : '生成文风基准', styleBaselineDialog, 'secondary',
+      state.busy || state.worlds.length !== 1)
+    : null;
+  const health = onChapters ? mutationButton('全书体检', loadHealthReport, 'secondary', state.busy) : null;
   slot.hidden = !batch;
-  slot.replaceChildren(...(batch ? [batch] : []));
+  slot.replaceChildren(...(batch ? [health, style, batch] : []));
+}
+
+function hasStyleBaseline() {
+  const baseline = state.project?.style_baseline;
+  return Boolean(baseline && (baseline.fingerprint || (baseline.samples || []).length));
+}
+
+function styleBaselineDialog() {
+  const baseline = state.project?.style_baseline || {};
+  const lines = [];
+  if (baseline.fingerprint) lines.push(`文风指纹：${baseline.fingerprint}`);
+  if ((baseline.samples || []).length) lines.push(`基准段落 ${baseline.samples.length} 段`);
+  if ((baseline.calibration || []).length) lines.push(`已用第 1 章校准 ${baseline.calibration.length} 段`);
+  if ((baseline.negative_list || []).length) lines.push(`负面清单：${baseline.negative_list.join('；')}`);
+  openAction({
+    title: '全书文风基准',
+    description: (lines.length ? `${lines.join('\n')}\n\n` : '还没有文风基准。')
+      + '文风基准会写进每次正文生成的提示词，用来稳定语感、句长与叙述距离；第 1 章定稿后会自动回填校准段落。',
+    submit: hasStyleBaseline() ? '按现有资料重新生成' : '后台生成文风基准',
+    fields: [noteField],
+    useModel: true,
+    taskPath: `/writing/projects/${state.project.id}/style-baseline/tasks`,
+  });
 }
 
 function render() {
@@ -2609,6 +2690,7 @@ async function activate(tab) {
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
   if (tab === 'consistency' && !state.consistencyPage && !state.consistencyLoading) await loadConsistencyChapters();
   if (tab === 'foreshadows' && !state.foreshadowLoading) await loadForeshadows(state.foreshadowPage?.page || 1);
+  if (tab === 'foreshadows') void loadFacts();
   if (tab === 'misc' && !state.miscLoading) await loadMisc(state.miscPage?.page || 1);
 }
 
@@ -3544,9 +3626,21 @@ async function openChapterContract(chapter) {
 }
 
 function reviewView(report) {
-  return panel('审读建议', stack(prose(report.summary), report.issues.map((issue) =>
-    element('div', {class: 'report-issue'}, pill(issue.severity === 'major' ? '主要问题' : '细节建议', true),
-      prose(`文中依据：${issue.evidence}`), prose(`修改建议：${issue.suggestion}`)))),
+  const checks = report.checks || [];
+  const scores = report.scores;
+  const scoreNames = [['opening', '开头'], ['plot', '情节'], ['character', '人物'], ['dialogue', '对话'],
+    ['suspense', '悬念'], ['rhythm', '节奏'], ['showing', '展示'], ['language', '语言']];
+  const total = scores ? scoreNames.reduce((sum, [key]) => sum + Number(scores[key] || 0), 0) : 0;
+  return panel('审读建议', stack(
+    scores ? element('div', {class: 'hero-meta'},
+      ...scoreNames.map(([key, name]) => pill(`${name} ${scores[key] ?? 0}`)),
+      pill(`总分 ${total}/80`, total < 60)) : null,
+    checks.length ? element('div', {class: 'report-checks'}, ...checks.map(check =>
+      element('div', {class: 'report-issue'},
+        pill(check.level === 'fix' ? '必须处理' : '机器建议', true), prose(check.message)))) : null,
+    prose(report.summary), report.issues.map((issue) =>
+      element('div', {class: 'report-issue'}, pill(issue.severity === 'major' ? '主要问题' : '细节建议', true),
+        prose(`文中依据：${issue.evidence}`), prose(`修改建议：${issue.suggestion}`)))),
   '审读建议不会改动正文，可从任务中心再次查看。', pill(report.verdict === 'ready' ? '可以继续' : '建议修改', report.verdict !== 'ready'));
 }
 
@@ -3569,7 +3663,8 @@ function chapterReaderPane() {
           title: `${volume.title || '未命名分卷'} · 打开该卷大纲`,
           click: () => openOutlineVolume(volume.id)}, `大纲：第 ${volume.volume_number} 卷`) : null,
         readOnlyProject() ? pill('只读作品', true) : null),
-      details(['章节规划', chapter.summary || '未填写']),
+      details(['章节规划', chapter.summary || '未填写'],
+        ...(chapter.actual_summary ? [['事后摘要（下一章据此承接）', chapter.actual_summary]] : [])),
       actions(
         !hasContent ? mutationButton('生成正文', () => draftDialog(chapter), 'primary', locked) : null,
         hasContent ? mutationButton('润色正文', () => draftDialog(chapter, 'polish'), 'secondary', locked) : null,
@@ -3579,6 +3674,7 @@ function chapterReaderPane() {
         hasContent ? mutationButton('分析人物进展', () => progressAnalysisDialog(chapter), 'secondary', locked) : null,
         hasContent ? mutationButton('符合度核对', () => conformanceDialog(chapter), 'secondary', locked) : null,
         hasContent ? mutationButton('审读本章', () => reviewDialog(chapter), 'secondary', locked) : null,
+        hasContent ? mutationButton('生成事后摘要', () => chapterSummaryDialog(chapter), 'secondary', locked) : null,
         button('查看章节契约', () => openChapterContract(chapter), 'secondary'))),
     element('div', {class: 'chapter-main-body'},
       hasContent ? element('article', {class: 'reader reader-pane', 'aria-label': '章节正文'}, chapter.content) :
@@ -3627,7 +3723,46 @@ function chapterView() {
       element('h2', {}, `${total} 章`))),
     list,
     paging);
-  return element('div', {class: 'chapter-layout'}, side, chapterReaderPane());
+  return element('div', {class: 'chapter-page'},
+    state.healthReport ? healthView(state.healthReport) : null,
+    element('div', {class: 'chapter-layout'}, side, chapterReaderPane()));
+}
+
+const healthLevelNames = {fix: '必须处理', advise: '建议核对', note: '提示', pass: '通过'};
+
+function healthView(report) {
+  const stats = report.stats || {};
+  const findings = (report.findings || []).slice(0, 60);
+  return panel('全书体检 · 确定性检查', stack(
+    element('div', {class: 'hero-meta'},
+      pill(`章节 ${stats.chapters ?? 0} 章`), pill(`已写 ${stats.written ?? 0} 章`),
+      pill(`总字 ${Number(stats.words || 0).toLocaleString()}`), pill(`中位 ${Number(stats.median || 0).toLocaleString()} 字`),
+      pill(`对话占比 ${stats.dialogue ?? 0}%`)),
+    element('div', {class: 'health-checks'}, ...(report.checks || []).map(check =>
+      element('span', {class: `health-check level-${check.level}`},
+        `${check.name}${check.count ? ` ${check.count}` : ''} · ${healthLevelNames[check.level] || check.level}`))),
+    findings.length
+      ? element('div', {class: 'health-findings'}, ...findings.map(row =>
+        element('div', {class: `report-issue level-${row.level}`},
+          pill(healthLevelNames[row.level] || row.level, row.level !== 'note'),
+          prose(`${row.chapter ? `第 ${row.chapter} 章 · ` : ''}${row.detail}`))))
+      : prose('没有发现问题。'),
+  ), '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语），不评价文笔。',
+  button('关闭体检', () => { state.healthReport = null; render(); }, 'secondary'));
+}
+
+async function loadHealthReport() {
+  if (!state.project || state.busy) return;
+  setBusy('正在做全书体检…');
+  try {
+    const report = await api(`/writing/projects/${state.project.id}/health`);
+    state.healthReport = report;
+  } catch (error) {
+    notify(`全书体检失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
 }
 
 const action = $('action-dialog');
@@ -4338,6 +4473,13 @@ function reviewDialog(chapter) {
     submit: '开始审读', fields: [noteField], useModel: true,
     taskPath: `/writing/chapters/${chapter.id}/review/tasks`,
   });
+}
+
+function chapterSummaryDialog(chapter) {
+  openAction({title: '生成章节事后摘要',
+    description: `根据第 ${chapter.chapter_number} 章正文重写一份"实际发生了什么"的摘要：关键事件与后果、人物已知/未知/误以为、未了事项。下一章会优先用它承接。`,
+    submit: '后台生成并保存', fields: [noteField], useModel: true,
+    taskPath: `/writing/chapters/${chapter.id}/summary/tasks`});
 }
 
 function conformanceDialog(chapter) {

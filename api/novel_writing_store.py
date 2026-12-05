@@ -365,6 +365,24 @@ def save_draft(engine, chapter_id: int, content: str, original: dict, character_
         return DraftReceipt(chapter_id=chapter_id, word_count=count)
 
 
+def save_style_baseline(engine, project_id: int, baseline: dict) -> None:
+    """保存全书文风基准（整份覆盖）。"""
+    project = tables["novel_project"]
+    with transaction(engine) as connection:
+        get_row(connection, project, project_id, lock=True)
+        connection.execute(update(project).where(project.c.id == project_id).values(style_baseline=baseline))
+
+
+def save_chapter_summary(engine, chapter_id: int, summary: str) -> None:
+    """保存事后摘要；只写"实际发生了什么"，不动章节计划摘要。"""
+    chapter = tables["novel_chapter"]
+    text = (summary or "").strip()[:2000]
+    with transaction(engine) as connection:
+        get_row(connection, chapter, chapter_id, lock=True)
+        connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
+            actual_summary=text or None))
+
+
 def save_rewritten_draft(engine, chapter_id: int, content: str, original: dict, character_updates=()) -> DraftReceipt:
     """Replace正文; progress is normally populated by save_character_progress."""
     chapter = tables["novel_chapter"]

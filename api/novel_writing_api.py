@@ -1,4 +1,4 @@
-﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
+"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -23,8 +23,9 @@ from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_sess
 from api.novel_crud_api import Database, get_row, response_row
 from api.novel_schemas import RowId
 from api.novel_writing_store import (character_name_key, clean_chapter_summary, next_volume_number,
-                                     outline_volume_number, require_empty_plan, save_chapter_plan, save_draft,
-                                     save_outline, save_planned_chapter, set_planned_range, save_world_draft)
+                                     outline_volume_number, require_empty_plan, save_chapter_plan, save_chapter_summary, save_draft,
+                                     save_outline, save_planned_chapter, save_style_baseline, set_planned_range,
+                                     save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
@@ -34,16 +35,20 @@ from db.connection import legacy_json_columns
 from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
+from db import facts as facts_db
+from agents.writing_agents import compact_style_baseline
 from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
     OutlineSuggestRequest,
     FORESHADOW_CATEGORY_LABELS,
-    ReviewReport, ChapterConformanceReport, WritingInput,
+    ReviewReport, ReviewReceipt, ChapterConformanceReport, WritingInput,
     CoreCharacterRequest, SupportingCharacterRequest, CharacterReceipt, WorldGenerateRequest,
     CharacterProgressReceipt,
     BatchDraftRequest, BatchDraftReceipt, BatchDraftChapterReceipt,
     CharacterFactionDraft, CharacterRelationshipDraft,
 )
+from api.chapter_health import chapter_checks
+from api.novel_health import build_health_report
 from api.character_profiles import validate_profiles
 from api.chapter_contract import build_chapter_contract
 from core.app_logging import get_logger
@@ -77,6 +82,7 @@ async def project_context(session, project_id, include_characters=True):
     characters = await all_context_rows(session, "character", project_id=project_id) if include_characters else []
     return {
         "project": excerpt(project, "id", "title", "genre", "setting", "tone", "target_length", "premise", "protagonist_goal"),
+        "style_baseline": compact_style_baseline(project.get("style_baseline")),
         "world": excerpt(worlds[0], "id", "title", "summary", "era", "history", "rules", "cultures", limit=2400),
         "characters": [excerpt(item, "id", "name", "role", "summary", "personality", "background", "goal", "motivation",
                                "weakness", "abilities", "character_arc", "status", limit=600) for item in characters],
@@ -417,13 +423,20 @@ async def volume_context(session, volume_id):
     return context
 
 
+def chapter_carry_over(row):
+    """下一章承接用的摘要与结尾：优先"实际发生了什么"的事后摘要。"""
+    summary = (row.get("actual_summary") or "").strip() or (row.get("summary") or "")
+    return {"chapter_number": row.get("chapter_number"), "title": row.get("title") or "",
+            "summary": summary, "ending": (row.get("content") or "")[-1200:]}
+
+
 async def previous_chapter(session, project_id, number):
     if number <= 1:
         return None
     rows = await listing(session, "chapter", project_id=project_id, chapter_number=number - 1, limit=1)
     if not rows:
         return None
-    return {**excerpt(rows[0], "chapter_number", "title", "summary"), "ending": rows[0]["content"][-1200:]}
+    return chapter_carry_over(rows[0])
 
 
 def chapter_plan_range(volume: dict) -> dict:
@@ -922,11 +935,25 @@ async def attach_chapter_characters(engine, chapter_id, context):
     return context
 
 
+async def attach_project_facts(engine, context):
+    """把设定与事实词典注入上下文：写正文时不能改口已登记的数字/时间线/归属。"""
+    project_id = (context.get("project") or {}).get("id")
+    if not project_id:
+        return context
+    try:
+        context["facts"] = await run_in_threadpool(facts_db.list_active, engine, project_id)
+    except Exception:
+        logger.warning("事实词典读取失败；本章不注入", exc_info=True)
+        context["facts"] = []
+    return context
+
+
 @router.post("/chapters/{chapter_id}/draft", response_model=DraftReceipt, summary="生成并保存章节正文初稿")
 async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
     selected_techniques = await auto_select_prose_techniques(engine, user, context, payload)
     technique_payload = payload.model_copy(update={
         "technique_ids": [row["id"] for row in selected_techniques]})
@@ -947,7 +974,19 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
+    receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    chapter = context["chapter"]
+    if int(chapter.get("chapter_number") or 0) == 1:
+        await calibrate_style_baseline(chapter["project_id"], content, payload, user, engine)
     return receipt
+
+
+async def with_chapter_summary(receipt, chapter_id, payload, user, engine):
+    """正文落库后补一份事后摘要；失败只加提示，不回滚正文。"""
+    note = await refresh_chapter_summary(chapter_id, payload, user, engine)
+    if not note:
+        return receipt
+    return receipt.model_copy(update={"warning": "；".join(filter(None, [receipt.warning, note]))})
 
 
 @router.post("/projects/{project_id}/world/generate", summary="根据项目设定生成或重写世界观")
@@ -1023,15 +1062,27 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
     drafts, completed, warnings = [], [], []
     for index, chapter in enumerate(chapters, 1):
         emit_generation_event("status", message=f"正在生成第 {chapter['chapter_number']} 章（{index}/{len(chapters)}）…")
-        draft = await write_draft(chapter["id"], DraftRequest(
-            target_characters=payload.target_characters, instruction=payload.instruction,
-            model=payload.model, technique_ids=payload.technique_ids),
-            user, engine)
+        try:
+            draft = await write_draft(chapter["id"], DraftRequest(
+                target_characters=payload.target_characters, instruction=payload.instruction,
+                model=payload.model, technique_ids=payload.technique_ids),
+                user, engine)
+        except HTTPException as exc:
+            # 单章失败不拖垮整批：记 warning，继续后面的章节。
+            warnings.append(f"第 {chapter['chapter_number']} 章：{exc.detail}")
+            emit_generation_event(
+                "status", message=f"第 {chapter['chapter_number']} 章生成失败（{exc.detail}），继续下一章…")
+            continue
         drafts.append((chapter, draft))
         if draft.warning:
             warnings.append(f"第 {chapter['chapter_number']} 章：{draft.warning}")
 
-    emit_generation_event("status", message="所选章节正文已全部生成，正在统一分析并更新人物进展档案…")
+    if not drafts:
+        reason = warnings[0] if warnings else "模型没有返回可用正文"
+        raise HTTPException(502, f"所选 {len(chapters)} 章均未生成成功，未保存任何正文：{reason}")
+
+    emit_generation_event("status", message=f"所选章节正文已生成 {len(drafts)}/{len(chapters)} 章，"
+                                            "正在统一分析并更新人物进展档案…")
     for chapter, draft in drafts:
         try:
             progress = await analyze_character_progress(
@@ -1049,8 +1100,9 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
         completed.append(BatchDraftChapterReceipt(
             chapter_id=chapter["id"], chapter_number=chapter["chapter_number"], title=chapter["title"],
             word_count=draft.word_count, progress_count=progress_count))
+    emit_generation_event("status", message=f"批量写作完成：成功 {len(completed)}/{len(chapters)} 章。")
     return BatchDraftReceipt(project_id=project_id, completed_count=len(completed), chapters=completed,
-                             warning="；".join(warnings))
+                             warning="；".join(warnings), failed_count=len(chapters) - len(drafts))
 
 
 @router.post("/projects/{project_id}/chapters/batch-draft", response_model=BatchDraftReceipt,
@@ -1139,11 +1191,13 @@ async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentA
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
     context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_REWRITE, context, payload)
     emit_generation_event("status", message="重写正文生成完成，正在替换正文；人物进展请另行启动分析任务…")
-    return await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content, context["chapter"],
-                                   getattr(artifact, "character_updates", ()))
+    receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
+                                      context["chapter"], getattr(artifact, "character_updates", ()))
+    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
 
 
 @router.post("/chapters/{chapter_id}/polish", response_model=DraftReceipt, summary="润色章节正文并保存为草稿")
@@ -1160,22 +1214,26 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
     context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_POLISH, context, payload)
     emit_generation_event("status", message="正文润色完成，正在核对原文并保存…")
-    return await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
-                                   context["chapter"], getattr(artifact, "character_updates", ()))
+    receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
+                                      context["chapter"], getattr(artifact, "character_updates", ()))
+    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
 
 
 async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
     context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_CONTINUE, context, payload)
     emit_generation_event("status", message="续写完成，正在核对章节原文并追加保存…")
-    return await run_in_threadpool(save_continued_draft, engine, chapter_id, artifact.content,
-                                   context["chapter"])
+    receipt = await run_in_threadpool(save_continued_draft, engine, chapter_id, artifact.content,
+                                      context["chapter"])
+    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
 
 
 @router.post("/chapters/{chapter_id}/character-progress", response_model=CharacterProgressReceipt,
@@ -1213,11 +1271,203 @@ async def stream_continue_draft(chapter_id: RowId, payload: DraftRequest, user: 
     return generation_response(lambda: continue_draft(chapter_id, payload, user, engine))
 
 
-@router.post("/chapters/{chapter_id}/review", response_model=ReviewReport, summary="审读章节正文并返回修改建议")
+@router.post("/chapters/{chapter_id}/review", response_model=ReviewReceipt, summary="审读章节正文并返回修改建议")
 async def review_chapter(chapter_id: RowId, payload: WritingInput, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, True)
-    return await generate(agents.REVIEW, context, payload)
+    report = await generate(agents.REVIEW, context, payload)
+    # 自评总分低于 60 时，即使模型给了 ready 也按「建议修改」处理，避免低分稿件直接通过。
+    if report.scores and report.scores.total < 60 and report.verdict == "ready":
+        report = report.model_copy(update={
+            "verdict": "revise",
+            "summary": f"自评总分 {report.scores.total}/80，低于 60 分，建议大改后再交付。{report.summary}"})
+    # 模型意见之外，再补一层确定性检查（引号/字数/章末钩子），结论可复现。
+    word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
+    checks = chapter_checks(context["chapter"].get("content") or "",
+                            word_count=len((context["chapter"].get("content") or "").strip()),
+                            word_range=word_range)
+    return ReviewReceipt(**report.model_dump(), checks=checks)
+
+
+def load_health_chapters(engine, project_id):
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        rows = connection.execute(select(
+            chapter.c.chapter_number, chapter.c.title, chapter.c.content,
+            chapter.c.word_count, chapter.c.actual_summary, chapter.c.status,
+        ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def load_health_characters(engine, project_id):
+    character = tables["novel_character"]
+    with engine.connect() as connection:
+        rows = connection.execute(select(character.c.id, character.c.name, character.c.role)
+                                  .where(character.c.project_id == project_id)
+                                  .order_by(character.c.id)).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def project_chapter_minimum(engine, project_id):
+    """全书单章字数下限：各分卷按预算折算后取最小，没设预算的分卷不计。"""
+    chapter, volume = tables["novel_chapter"], tables["novel_outline_volume"]
+    with engine.connect() as connection:
+        rows = connection.execute(select(
+            volume.c.target_word_min, func.count(chapter.c.id).label("chapters"),
+        ).select_from(volume).join(chapter, chapter.c.volume_id == volume.c.id)
+            .where(chapter.c.project_id == project_id)
+            .group_by(volume.c.id, volume.c.target_word_min)).mappings().all()
+    limits = [ceil(int(row["target_word_min"]) / int(row["chapters"]))
+              for row in rows if row["target_word_min"] and row["chapters"]]
+    return min(limits) if limits else None
+
+
+@router.get("/projects/{project_id}/health", summary="全书确定性体检（不调用模型）")
+async def project_health(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    chapters = await run_in_threadpool(load_health_chapters, engine, project_id)
+    characters = await run_in_threadpool(load_health_characters, engine, project_id)
+    minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
+    return build_health_report(chapters, characters, minimum)
+
+
+async def style_baseline_context(session, project_id):
+    """文风基准的输入：项目定位 + 当前世界观（可选）+ 用户补充要求。"""
+    project = await read(session, "project", project_id)
+    worlds = await listing(session, "world", project_id=project_id, is_current=True, limit=1)
+    context = {
+        "project": excerpt(project, "id", "title", "genre", "setting", "tone", "target_length",
+                           "premise", "protagonist_goal", limit=1200),
+        "world": excerpt(worlds[0], "id", "title", "summary", "era", "rules", limit=1600) if worlds else None,
+    }
+    return context
+
+
+def style_baseline_payload(artifact) -> dict:
+    return {
+        "fingerprint": artifact.fingerprint.strip(),
+        "samples": [artifact.opening_sample.strip(), artifact.tension_sample.strip()],
+        "negative_list": [item.strip() for item in artifact.negative_list if item.strip()],
+        "calibration": [],
+    }
+
+
+async def generate_style_baseline(project_id, payload, user, engine):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    async with novel_session() as session:
+        context = await style_baseline_context(session, project_id)
+    artifact = await generate(agents.STYLE_BASELINE, context, payload)
+    baseline = style_baseline_payload(artifact)
+    await run_in_threadpool(save_style_baseline, engine, project_id, baseline)
+    emit_generation_event("status", message="全书文风基准已保存，后续正文会按它对齐语感。")
+    return baseline
+
+
+async def calibrate_style_baseline(project_id, content, payload, user, engine):
+    """第 1 章定稿后，从正文摘 1—2 段作为校准段落；失败只记日志，不影响正文。"""
+    try:
+        async with novel_session() as session:
+            project = await read(session, "project", project_id)
+        baseline = project.get("style_baseline")
+        if not isinstance(baseline, dict) or baseline.get("calibration"):
+            return
+        if not (content or "").strip():
+            return
+        artifact = await generate(agents.STYLE_CALIBRATION,
+                                  {"content": content[:20000]}, payload)
+        paragraphs = [item.strip()[:1200] for item in artifact.paragraphs if item.strip()]
+        if not paragraphs:
+            return
+        await run_in_threadpool(save_style_baseline, engine, project_id,
+                                {**baseline, "calibration": paragraphs[:2]})
+        emit_generation_event("status", message="已用第 1 章正文回填文风校准段落。")
+    except Exception as exc:  # 校准失败不影响正文
+        logger.warning("文风校准回填失败：项目=%s，错误=%s", project_id, exc)
+
+
+@router.post("/projects/{project_id}/style-baseline", summary="生成全书文风基准")
+async def generate_project_style_baseline(project_id: RowId, payload: WritingInput,
+                                          user: CurrentAccount, engine: Database):
+    return await generate_style_baseline(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/style-baseline/tasks", status_code=202, summary="后台生成全书文风基准")
+async def start_style_baseline(project_id: RowId, payload: WritingInput, user: CurrentAccount,
+                               engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"style-baseline:{project_id}", kind="style_baseline",
+        title="生成全书文风基准", project_id=project_id, resource_id=project_id,
+        request={"project_id": project_id, "model": payload.model},
+        operation=lambda: generate_style_baseline(project_id, payload, user, engine)).summary()
+
+
+async def chapter_summary_context(session, chapter_id):
+    """事后摘要的输入：本章正文 + 计划摘要 + 出场角色（不含大纲，摘要只写实际发生的事）。"""
+    chapter = await read(session, "chapter", chapter_id)
+    content = (chapter.get("content") or "").strip()
+    if not content:
+        raise HTTPException(409, "本章还没有正文，无法生成事后摘要")
+    project = await read(session, "project", chapter["project_id"])
+    characters = await all_context_rows(session, "character", project_id=chapter["project_id"])
+    return {
+        "project": excerpt(project, "id", "title", "genre", "tone", "premise"),
+        "chapter": excerpt(chapter, "id", "chapter_number", "title", "summary"),
+        "content": content[:30000],
+        "characters": [excerpt(item, "id", "name", "role", "personality", "goal", "weakness", limit=400)
+                       for item in characters[:20]],
+    }
+
+
+async def refresh_chapter_summary(chapter_id, payload, user, engine) -> str:
+    """正文落库后生成事后摘要；失败只返回提示，不影响正文保存。"""
+    try:
+        async with novel_session() as session:
+            context = await chapter_summary_context(session, chapter_id)
+        artifact = await generate(agents.CHAPTER_SUMMARY, context, payload)
+        await run_in_threadpool(save_chapter_summary, engine, chapter_id, artifact.summary)
+        try:
+            saved = await run_in_threadpool(facts_db.save_facts, engine, context["project"]["id"],
+                                            int(context["chapter"]["chapter_number"]), artifact.facts)
+        except Exception as exc:  # 词典登记失败不影响正文与摘要
+            logger.warning("事实词典登记失败：章节=%s，错误=%s", chapter_id, exc)
+        else:
+            if saved:
+                emit_generation_event("status", message=f"已把本章 {saved} 条硬事实登记进设定与事实词典。")
+    except HTTPException as exc:
+        return f"事后摘要未生成（{exc.detail}），下一章会沿用章节计划摘要。"
+    except Exception as exc:  # 摘要失败不能影响正文
+        logger.warning("事后摘要生成失败：章节=%s，错误=%s", chapter_id, exc)
+        return "事后摘要未生成，下一章会沿用章节计划摘要。"
+    emit_generation_event("status", message="本章事后摘要已保存，下一章会据此承接。")
+    return ""
+
+
+@router.post("/chapters/{chapter_id}/summary", summary="只读预览本章事后摘要")
+async def preview_chapter_summary(chapter_id: RowId, payload: WritingInput, user: CurrentAccount,
+                                  engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    async with novel_session() as session:
+        context = await chapter_summary_context(session, chapter_id)
+    return await generate(agents.CHAPTER_SUMMARY, context, payload)
+
+
+@router.post("/chapters/{chapter_id}/summary/tasks", status_code=202, summary="后台生成并保存章节事后摘要")
+async def start_chapter_summary(chapter_id: RowId, payload: WritingInput, user: CurrentAccount,
+                                engine: Database):
+    project_id = await run_in_threadpool(task_project, engine, "novel_chapter", chapter_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"chapter-summary:{chapter_id}", kind="chapter_summary",
+        title="生成章节事后摘要", project_id=project_id, resource_id=chapter_id,
+        request={"chapter_id": chapter_id, "model": payload.model},
+        operation=lambda: _save_chapter_summary_job(chapter_id, payload, user, engine)).summary()
+
+
+async def _save_chapter_summary_job(chapter_id, payload, user, engine):
+    warning = await refresh_chapter_summary(chapter_id, payload, user, engine)
+    if warning:
+        raise HTTPException(502, warning)
+    return {"chapter_id": chapter_id, "saved": True}
 
 
 async def chapter_conformance_context(session, chapter_id, contract):

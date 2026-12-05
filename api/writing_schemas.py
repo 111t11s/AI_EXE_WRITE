@@ -317,6 +317,32 @@ class ChapterDraft(Generated):
     character_updates: list[CharacterChapterUpdate] = Field(max_length=40)
 
 
+class ChapterFact(Generated):
+    """本章首次出现、后续不能改口的硬事实。"""
+    name: str = Field(min_length=1, max_length=200)
+    category: Literal["number", "timeline", "item", "term", "promise", "other"] = "number"
+    value: str = Field(min_length=1, max_length=500)
+
+
+class ChapterSummaryDraft(Generated):
+    """正文写完后的事后摘要：只记实际发生了什么，供下一章承接。"""
+    summary: str = Field(min_length=100, max_length=2000)
+    facts: list[ChapterFact] = Field(default_factory=list, max_length=8)
+
+
+class StyleBaselineDraft(Generated):
+    """全书文风基准：指纹 + 两段正文范例 + 负面清单。"""
+    fingerprint: str = Field(min_length=50, max_length=1200)
+    opening_sample: str = Field(min_length=200, max_length=1600)
+    tension_sample: str = Field(min_length=200, max_length=1600)
+    negative_list: list[str] = Field(min_length=3, max_length=12)
+
+
+class StyleCalibrationDraft(Generated):
+    """第 1 章定稿后，从正文里摘出的校准段落。"""
+    paragraphs: list[str] = Field(min_length=1, max_length=3)
+
+
 class ChapterContentDraft(Generated):
     """A body-only draft; character progress is analyzed separately."""
     # Ignore the field emitted by older model prompts so existing stream
@@ -351,10 +377,40 @@ class ReviewIssue(Generated):
     suggestion: Detail
 
 
+class ReviewScores(Generated):
+    """八维自评，各 0—10 分；总分为八项之和（0—80）。"""
+    opening: int = Field(ge=0, le=10)
+    plot: int = Field(ge=0, le=10)
+    character: int = Field(ge=0, le=10)
+    dialogue: int = Field(ge=0, le=10)
+    suspense: int = Field(ge=0, le=10)
+    rhythm: int = Field(ge=0, le=10)
+    showing: int = Field(ge=0, le=10)
+    language: int = Field(ge=0, le=10)
+
+    @property
+    def total(self) -> int:
+        return sum(self.model_dump().values())
+
+
 class ReviewReport(Generated):
     verdict: Literal["ready", "revise"]
     summary: Detail
     issues: list[ReviewIssue] = Field(max_length=12)
+    # 模型自评；允许缺省（旧调用/模型未给），缺失时不参与判定。
+    scores: ReviewScores | None = None
+
+
+class ChapterCheck(BaseModel):
+    """确定性检查的结论，与模型给的建议分开呈现。"""
+    code: str
+    level: Literal["fix", "advise"]
+    message: str
+
+
+class ReviewReceipt(ReviewReport):
+    # 机械检查（引号/字数/章末钩子），为空表示没有发现问题。
+    checks: list[ChapterCheck] = Field(default_factory=list)
 
 
 class ChapterContract(BaseModel):
@@ -887,6 +943,8 @@ class BatchDraftReceipt(BaseModel):
     completed_count: int
     chapters: list[BatchDraftChapterReceipt]
     warning: str = ""
+    # 批量生成中失败、已跳过的章节数；为空表示所选章节全部成功。
+    failed_count: int = 0
 
 
 class CharacterReceipt(BaseModel):

@@ -1,4 +1,4 @@
--- Novel project schema v1.2 (MySQL 8.0+, InnoDB, utf8mb4)
+﻿-- Novel project schema v1.2 (MySQL 8.0+, InnoDB, utf8mb4)
 -- For existing installations run: python -m db.migrate_accounts
 
 CREATE TABLE IF NOT EXISTS app_account (
@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     protagonist_goal VARCHAR(500) NOT NULL COMMENT '主角核心目标',
     status ENUM('planning','writing','completed','paused') NOT NULL DEFAULT 'planning' COMMENT '项目状态：规划中/写作中/已完成/暂停',
     is_public BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否发布到公共书架，发布后正文更新自动同步',
+    style_baseline JSON NULL COMMENT '全书文风基准：指纹/基准段落/负面清单/第1章校准段落',
     deleted_at DATETIME NULL COMMENT '移入回收站时间',
     purge_at DATETIME NULL COMMENT '计划彻底清理时间',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -403,7 +404,8 @@ CREATE TABLE IF NOT EXISTS novel_chapter (
     volume_id BIGINT UNSIGNED NULL COMMENT '所属分卷 ID',
     chapter_number INT UNSIGNED NOT NULL COMMENT '全书章节序号',
     title VARCHAR(200) NOT NULL DEFAULT '' COMMENT '章节标题',
-    summary TEXT NOT NULL COMMENT '章节摘要',
+    summary TEXT NOT NULL COMMENT '章节摘要（章节规划）',
+    actual_summary TEXT NULL COMMENT '正文写完后生成的事后摘要（实际发生了什么）',
     content LONGTEXT NOT NULL COMMENT '章节正文',
     status ENUM('planned','draft','reviewed','published') NOT NULL DEFAULT 'planned' COMMENT '章节状态：计划中/草稿/已审阅/已发布',
     word_count INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '正文总字数',
@@ -458,6 +460,25 @@ CREATE TABLE IF NOT EXISTS app_entity_review (
     CONSTRAINT fk_entity_review_chapter FOREIGN KEY (chapter_id) REFERENCES novel_chapter(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='正文新角色/新势力审核表';
 
+CREATE TABLE IF NOT EXISTS novel_fact (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    project_id BIGINT UNSIGNED NOT NULL,
+    name VARCHAR(200) NOT NULL COMMENT '事实名：年龄/时间线/物品归属等',
+    category VARCHAR(32) NOT NULL DEFAULT 'number' COMMENT '分类：number/timeline/item/term/promise/other',
+    value VARCHAR(500) NOT NULL DEFAULT '' COMMENT '具体数值或表述',
+    first_chapter BIGINT UNSIGNED NULL COMMENT '首现章节号',
+    known VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '读者已知',
+    truth LONGTEXT NULL COMMENT '完整真相',
+    reveal_chapter BIGINT UNSIGNED NULL COMMENT '计划揭示章节号',
+    status VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/revealed/abandoned',
+    source VARCHAR(16) NOT NULL DEFAULT 'chapter' COMMENT 'chapter/manual',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_fact_project_name (project_id, name),
+    KEY idx_fact_project_category (project_id, category),
+    CONSTRAINT fk_fact_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='设定与事实词典';
 CREATE TABLE IF NOT EXISTS novel_foreshadow (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     project_id BIGINT UNSIGNED NOT NULL,

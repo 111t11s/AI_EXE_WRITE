@@ -30,6 +30,8 @@
 --   novel_foreshadow_chapter                 python -m db.migrate_foreshadow_chapters / deployment/foreshadow-chapters.sql
 --   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
+--   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql`n--   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
+--   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 SELECT CONCAT('缺表：', n.t) AS missing
@@ -84,6 +86,8 @@ SELECT 'app_account' AS t
     UNION ALL
     SELECT 'novel_chapter' AS t
     UNION ALL
+    SELECT 'novel_fact' AS t
+    UNION ALL
     SELECT 'novel_chapter_character' AS t
     UNION ALL
     SELECT 'novel_foreshadow_chapter' AS t
@@ -111,6 +115,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'is_public' AS c
     UNION ALL
+    SELECT 'novel_project' AS t, 'style_baseline' AS c
+    UNION ALL
     SELECT 'novel_project' AS t, 'deleted_at' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'purge_at' AS c
@@ -130,6 +136,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_outline_volume' AS t, 'planned_chapter_start' AS c
     UNION ALL
     SELECT 'novel_outline_volume' AS t, 'planned_chapter_end' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'actual_summary' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL
