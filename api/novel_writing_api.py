@@ -552,7 +552,7 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
         raise HTTPException(409, "尚未生成角色信息，请先在角色页面设置数量并生成角色，再生成正文")
     if len(chapter["summary"]) > 8000:
         raise HTTPException(422, "章节摘要超过单次写作上限 8000 字符")
-    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength") if key in chapter}
+    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength", "technique_ids") if key in chapter}
     context["previous_chapter"] = await previous_chapter(session, chapter["project_id"], chapter["chapter_number"])
     context["character_progress"] = []
     while True:
@@ -967,8 +967,13 @@ def rank_prose_techniques(engine, user, context, payload) -> list[dict]:
         genres = [str(item) for item in (row.get("applicable_genres") or [])]
         genre_hit = 1 if genre and any(item and (item in genre or genre in item) for item in genres) else 0
         strength_hit = 1 if hook_strength >= 4 and "紧张" in str(row.get("summary") or "") else 0
-        confidence = technique_confidence(row)
-        return (genre_hit, strength_hit, confidence, -int(row.get("id") or 0))
+        injected = int(row.get("injected_count") or 0)
+        adopted = int(row.get("adopted_count") or 0)
+        # 连续注入却从没落地过的技法往后排，长期不吃灰的优先。
+        dead = 1 if injected >= 3 and adopted == 0 else 0
+        ratio = adopted / injected if injected else 0.0
+        return (1 - dead, genre_hit, strength_hit, ratio, technique_confidence(row),
+                -int(row.get("id") or 0))
 
     return sorted(candidates, key=score, reverse=True)[:MAX_PROSE_TECHNIQUES]
 
@@ -1056,7 +1061,8 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     # Legacy combined artifacts may still be returned by an older caller. New
     # body agents use ChapterContentDraft and never produce these updates.
     receipt = await run_in_threadpool(save_draft, engine, chapter_id, content, context["chapter"],
-                                      getattr(artifact, "character_updates", ()))
+                                      getattr(artifact, "character_updates", ()),
+                                      [row["id"] for row in context.get("techniques") or []])
     if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
@@ -1364,12 +1370,30 @@ async def stream_continue_draft(chapter_id: RowId, payload: DraftRequest, user: 
 async def review_chapter(chapter_id: RowId, payload: WritingInput, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, True)
+    injected = [int(value) for value in (context["chapter"].get("technique_ids") or [])]
+    if injected:
+        rows = await run_in_threadpool(analysis_db.get_techniques, engine, user.id, injected)
+        context["techniques_used"] = [{"id": row["id"], "name": row["name"],
+                                       "dimension_label": row.get("dimension_label", ""),
+                                       "summary": str(row.get("summary") or "")[:200]} for row in rows]
     report = await generate(agents.REVIEW, context, payload)
     # 自评总分低于 60 时，即使模型给了 ready 也按「建议修改」处理，避免低分稿件直接通过。
     if report.scores and report.scores.total < 60 and report.verdict == "ready":
         report = report.model_copy(update={
             "verdict": "revise",
             "summary": f"自评总分 {report.scores.total}/80，低于 60 分，建议大改后再交付。{report.summary}"})
+    # 技法反馈：只认本章真的注入过的技法，避免模型编造 ID 污染统计。
+    valid = {row["id"] for row in context.get("techniques_used") or []}
+    names = {row["id"]: row["name"] for row in context.get("techniques_used") or []}
+    usages = [usage.model_copy(update={"name": names.get(usage.technique_id, "")})
+              for usage in report.technique_usage if usage.technique_id in valid]
+    if report.technique_usage != usages:
+        report = report.model_copy(update={"technique_usage": usages})
+    if valid:
+        adopted = await run_in_threadpool(analysis_db.record_technique_adoption, engine, user.id,
+                                          sorted(valid), usages)
+        if adopted:
+            emit_generation_event("status", message=f"审读确认 {adopted} 条参考技法已落地，已记入技法统计。")
     # 模型意见之外，再补一层确定性检查（引号/字数/章末钩子），结论可复现。
     word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
     checks = chapter_checks(context["chapter"].get("content") or "",

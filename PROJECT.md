@@ -278,7 +278,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个迁移 SQL，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-26 个迁移脚本、23 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
+27 个迁移脚本、24 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -329,7 +329,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 3 | 生成一卷大纲 | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
 | 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks` | `novel_character`、`novel_volume_character` | 数量由 AI 定；同名/人数/复用 ID 校验失败整批不保存 |
 | 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数由分卷字数预算预规划（`chapter_plan_range.target`），**逐章生成 → 校验 → 保存**；单章失败重试 2 次后跳过，不影响整卷；`fill_gaps=true` 时只补本卷缺号（已有章节保留，区间取自 `planned_chapter_start/end`，含末尾没规划成功的章）；每章同时产出 `opening_type`（七式）/`hook_type`（十三式）/`hook_strength`（1–5），写作与核对按它执行；无预算的分卷仍整卷一次生成；章号全书唯一，默认取 `max+1` |
-| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；正文 100–30000 字符；参考技法按题材/信心排序取前 2 条注入（`rank_prose_techniques`，不再调用模型选择，可用 `use_techniques` 关闭，回执记 `technique_count`）；大纲仍用模型选技法；生成后按分卷预算校验字数，超出区间自动修复（§8.2） |
+| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；正文 100–30000 字符；参考技法按题材/信心/落地率排序取前 2 条注入（`rank_prose_techniques`，不再调用模型选择，可用 `use_techniques` 关闭，回执记 `technique_count`）；注入的技法 ID 存 `novel_chapter.technique_ids`，审读逐条判断落地（`technique_usage`）并累加 `app_analysis_technique.injected_count/adopted_count`，长期 0 落地的技法在排序里降权；大纲仍用模型选技法；生成后按分卷预算校验字数，超出区间自动修复（§8.2） |
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
 | 8 | 审读 | `POST /writing/chapters/{id}/review/tasks`；事后摘要 `POST /writing/chapters/{id}/summary/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文；报告含模型 `issues`、八维 `scores`（总分 <60 自动改判「建议修改」）+ **确定性 `checks`**（引号配对/字数区间/章末钩子形态，`api/chapter_health.py`）；全书体检 `GET /writing/projects/{id}/health` 只做统计不调模型（`api/novel_health.py`） |
 | 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 不用选大纲，按章节所属分卷自动匹配（§9.0）；其余见 §9 |
@@ -592,7 +592,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 57 个 `test_*.py`，约 671 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 58 个 `test_*.py`，约 675 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -606,7 +606,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 671 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 675 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

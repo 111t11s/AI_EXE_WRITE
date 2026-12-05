@@ -3654,6 +3654,7 @@ async function openChapterContract(chapter) {
 function reviewView(report) {
   const checks = report.checks || [];
   const scores = report.scores;
+  const usageNames = {yes: '已落地', partial: '部分落地', no: '未见落地'};
   const scoreNames = [['opening', '开头'], ['plot', '情节'], ['character', '人物'], ['dialogue', '对话'],
     ['suspense', '悬念'], ['rhythm', '节奏'], ['showing', '展示'], ['language', '语言']];
   const total = scores ? scoreNames.reduce((sum, [key]) => sum + Number(scores[key] || 0), 0) : 0;
@@ -3661,6 +3662,11 @@ function reviewView(report) {
     scores ? element('div', {class: 'hero-meta'},
       ...scoreNames.map(([key, name]) => pill(`${name} ${scores[key] ?? 0}`)),
       pill(`总分 ${total}/80`, total < 60)) : null,
+    (report.technique_usage || []).length ? element('div', {class: 'report-checks'},
+      ...report.technique_usage.map(usage => element('div', {class: 'report-issue'},
+        pill(`技法：${usage.name || `#${usage.technique_id}`}`, usage.adopted === 'no'),
+        pill(usageNames[usage.adopted] || usage.adopted, usage.adopted === 'no'),
+        usage.evidence ? prose(`依据：${usage.evidence}`) : null))) : null,
     checks.length ? element('div', {class: 'report-checks'}, ...checks.map(check =>
       element('div', {class: 'report-issue'},
         pill(check.level === 'fix' ? '必须处理' : '机器建议', true), prose(check.message)))) : null,

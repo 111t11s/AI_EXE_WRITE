@@ -1,4 +1,4 @@
-"""小说章节拆解：报告、技法表、待审核候选和可进化维度。"""
+﻿"""小说章节拆解：报告、技法表、待审核候选和可进化维度。"""
 
 import json
 from datetime import timezone
@@ -81,6 +81,8 @@ analysis_technique = Table(
     Column("confidence", String(10), nullable=False, default="medium"),
     Column("applicable_genres", Text, nullable=False, default="[]"),
     Column("source", String(20), nullable=False, default="standard"),
+    Column("injected_count", Integer, nullable=False, default=0),
+    Column("adopted_count", Integer, nullable=False, default=0),
     Column("created_at", DateTime, nullable=False, default=utcnow),
 )
 
@@ -208,6 +210,8 @@ def _technique_row(row, category: str = "outline") -> dict:
         "name": row["name"], "summary": row["summary"], "mechanism": row["mechanism"],
         "reuse": row["reuse"], "evidence": _load(row["evidence"]) or [],
         "confidence": row["confidence"], "applicable_genres": _load(row["applicable_genres"]) or [],
+        "injected_count": int(row.get("injected_count") or 0),
+        "adopted_count": int(row.get("adopted_count") or 0),
         "file_names": [], "source": row["source"],
     }
 
@@ -278,6 +282,30 @@ def _category_map(connection, account_id: int) -> dict[str, str]:
         mapping[row["dimension_key"]] = row["category"] or "outline"
     return mapping
 
+
+def record_technique_adoption(engine, account_id: int, injected_ids, usages) -> int:
+    """记录技法反馈：注入计数 +1，审读判定落地（yes/partial）+1。
+
+    只统计属于该账号、且确实注入过的技法；返回落地的条数。
+    """
+    injected = [int(value) for value in injected_ids or [] if int(value) > 0]
+    if not injected:
+        return 0
+    adopted = {int(getattr(item, "technique_id", 0))
+               for item in (usages or [])
+               if getattr(item, "adopted", "") in {"yes", "partial"}}
+    adopted &= set(injected)
+    with engine.begin() as connection:
+        connection.execute(update(analysis_technique).where(
+            analysis_technique.c.account_id == account_id,
+            analysis_technique.c.id.in_(injected),
+        ).values(injected_count=analysis_technique.c.injected_count + 1))
+        if adopted:
+            connection.execute(update(analysis_technique).where(
+                analysis_technique.c.account_id == account_id,
+                analysis_technique.c.id.in_(sorted(adopted)),
+            ).values(adopted_count=analysis_technique.c.adopted_count + 1))
+    return len(adopted)
 
 def get_techniques(engine, account_id: int, technique_ids: list[int]) -> list[dict]:
     ids = [int(item) for item in technique_ids if int(item) > 0]

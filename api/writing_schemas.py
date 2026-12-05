@@ -399,10 +399,20 @@ class ReviewScores(Generated):
         return sum(self.model_dump().values())
 
 
+class TechniqueUsage(Generated):
+    """审读对一条注入技法的落地判断；name 由服务端按 ID 补上。"""
+    technique_id: RowId
+    name: str = Field(default="", max_length=80)
+    adopted: Literal["yes", "partial", "no"]
+    evidence: str = Field(default="", max_length=600)
+
+
 class ReviewReport(Generated):
     verdict: Literal["ready", "revise"]
     summary: Detail
     issues: list[ReviewIssue] = Field(max_length=12)
+    # 本章注入过技法时，逐条判断是否真的落地；没有注入时为空数组。
+    technique_usage: list[TechniqueUsage] = Field(default_factory=list, max_length=8)
     # 模型自评；允许缺省（旧调用/模型未给），缺失时不参与判定。
     scores: ReviewScores | None = None
 

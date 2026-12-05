@@ -35,6 +35,7 @@
 --   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
 --   novel_chapter 形态三列                     python -m db.migrate_chapter_plan_shape / deployment/chapter-plan-shape.sql
+--   novel_chapter.technique_ids + 技法计数      python -m db.migrate_technique_feedback / deployment/technique-feedback.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 SELECT CONCAT('缺表：', n.t) AS missing
@@ -149,6 +150,12 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_chapter' AS t, 'hook_type' AS c
     UNION ALL
     SELECT 'novel_chapter' AS t, 'hook_strength' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'technique_ids' AS c
+    UNION ALL
+    SELECT 'app_analysis_technique' AS t, 'injected_count' AS c
+    UNION ALL
+    SELECT 'app_analysis_technique' AS t, 'adopted_count' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL

@@ -310,7 +310,10 @@ CHARACTER_PROGRESS = WritingRole(
 REVIEW = WritingRole(
     "小说连续性审读编辑",
     "审读本章正文，重点核对世界规则、人物动机、前文衔接和是否完成章节计划。"
-    "给出带文中依据的具体问题与修改建议，没有实质问题时可返回空 issues。不要改写正文。",
+    "给出带文中依据的具体问题与修改建议，没有实质问题时可返回空 issues。不要改写正文。"
+    "另外做八维自评（开头/情节/人物/对话/悬念/节奏/展示/语言，各 0—10），总分低于 60 说明该章需要大改。"
+    "如果资料里给了 techniques_used（本章注入过的参考技法），逐条判断是否真的落地：adopted 取 yes / partial / no，"
+    "evidence 写正文里能证明的原句；只是提了一嘴或换个说法照搬都不算 yes。没有 techniques_used 时 technique_usage 返回空数组。",
     ReviewReport, CHAPTER_TOOLS,
 )
 

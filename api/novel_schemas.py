@@ -203,6 +203,8 @@ class ChapterCreate(RowInput):
     opening_type: str = Field(default="", max_length=32)
     hook_type: str = Field(default="", max_length=32)
     hook_strength: int = Field(default=0, ge=0, le=5)
+    # 本章注入过的参考技法 ID（审读据此判断技法是否落地）。
+    technique_ids: list[int] | None = None
     content: str = ""
     status: Literal["planned", "draft", "reviewed", "published"] = "planned"
     word_count: Count = 0
