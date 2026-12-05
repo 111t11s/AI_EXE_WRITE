@@ -1068,17 +1068,20 @@ async def edit_suggestion(project_id: RowId, job_id: str, issue_index: int, payl
 
 
 def validate_repair_chapters(engine, project_id, report, account_id, lock=False, connection=None,
-                             chapter_ids=None):
-    """Validate only chapters touched by the selected issue, not the whole check snapshot."""
+                             chapter_ids=None, allow_stale=False):
+    """Validate only chapters touched by the selected issue, not the whole check snapshot.
+
+    返回 (章节行, 已变化章节号)；allow_stale=True 时不因正文变化拒绝，只把变化章号带回去提示。
+    """
     if connection is None:
         require_resource(engine, "novel_project", project_id, account_id)
         with transaction(engine) as connection:
             return validate_repair_chapters(engine, project_id, report, account_id, lock, connection,
-                                            chapter_ids=chapter_ids)
+                                            chapter_ids=chapter_ids, allow_stale=allow_stale)
     relation = tables["novel_chapter"]
     json_columns = legacy_json_columns(connection, relation.name)
     wanted = {int(value) for value in chapter_ids} if chapter_ids is not None else None
-    rows = []
+    rows, stale = [], []
     for entry in sorted(report["chapters"], key=lambda row: row["chapter_id"]):
         if wanted is not None and int(entry["chapter_id"]) not in wanted:
             continue
@@ -1086,18 +1089,20 @@ def validate_repair_chapters(engine, project_id, report, account_id, lock=False,
         if row["project_id"] != project_id:
             raise HTTPException(404, "对应章节不存在或不属于当前小说")
         if report.get("chapter_fingerprints", {}).get(str(row["id"])) != chapter_fingerprint(row):
-            raise HTTPException(409, "核对后章节已发生变化或报告缺少正文快照，请重新核对后采纳修复意见")
+            if not allow_stale:
+                raise HTTPException(409, "核对后章节已发生变化或报告缺少正文快照，请重新核对后采纳修复意见")
+            stale.append(row["chapter_number"])
         rows.append(row)
-    return rows
+    return rows, stale
 
 
-def save_repairs(engine, project_id, report, generated, account_id, chapter_ids=None):
+def save_repairs(engine, project_id, report, generated, account_id, chapter_ids=None, allow_stale=False):
     require_resource(engine, "novel_project", project_id, account_id)
     with transaction(engine) as connection:
         # Lock and validate every source before writing, so multi-chapter repairs
         # either all save or leave every chapter unchanged.
-        rows = validate_repair_chapters(engine, project_id, report, account_id, True, connection,
-                                        chapter_ids=chapter_ids)
+        rows, _ = validate_repair_chapters(engine, project_id, report, account_id, True, connection,
+                                        chapter_ids=chapter_ids, allow_stale=allow_stale)
         relation = tables["novel_chapter"]
         json_columns = legacy_json_columns(connection, relation.name)
         completed, fingerprints = [], {}
@@ -1114,15 +1119,17 @@ def save_repairs(engine, project_id, report, generated, account_id, chapter_ids=
     return dict(project_id=project_id, completed_count=len(completed), chapters=completed), fingerprints
 
 
-async def repair_issue(engine, project_id, report, approved, user, model=None):
+async def repair_issue(engine, project_id, report, approved, user, model=None, allow_stale=False):
     targets = {entry["chapter_id"] for entry in approved["evidence"]}
-    await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
+    _, stale = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id,
+                                       allow_stale=allow_stale)
     payload = ConsistencyRequest(outline_id=report["outline_id"], chapter_ids=[row["chapter_id"] for row in report["chapters"]])
     emit_generation_event("status", message="正在读取核对范围的正文与档案，按采纳的意见修复…")
     context = await load_context(consistency_context, project_id, payload)
-    for row in context["selected_chapters"]:
-        if report["chapter_fingerprints"].get(str(row["id"])) != chapter_fingerprint(row):
-            raise HTTPException(409, "核对后正文发生变化，请重新核对")
+    if not allow_stale:
+        for row in context["selected_chapters"]:
+            if report["chapter_fingerprints"].get(str(row["id"])) != chapter_fingerprint(row):
+                raise HTTPException(409, "核对后正文发生变化，请重新核对")
     chapters = {row["id"]: row for row in context["selected_chapters"]}
     references = reference_records(context)
     basis = approved["basis"]
@@ -1130,17 +1137,26 @@ async def repair_issue(engine, project_id, report, approved, user, model=None):
     if (any(not _quote_in(chapters[entry["chapter_id"]]["content"], entry["quote"])
             for entry in approved["evidence"])
             or not isinstance(source, str) or not _quote_in(source, basis["quote"])):
-        raise HTTPException(409, "该意见的正文或档案依据已变化，请重新核对后修复")
+        if not allow_stale:
+            raise HTTPException(409, "该意见的正文或档案依据已变化，请重新核对后修复")
+        # 强制修复：原文引文可能已被改掉，按当前正文定位同类问题，禁止把旧引文当事实。
+        approved = {**approved, "suggestion": (approved.get("suggestion") or "") +
+                    "\n（注意：核对时的原文或设定依据已经变化，请以当前正文为准定位问题，不要照抄旧引文。）"}
     generated = {}
     for row in context["selected_chapters"]:
         if row["id"] not in targets:
             continue
-        emit_generation_event("status", message=f"正在修复第 {row['chapter_number']} 章…")
+        emit_generation_event("status", message=f"正在修复第 {row["chapter_number"]} 章…")
         artifact = await generate(agents.CONSISTENCY_REPAIR, {**context, "chapter": row, "approved_fix": approved},
                                   WritingInput(model=model))
         generated[row["id"]] = artifact.content
     emit_generation_event("status", message="修复完成，正在校验并保存对应章节…")
-    return await run_in_threadpool(save_repairs, engine, project_id, report, generated, user.id)
+    receipt, fingerprints = await run_in_threadpool(
+        save_repairs, engine, project_id, report, generated, user.id, allow_stale=allow_stale)
+    if stale:
+        numbers = "、".join(str(number) for number in sorted(set(stale)))
+        receipt["warning"] = (f"第 {numbers} 章在核对后已修改，本次按当前正文修复，请复核改动；建议再核对一次。")
+    return receipt, fingerprints
 
 
 @router.post("/projects/{project_id}/consistency/{job_id}/repairs/tasks", status_code=202,
@@ -1157,7 +1173,8 @@ async def start_bulk_repair(project_id: RowId, job_id: str, payload: Consistency
     for index in indexes:
         require_editable_issue(issues[index])
         targets.update(entry["chapter_id"] for entry in issues[index]["evidence"])
-    rows = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
+    rows, _ = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id,
+                                            allow_stale=payload.allow_stale)
     if any(len(row["content"]) > 30000 for row in rows if row["id"] in targets):
         raise HTTPException(422, "对应章节超过单次修复上限 30000 字符，请精简后重新核对")
     repair_report = deepcopy(report)
@@ -1173,7 +1190,7 @@ async def start_bulk_repair(project_id: RowId, job_id: str, payload: Consistency
                 approved = {key: value for key, value in issue.items() if not key.startswith("repair_")}
                 try:
                     receipt, fingerprints = await repair_issue(
-                        engine, project_id, repair_snapshot, approved, user, payload.model)
+                        engine, project_id, repair_snapshot, approved, user, payload.model, allow_stale=payload.allow_stale)
                 except Exception as exc:
                     issue["repair_status"] = "failed"
                     try:
@@ -1222,7 +1239,8 @@ async def start_repair(project_id: RowId, job_id: str, issue_index: int, payload
         return generation_jobs.store.owned(issue["repair_job_id"], user.id).summary()
     require_editable_issue(issue)
     targets = {entry["chapter_id"] for entry in issue["evidence"]}
-    rows = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id)
+    rows, _ = await run_in_threadpool(validate_repair_chapters, engine, project_id, report, user.id,
+                                            allow_stale=payload.allow_stale)
     if any(len(row["content"]) > 30000 for row in rows if row["id"] in targets):
         raise HTTPException(422, "对应章节超过单次修复上限 30000 字符，请精简后重新核对")
     # Recheck after database IO, before mutating the process-local report.
@@ -1239,7 +1257,7 @@ async def start_repair(project_id: RowId, job_id: str, issue_index: int, payload
             repair_snapshot = deepcopy(current_report)
             try:
                 receipt, fingerprints = await repair_issue(
-                    engine, project_id, repair_snapshot, current_approved, user, payload.model)
+                    engine, project_id, repair_snapshot, current_approved, user, payload.model, allow_stale=payload.allow_stale)
             except Exception:
                 current_issue["repair_status"] = "failed"
                 try:

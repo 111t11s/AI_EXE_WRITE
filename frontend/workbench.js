@@ -142,6 +142,8 @@ let progressAbort = null;
 let consistencyProgress = null;
 let noticeTimer = null;
 let taskChildrenTimer = null;
+// 最近一次修复请求：失败后可以按当前正文原样重提（allow_stale）。
+let lastRepairRequest = null;
 let childTaskTimer = null;
 let childTaskId = null;
 let childTaskToken = null;
@@ -583,9 +585,10 @@ async function decideConsistencyApproval(item, action) {
       await post(`/approvals/consistency/${item.id}/status`, {status: 'rejected'});
       notify('已忽略该修复意见。');
     } else {
-      const job = await post(
-        `/writing/projects/${item.project_id}/consistency/${item.job_id}/issues/${item.issue_index}/repair/tasks`,
-        {suggestion: item.issue?.suggestion || ''});
+      const url = `/writing/projects/${item.project_id}/consistency/${item.job_id}/issues/${item.issue_index}/repair/tasks`;
+      const body = {suggestion: item.issue?.suggestion || ''};
+      lastRepairRequest = {url, body};
+      const job = await post(url, body);
       recordJob(job);
       notify('已采纳修复意见，修复任务已进入任务中心；修复失败会退回审批中心。');
     }
@@ -1151,13 +1154,35 @@ async function openProgress(id) {
 
 function failureRecoveryView(job, message) {
   const actionsList = [];
-  if (job.kind === 'worldbuilding') {
-    actionsList.push(button('恢复填写并重试', () => resumeWorldbuilding(job.id), 'primary'));
+  const stale = /依据已变化|正文发生变化|缺少正文快照/.test(message || "");
+  if (job.kind === "worldbuilding") {
+    actionsList.push(button("恢复填写并重试", () => resumeWorldbuilding(job.id), "primary"));
   }
-  return panel('任务未完成', stack(
-    muted(message || '生成过程异常，请核对保存结果后重试。'),
-    muted('失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。'),
+  if (job.kind === "consistency_repair" && stale && lastRepairRequest) {
+    actionsList.push(button("按当前正文强制修复", forceRepairLast, "primary"));
+  }
+  const hint = job.kind === "worldbuilding"
+    ? "失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。"
+    : job.kind === "consistency_repair"
+      ? "修复被拒绝是因为核对之后正文或设定被改过：可以按当前正文强制修复（完成后请复核），或重新核对再修。"
+      : "失败任务的原始填写已保存，可返回任务列表或调整后重试。";
+  return panel("任务未完成", stack(muted(message || "生成过程异常，请核对保存结果后重试。"), muted(hint),
     actions(...actionsList)));
+}
+
+async function forceRepairLast() {
+  if (!lastRepairRequest) return;
+  setBusy("正在按当前正文重新提交修复…");
+  try {
+    const job = await post(lastRepairRequest.url, {...lastRepairRequest.body, allow_stale: true});
+    recordJob(job);
+    notify("已按当前正文重新提交修复；完成后请复核改动，必要时再核对一次。");
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交失败：${error.message}`, "error");
+  } finally {
+    setBusy();
+  }
 }
 
 async function resumeWorldbuilding(jobId) {
@@ -2868,6 +2893,9 @@ async function adoptConsistencyIssues(report, indexes) {
   if (!window.confirm(`将按 ${chosen.length} 条意见修复${chapters.map(row => `第 ${row.chapter_number} 章 · ${row.title}`).join('、')}，完成后替换正文并保存为草稿；核对后正文如有变动会停止。`)) return;
   setBusy('正在提交批量修复…');
   try {
+    const repairUrl = `/writing/projects/${report.project_id}/consistency/${report.job_id}/repairs/tasks`;
+    const repairBody = {issue_indexes: chosen};
+    lastRepairRequest = {url: repairUrl, body: repairBody};
     const job = await post(`/writing/projects/${report.project_id}/consistency/${report.job_id}/repairs/tasks`,
       {issue_indexes: chosen});
     for (const index of chosen) {
@@ -3145,7 +3173,10 @@ function consistencySuggestionDialog(report, index, adopt = false) {
     submit: adopt ? '采纳并开始修复' : '保存修复意见',
     fields: [{name: 'suggestion', label: '修复意见', type: 'textarea', value: issue.suggestion, rows: 7, maxlength: 4000, required: true}],
     useModel: adopt,
-    send: data => adopt ? post(`${path}/repair/tasks`, data) : api(path, {method: 'PATCH', data}),
+    send: data => {
+      if (adopt) lastRepairRequest = {url: `${path}/repair/tasks`, body: data};
+      return adopt ? post(`${path}/repair/tasks`, data) : api(path, {method: 'PATCH', data});
+    },
     success: () => adopt ? '已采纳修复意见，正在后台修复对应章节。' : '修复意见已保存。',
     after: async receipt => {
       if (adopt) {

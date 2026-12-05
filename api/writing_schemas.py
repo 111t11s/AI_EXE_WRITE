@@ -194,6 +194,8 @@ class ConsistencySuggestion(BaseModel):
     suggestion: Detail
     # 采纳修复时使用的模型配置；编辑意见可省略。
     model: str | None = Field(default=None, max_length=40)
+    # 正文/依据已变化时也按当前内容修复（前端二次确认后才下发）。
+    allow_stale: bool = False
 
 
 class ConsistencyRepairRequest(BaseModel):
@@ -203,6 +205,7 @@ class ConsistencyRepairRequest(BaseModel):
 
     issue_indexes: list[int] = Field(min_length=1, max_length=50)
     model: str | None = Field(default=None, max_length=40)
+    allow_stale: bool = False
 
 
 class Generated(BaseModel):

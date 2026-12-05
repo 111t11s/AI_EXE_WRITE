@@ -357,7 +357,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
 | 8 | 审读 | `POST /writing/chapters/{id}/review/tasks`；事后摘要 `POST /writing/chapters/{id}/summary/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文；报告含模型 `issues`、八维 `scores`（总分 <60 自动改判「建议修改」）+ **确定性 `checks`**（引号配对/字数区间/章末钩子形态，`api/chapter_health.py`）；全书体检 `GET /writing/projects/{id}/health` 只做统计不调模型（`api/novel_health.py`） |
 | 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 不用选大纲，按章节所属分卷自动匹配（§9.0）；其余见 §9 |
-| 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 指纹校验：核对后被手工改过的章节拒绝覆盖 |
+| 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 默认指纹校验：核对后被手工改过的章节拒绝覆盖（409）；请求带 `allow_stale=true` 时改为按当前正文修复，回执 `warning` 标出被改过的章号并提醒复核 |
 | 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
 
 **贯穿项**：全书文风基准（`POST /writing/projects/{id}/style-baseline[/tasks]`）存在 `novel_project.style_baseline`，正文类 prompt 末尾按「文风基准 → 语态锚」顺序注入；第 1 章正文保存后自动回填校准段落（失败只记日志）。全书体检（`GET /writing/projects/{id}/health`）是只读统计接口，不写库、不调模型（一致性核对会先读它，见下）；`POST .../health/snapshots` 保存快照并与上次对比（新出现/已解决/字数变化），`GET .../health/snapshots` 列历史，`GET .../health/export?format=md|json` 导出报告（`app_health_snapshot`）。体检与一致性核对互相注入：核对前先把体检的 fix/advise 结论作为 `known_health_issues` 传入（scope_notes 声明「不要重复上报」）；体检则读取最近一次一致性核对的任务结果，把 `issues` 并成第 14 项「一致性核对」（major→必须处理）。设定与事实词典（`novel_fact`，CRUD `/api/v1/facts`）由事后摘要自动登记，正文生成前注入 `context.facts`；事后摘要还会对照已登记事实检查矛盾（`fact_conflicts` 列），体检以「事实矛盾」项报出；「自报数字」检查会实地数一遍引文字数。
