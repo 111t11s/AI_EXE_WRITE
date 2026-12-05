@@ -28,6 +28,7 @@ class ProjectCreate(RowInput):
     protagonist_goal: str = Field(min_length=1, max_length=500)
     status: Literal["planning", "writing", "completed", "paused"] = "planning"
     is_public: bool = False
+    protagonist_mode: Literal["dual", "single_male", "single_female", "ensemble"] = "dual"
     # 全书文风基准：由 STYLE_BASELINE 角色生成，正文生成时注入 prompt。
     style_baseline: dict[str, JsonValue] | None = None
 
@@ -123,9 +124,20 @@ class CharacterCreate(RowInput):
     weakness: str = ""
     character_arc: str = ""
     abilities: str = ""
+    gender: str = Field(default="", max_length=8)
+    age: str = Field(default="", max_length=40)
+    appearance: str = Field(default="", max_length=2000)
+    speech_style: str = Field(default="", max_length=1000)
+    arc_stage: str = Field(default="", max_length=40)
+    profile_stale: bool = False
     first_appearance_chapter: Sequence | None = None
     status: Literal["active", "departed", "dead"] = "active"
 
+
+class CharacterAliasCreate(RowInput):
+    project_id: RowId
+    character_id: RowId
+    alias: Name
 
 class CharacterRelationshipCreate(RowInput):
     source_character_id: RowId
@@ -133,6 +145,7 @@ class CharacterRelationshipCreate(RowInput):
     relationship_type: str = Field(min_length=1, max_length=100)
     description: str
     changed_at_chapter: Sequence | None = None
+    status: Literal["active", "ended"] = "active"
 
 
 class OutlineCreate(RowInput):

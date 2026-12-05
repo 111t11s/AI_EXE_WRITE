@@ -38,6 +38,7 @@
 --   novel_chapter 形态三列                     python -m db.migrate_chapter_plan_shape / deployment/chapter-plan-shape.sql
 --   novel_chapter.technique_ids + 技法计数      python -m db.migrate_technique_feedback / deployment/technique-feedback.sql
 --   novel_chapter.fact_conflicts               python -m db.migrate_chapter_fact_conflicts / deployment/chapter-fact-conflicts.sql
+--   角色策略（主角模式/人物声音/关系状态/别名表）  python -m db.migrate_character_strategy / deployment/character-strategy.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 SELECT CONCAT('缺表：', n.t) AS missing
@@ -96,6 +97,8 @@ SELECT 'app_account' AS t
     UNION ALL
     SELECT 'app_health_snapshot' AS t
     UNION ALL
+    SELECT 'app_character_alias' AS t
+    UNION ALL
     SELECT 'novel_chapter_character' AS t
     UNION ALL
     SELECT 'novel_foreshadow_chapter' AS t
@@ -126,6 +129,14 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_project' AS t, 'is_public' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'style_baseline' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'protagonist_mode' AS c
+    UNION ALL
+    SELECT 'novel_character' AS t, 'speech_style' AS c
+    UNION ALL
+    SELECT 'novel_character' AS t, 'profile_stale' AS c
+    UNION ALL
+    SELECT 'novel_character_relationship' AS t, 'status' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'deleted_at' AS c
     UNION ALL

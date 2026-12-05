@@ -31,6 +31,7 @@ from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, C
                                  ExistingEntityRequest, WritingInput)
 from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
+from db import character_aliases as alias_db
 from db import foreshadows as foreshadow_db
 from db import misc_notes as misc_db
 from db import consistency_approvals as consistency_approval_db
@@ -355,6 +356,9 @@ def _misc_type(candidate) -> str:
 def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dict], list[dict]]:
     chapters = {row["id"]: row for row in context["selected_chapters"]}
     existing_characters = {row["name"].strip().casefold() for row in context["characters"]}
+    # 别名/称谓不算新角色，否则「陈哥」会被重复建档。
+    existing_characters |= {str(alias).strip().casefold() for alias in context.get("character_aliases") or []
+                            if str(alias).strip()}
     existing_factions = {row["name"].strip().casefold() for row in context.get("faction", [])}
     items, seen = [], set()
     misc_notes = []
@@ -780,6 +784,9 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
     await run_in_threadpool(require_selection, engine, project_id, payload, user.id)
     emit_generation_event("status", message="正在通过 MCP 读取所选章节、大纲与人物档案…")
     context = await load_context(consistency_context, project_id, payload)
+    # 别名用于新角色去重（正文里「陈哥」不该再建一个角色）。
+    alias_map = await run_in_threadpool(alias_db.aliases_by_character, engine, project_id)
+    context["character_aliases"] = [alias for values in alias_map.values() for alias in values]
     volume_ids = sorted({row["volume_id"] for row in context["selected_chapters"] if row["volume_id"] is not None})
     context["foreshadows"] = await run_in_threadpool(
         foreshadow_db.list_for_chapters, engine, project_id, payload.chapter_ids, volume_ids)

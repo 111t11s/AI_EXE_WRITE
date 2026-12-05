@@ -130,6 +130,8 @@ class BatchDraftRequest(DraftRequest):
 
 
 class CoreCharacterRequest(WritingInput):
+    # 主角配置：不传时用项目上的 protagonist_mode；传了会写回项目。
+    protagonist_mode: Literal["dual", "single_male", "single_female", "ensemble"] | None = None
     protagonist_count: Literal[2] = 2
     important_count: Literal[0] = 0
     outline_id: RowId | None = None
@@ -512,6 +514,11 @@ class CharacterRevision(Generated):
     weakness: Detail
     character_arc: Detail
     abilities: Detail
+    # 重写时同步维护人物声音与外观（可留空表示不修改）
+    age: str = Field(default="", max_length=40)
+    appearance: str = Field(default="", max_length=1000)
+    speech_style: str = Field(default="", max_length=600)
+    arc_stage: str = Field(default="", max_length=40)
 
 
 class CreationSuggestion(Generated):
@@ -531,6 +538,12 @@ class CharacterDraft(Generated):
     weakness: Detail
     character_arc: Detail
     abilities: Detail
+    # 人物声音与外观：写作与体检都用得到
+    age: str = Field(default="", max_length=40)
+    appearance: str = Field(default="", max_length=1000)
+    speech_style: str = Field(default="", max_length=600)
+    arc_stage: str = Field(default="", max_length=40)
+    aliases: list[str] = Field(default_factory=list, max_length=6)
     faction_name: str = Field(default="", max_length=160)
     relationships: list[CharacterRelationshipDraft] = Field(default_factory=list, max_length=20)
     volume_profiles: list[CharacterVolumeProfile] = Field(default_factory=list, max_length=5)

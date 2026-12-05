@@ -11,6 +11,7 @@ from api.writing_schemas import (ChapterPlanDraft, DraftReceipt, OutlineDraft, O
                                  WorldDraft, CharacterProgressReceipt)
 from db.connection import legacy_json_columns
 from db.accounts import utcnow
+from db.character_aliases import character_alias as alias_table
 from db.foreshadows import foreshadow as foreshadow_table
 from db.foreshadows import normalize_category
 from db.chapter_characters import chapter_character
@@ -50,6 +51,8 @@ def save_characters(engine, project_id, artifact, sources, volume_id=None, legac
         names = {character_name_key(name) for name in connection.scalars(
             select(relation.c.name).where(relation.c.project_id == project_id))}
         new_names = [character_name_key(item.name) for item in artifact.characters]
+        alias_seen = {character_name_key(value) for value in connection.scalars(
+            select(alias_table.c.alias).where(alias_table.c.project_id == project_id))}
         if len(set(new_names)) != len(new_names):
             raise HTTPException(502, "模型返回了重复角色姓名，请重新生成")
         if names.intersection(new_names):
@@ -76,17 +79,26 @@ def save_characters(engine, project_id, artifact, sources, volume_id=None, legac
             faction_id = faction_ids.get(character_name_key(item.faction_name))
             if faction_id is None:
                 raise HTTPException(502, "角色所属势力未能匹配到已保存势力，本批次未保存")
-            values = item.model_dump(exclude={"category", "gender", "role", "volume_profiles",
-                                              "faction_name", "relationships"})
+            values = item.model_dump(exclude={"category", "role", "volume_profiles",
+                                              "faction_name", "relationships", "aliases"})
             role = item.role
             if item.category == "protagonist":
-                lead_label = "男主" if item.gender == "男" else "女主"
+                lead_label = "男主" if item.gender == "男" else ("女主" if item.gender == "女" else "主角")
                 role = f"{lead_label} · {role}"
             character_id = insert_row(connection, relation, project_id=project_id, faction_id=faction_id,
                                   role=f"{CHARACTER_LABELS[item.category]} · {role}",
                                   first_appearance_chapter=None, status="active", **values)
             ids.append(character_id)
             character_ids_by_name[character_name_key(item.name)] = character_id
+            # 别名：同项目唯一；与任何角色名/别名重复时跳过，避免把称谓变成新角色。
+            for alias in item.aliases:
+                label = str(alias or "").strip()[:160]
+                key = character_name_key(label)
+                if not label or key in names or key in new_names or key in alias_seen:
+                    continue
+                connection.execute(insert(alias_table).values(
+                    project_id=project_id, character_id=character_id, alias=label))
+                alias_seen.add(key)
             assignments.extend((profile.volume_id, ids[-1], format_profile(profile, sources)) for profile in item.volume_profiles)
             if volume_id is not None and not item.volume_profiles:
                 assignments.append((volume_id, ids[-1], item.summary))

@@ -1,12 +1,13 @@
-"""Save verified chapter facts atomically and read them in story order."""
+﻿"""Save verified chapter facts atomically and read them in story order."""
 
 import hashlib
 import json
 
 from fastapi import HTTPException
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
 
 from api.novel_tables import tables
+from db.character_aliases import character_alias
 from db.character_progress import character_progress as progress
 from db.connection import legacy_json_columns
 
@@ -34,6 +35,14 @@ def replace_progress(connection, chapter, content, updates, strict=True):
     found = {row["id"]: row for row in connection.execute(select(people.c.id, people.c.name).where(
         people.c.project_id == chapter["project_id"], people.c.id.in_(ids)
     ).order_by(people.c.id).with_for_update()).mappings()}
+    # 别名也算正文出场：只写「陈哥」不提全名的章节同样能记录人物进展。
+    aliases: dict[int, list[str]] = {}
+    if found:
+        for character_id, alias in connection.execute(select(
+                character_alias.c.character_id, character_alias.c.alias).where(
+                character_alias.c.project_id == chapter["project_id"],
+                character_alias.c.character_id.in_(list(found)))).all():
+            aliases.setdefault(int(character_id), []).append(alias)
     missing_ids = set(ids) - set(found)
     if missing_ids and strict:
         raise HTTPException(502, "正文人物档案引用了当前小说之外的角色，本章未保存")
@@ -42,11 +51,12 @@ def replace_progress(connection, chapter, content, updates, strict=True):
     valid = []
     for item in updates:
         name = found[item.character_id]["name"]
+        labels = [name, *aliases.get(item.character_id, [])]
         problem = None
-        if name not in content:
-            problem = f"正文没有出现姓名「{name}」"
-        elif not any(name in quote for quote in item.evidence):
-            problem = f"引文未包含姓名「{name}」"
+        if not any(label in content for label in labels):
+            problem = f"正文没有出现姓名或别名「{name}」"
+        elif not any(label in quote for label in labels for quote in item.evidence):
+            problem = f"引文未包含姓名或别名「{name}」"
         elif any(quote not in content for quote in item.evidence):
             problem = f"姓名「{name}」的引文无法在正文中逐字匹配"
         if problem is None:
@@ -60,6 +70,12 @@ def replace_progress(connection, chapter, content, updates, strict=True):
     if valid or not problems:
         connection.execute(delete(progress).where(progress.c.chapter_id == chapter["id"]))
     if valid:
+        # 首次出场章号：只在为空时回填，不覆盖人工或实体识别写入的值。
+        for item in valid:
+            connection.execute(update(people).where(
+                people.c.id == item.character_id,
+                people.c.first_appearance_chapter.is_(None),
+            ).values(first_appearance_chapter=chapter["chapter_number"]))
         connection.execute(insert(progress), [dict(
             project_id=chapter["project_id"], chapter_id=chapter["id"], content_hash=body_hash(content),
             **item.model_dump(exclude={"evidence"}), evidence=json.dumps(item.evidence, ensure_ascii=False),

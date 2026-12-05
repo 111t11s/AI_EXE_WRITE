@@ -1,4 +1,4 @@
-"""Shared resource contracts for the novel CRUD API and its MCP tools."""
+﻿"""Shared resource contracts for the novel CRUD API and its MCP tools."""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -91,6 +91,8 @@ CRUD_RESOURCES = (
     CrudResource("/factions", "novel_faction", "势力阵营", schemas.FactionCreate, owner="world_id"),
     CrudResource("/characters", "novel_character", "小说角色", schemas.CharacterCreate,
                  owner="project_id", filters=("faction_id", "role", "status"), timestamps=AUDIT),
+    CrudResource("/character-aliases", "app_character_alias", "角色别名", schemas.CharacterAliasCreate,
+                 owner="project_id", filters=("character_id",), order=("character_id", "alias")),
     CrudResource("/character-relationships", "novel_character_relationship", "角色关系", schemas.CharacterRelationshipCreate,
                  owner="source_character_id", filters=("target_character_id",)),
     CrudResource("/outlines", "novel_outline", "小说大纲版本", schemas.OutlineCreate,

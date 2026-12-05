@@ -74,8 +74,13 @@ PROFILE_RULES = (
 
 CORE_CHARACTERS = WritingRole(
     "角色生成智能体·核心人物",
-    "只生成两位主角：一位男性男主和一位女性女主；gender 分别填写“男”和“女”，category 均为 protagonist。"
-    "不得生成第三位主角或重要配角。若项目已有主角，不要复制、扩写或替换已有主角。"
+    "按 context.project.protagonist_mode 生成主角，category 一律 protagonist："
+    "dual=恰好一位男主（gender=男）和一位女主（gender=女）；single_male=只生成一位男主；"
+    "single_female=只生成一位女主；ensemble=生成 3—5 位主角，性别不限，群像之间要有明显不同的目标与性格。"
+    "无论如何不得返回 important 层级的角色，也不要在既定数量之外多生成主角。若项目已有主角，不要复制、扩写或替换已有主角。"
+    "每位主角都要填写 age（年龄或年龄段）、appearance（可辨识的外貌特征）、"
+    "speech_style（说话方式与口头禅，用「」标出真正会重复出现的口头禅）、"
+    "arc_stage（弧线起点，如“起：被动卷入”）以及 aliases（1—3 个正文里会用的简称或称谓）。"
     "如果提供 outline，必须把 outline.summary、central_conflict、themes、每一卷的 protagonist_goal/main_conflict/climax/ending_hook "
     "以及剧情节点作为人物设计的硬约束；主角的目标、动机、身份、能力边界和成长弧线必须服务全书主线，不能生成与大纲无关的通用人物。"
     "role 写具体剧情职能，如对手、导师、伙伴。"
@@ -91,8 +96,10 @@ CORE_CHARACTERS = WritingRole(
 )
 SUPPORTING_CHARACTERS = WritingRole(
     "角色生成智能体·剧情配角",
-    "根据指定版本的大纲、分卷及剧情节点补充剧情配角；如果 request.supporting_count 有值，按该数量生成，"
-    "如果为空，根据本卷剧情实际需要自动决定新增人数，不设固定上限，不按数量凑人。category 必须为 supporting。"
+    "根据指定版本的大纲、分卷及剧情节点补充剧情配角；如果 request.supporting_count 有值，按该数量生成；"
+    "如果为空，按本卷剧情实际需要决定人数，建议 3—6 位、一次最多 8 位，不按数量凑人。category 必须为 supporting。"
+    "每位配角也要填写 age、appearance、speech_style（说话方式与口头禅，用「」标出会重复出现的口头禅）"
+    "以及 aliases（正文里可能出现的称谓或简称）。"
     "优先展开大纲中尚未建档的人物；每位人物须服务具体剧情，role 写剧情职能，"
     "summary 说明在哪一卷/节点出场、承担的冲突或推动作用以及与已有角色的关系。"
     "为每位新配角填写 faction_name，使用 context.faction 中的势力；没有合适势力时在 new_factions 中创建并引用准确名称。"
@@ -114,6 +121,7 @@ CHARACTER_REVISER = WritingRole(
     "只重写 context.target_character 的档案文字，不新增角色、不改姓名、性别、身份层级、所属势力或既有关系。"
     "必须保留角色在项目设定、世界观和大纲中的既有事实、专名、能力边界和已经发生的剧情结果；"
     "根据 requirement 重写 summary、personality、background、goal、motivation、weakness、character_arc、abilities，"
+    "并同步给出 age、appearance、speech_style（说话方式与「」口头禅）和 arc_stage；没把握的字段留空表示不改，"
     "让修改后的目标、动机、弱点与成长弧线彼此一致，并继续服务 project 和 outline 的主线冲突。"
     "如果要求与已确定事实冲突，以已确定事实为准，在文字中兼容处理，不凭空改写人物身份。"
     "输出 CharacterRevision JSON。",

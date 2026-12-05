@@ -3160,8 +3160,14 @@ async function loadCharacters() {
     ]);
     const relationshipsByCharacter = await Promise.all(rows.map(row =>
       allRows('/character-relationships', {source_character_id: row.id})));
+    // 别名合并进角色行：卡片和详情都要展示，体检/进展也按别名统计。
+    const aliases = await allRows('/character-aliases', {project_id: projectId});
+    const aliasesByCharacter = aliases.reduce((map, item) => {
+      (map[item.character_id] = map[item.character_id] || []).push(item.alias);
+      return map;
+    }, {});
     if (current('characters', token)) {
-      state.characters = rows;
+      state.characters = rows.map(row => ({...row, aliases: aliasesByCharacter[row.id] || []}));
       state.characterProfiles = profiles;
       state.characterProgress = progress;
       state.factions = factions;
@@ -3331,8 +3337,13 @@ function characterFactionDialog(character) {
 function characterDetailDialog(row) {
   const outlineId = state.characterOutlineId || state.outlines[0]?.id;
   const body = stack(
-    details(['简介与剧情作用', row.summary], ['性格', row.personality], ['背景经历', row.background],
-      ['目标', row.goal], ['动机', row.motivation], ['弱点', row.weakness], ['成长弧线', row.character_arc],
+    row.profile_stale ? muted('角色档案改动后尚未重算分卷档案与人物进展，建议重新生成一次阶段档案。') : null,
+    details(['简介与剧情作用', row.summary], ['性别与年龄', [row.gender, row.age].filter(Boolean).join(' · ')],
+      ['外貌特征', row.appearance], ['说话方式与口头禅', row.speech_style],
+      ['别名/称谓', (row.aliases || []).join('、')],
+      ['性格', row.personality], ['背景经历', row.background],
+      ['目标', row.goal], ['动机', row.motivation], ['弱点', row.weakness],
+      ['成长弧线', row.arc_stage ? `${row.arc_stage} · ${row.character_arc}` : row.character_arc],
       ['能力', row.abilities], ['首次出场章节', row.first_appearance_chapter ? String(row.first_appearance_chapter) : null]),
     characterProgressView(row.id),
     ...(state.characterProfiles?.items || []).filter(profile => profile.character_id === row.id).map(profile =>
@@ -4255,14 +4266,23 @@ function characterRegenerateDialog(row) {
   });
 }
 
+const protagonistModeChoices = [
+  {value: 'dual', label: '双主角：一位男主 + 一位女主'},
+  {value: 'single_male', label: '单主角：只有男主'},
+  {value: 'single_female', label: '单主角：只有女主'},
+  {value: 'ensemble', label: '群像：3—5 位主角，性别不限'},
+];
+
 function coreCharacterDialog() {
   const selectedOutlineId = state.outlines.find(row => row.id === state.characterOutlineId)?.id || state.outlines[0]?.id || '';
   const outlineChoices = [{value: '', label: state.outlines.length ? '自动使用最新大纲并绑定阶段档案' : '尚无大纲，暂生成基础档案'},
     ...state.outlines.map(row => ({value: row.id, label: `大纲 v${row.version_no} · 绑定主线与阶段档案`}))];
-  openAction({title: '生成男女主', description: state.outlines.length ?
-    '只生成一位男主和一位女主，并根据选定大纲建立阶段档案。男女主已存在时不能再次生成；后续人物请使用配角生成。' :
-    '只生成一位男主和一位女主。生成大纲后可为他们补充分卷阶段档案。',
+  const currentMode = state.project?.protagonist_mode || 'dual';
+  openAction({title: '生成主角', description: state.outlines.length ?
+    '按主角配置生成，并根据选定大纲建立阶段档案。主角已存在时不能再次生成；后续人物请使用配角生成。' :
+    '按主角配置生成。生成大纲后可为他们补充分卷阶段档案。',
     submit: '后台生成并保存', fields: [
+      {name: 'protagonist_mode', label: '主角配置', type: 'select', value: currentMode, choices: protagonistModeChoices},
       {name: 'outline_id', label: '依据大纲', type: 'select', value: selectedOutlineId, choices: outlineChoices}, noteField],
     payload: data => {
       const {outline_id, ...values} = data;

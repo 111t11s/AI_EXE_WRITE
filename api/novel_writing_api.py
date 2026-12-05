@@ -1,4 +1,4 @@
-﻿"""Coordinate writing agents with scoped MCP context and validated saves."""
+"""Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
 from collections import Counter
@@ -37,6 +37,7 @@ from db.connection import legacy_json_columns
 from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
+from db import character_aliases as alias_db
 from db import facts as facts_db
 from db import health_reports
 from agents.writing_agents import compact_style_baseline
@@ -84,11 +85,12 @@ async def project_context(session, project_id, include_characters=True):
         raise HTTPException(409, "请先为小说项目设置唯一的当前世界观")
     characters = await all_context_rows(session, "character", project_id=project_id) if include_characters else []
     return {
-        "project": excerpt(project, "id", "title", "genre", "setting", "tone", "target_length", "premise", "protagonist_goal"),
+        "project": excerpt(project, "id", "title", "genre", "setting", "tone", "target_length", "premise", "protagonist_goal", "protagonist_mode"),
         "style_baseline": compact_style_baseline(project.get("style_baseline")),
         "world": excerpt(worlds[0], "id", "title", "summary", "era", "history", "rules", "cultures", limit=2400),
         "characters": [excerpt(item, "id", "name", "role", "summary", "personality", "background", "goal", "motivation",
-                               "weakness", "abilities", "character_arc", "status", limit=600) for item in characters],
+                               "weakness", "abilities", "character_arc", "status", "gender", "age",
+                               "appearance", "speech_style", "arc_stage", limit=600) for item in characters],
     }
 
 
@@ -262,6 +264,54 @@ def ensure_character_assignments(artifact, context, *, core):
                              f"{character.name}参与{target_name}所在的主线剧情，具体关系可随剧情发展调整。")))
 
 
+MAX_AUTO_SUPPORTING = 8
+PROTAGONIST_MODE_RULES = {
+    "dual": {"count": 2, "gender": Counter({"男": 1, "女": 1})},
+    "single_male": {"count": 1, "gender": Counter({"男": 1})},
+    "single_female": {"count": 1, "gender": Counter({"女": 1})},
+    "ensemble": {"count": (3, 5), "gender": None},
+}
+
+
+def project_protagonist_mode(engine, project_id):
+    project = tables["novel_project"]
+    with engine.connect() as connection:
+        return connection.scalar(select(project.c.protagonist_mode).where(
+            project.c.id == project_id)) or "dual"
+
+
+def save_protagonist_mode(engine, project_id, mode):
+    project = tables["novel_project"]
+    with transaction(engine) as connection:
+        connection.execute(update(project).where(project.c.id == project_id).values(protagonist_mode=mode))
+
+
+def validate_character_counts(artifact, *, core: bool, mode: str = "dual", count=None) -> None:
+    """角色批次的层级/数量/性别校验；不通过就整批不保存。"""
+    counts = Counter(item.category for item in artifact.characters)
+    if core:
+        expected = PROTAGONIST_MODE_RULES.get(mode, PROTAGONIST_MODE_RULES["dual"])
+        if any(value for key, value in counts.items() if key != "protagonist"):
+            raise HTTPException(502, "核心角色批次只能返回 protagonist 层级，本批次未保存")
+        leads = counts["protagonist"]
+        allowed = expected["count"] if isinstance(expected["count"], tuple) else (expected["count"], expected["count"])
+        if not allowed[0] <= leads <= allowed[1]:
+            raise HTTPException(502, f"当前主角配置「{mode}」应生成 {allowed[0]}—{allowed[1]} 位主角，"
+                                     f"模型返回 {leads} 位，本批次未保存")
+        if expected["gender"] is not None and Counter(item.gender for item in artifact.characters) != expected["gender"]:
+            raise HTTPException(502, f"当前主角配置「{mode}」的性别要求未满足，本批次未保存")
+        return
+    if count is not None:
+        if counts["supporting"] != count or any(value for key, value in counts.items() if key != "supporting"):
+            raise HTTPException(502, "模型返回的角色数量或层级与请求不符，本批次未保存")
+        return
+    if any(item.category != "supporting" for item in artifact.characters):
+        raise HTTPException(502, "自动挑选配角时只能返回 supporting 层级的角色，本批次未保存")
+    if len(artifact.characters) > MAX_AUTO_SUPPORTING:
+        raise HTTPException(502, f"一次最多生成 {MAX_AUTO_SUPPORTING} 位配角，模型返回 "
+                                 f"{len(artifact.characters)} 位，本批次未保存；可指定数量后重试")
+
+
 async def create_characters(project_id, outline_id, payload, user, engine):
     core = isinstance(payload, CoreCharacterRequest)
     if core:
@@ -299,17 +349,13 @@ async def create_characters(project_id, outline_id, payload, user, engine):
                 if not any(row["character_id"] == character["id"] for row in previous_volume["cast"]):
                     legacy_assignments.append((scene["volume_id"], character["id"], scene["scenes"]))
     artifact = await generate(agents.CORE_CHARACTERS if core else agents.SUPPORTING_CHARACTERS, context, payload)
-    counts = Counter(item.category for item in artifact.characters)
     if core:
-        if +counts != +Counter({"protagonist": 2, "important": 0}):
-            raise HTTPException(502, "模型返回的角色数量或层级与请求不符，本批次未保存")
-    elif payload.supporting_count is not None:
-        if +counts != +Counter({"supporting": payload.supporting_count}):
-            raise HTTPException(502, "模型返回的角色数量或层级与请求不符，本批次未保存")
-    elif any(item.category != "supporting" for item in artifact.characters):
-        raise HTTPException(502, "自动挑选配角时只能返回 supporting 层级的角色，本批次未保存")
-    if core and Counter(item.gender for item in artifact.characters) != Counter({"男": 1, "女": 1}):
-        raise HTTPException(502, "模型必须分别返回一位男主和一位女主，本批次未保存")
+        mode = payload.protagonist_mode or await run_in_threadpool(project_protagonist_mode, engine, project_id)
+        validate_character_counts(artifact, core=True, mode=mode)
+        if payload.protagonist_mode:
+            await run_in_threadpool(save_protagonist_mode, engine, project_id, payload.protagonist_mode)
+    else:
+        validate_character_counts(artifact, core=False, count=payload.supporting_count)
     ensure_character_assignments(artifact, context, core=core)
     returned = [item.character_id for item in artifact.reused_characters]
     if Counter(returned) != Counter(selected):
@@ -352,10 +398,12 @@ async def regenerate_character(character_id: RowId, payload: WritingInput,
             tables["novel_character"].c.id == character_id)).mappings().one_or_none()
         if saved is None or saved["project_id"] != project_id:
             raise HTTPException(409, "角色已发生变化，请刷新后重试")
+        values = {key: value for key, value in artifact.model_dump().items() if value not in ("", None)}
+        # 档案改了，分卷档案与人物进展可能已过期；标记出来，重算后自动清除。
         connection.execute(update(tables["novel_character"]).where(
-            tables["novel_character"].c.id == character_id).values(**artifact.model_dump()))
-    emit_generation_event("status", message="角色档案已重新保存。")
-    return {"character_id": character_id, "name": character["name"]}
+            tables["novel_character"].c.id == character_id).values(profile_stale=True, **values))
+    emit_generation_event("status", message="角色档案已重新保存；分卷档案与人物进展可能需要重算。")
+    return {"character_id": character_id, "name": character["name"], "profile_stale": True}
 
 
 @router.post("/characters/{character_id}/regenerate/tasks", status_code=202, summary="后台重新生成已有角色档案")
@@ -1418,10 +1466,12 @@ def load_health_chapters(engine, project_id):
 def load_health_characters(engine, project_id):
     character = tables["novel_character"]
     with engine.connect() as connection:
-        rows = connection.execute(select(character.c.id, character.c.name, character.c.role)
+        rows = connection.execute(select(character.c.id, character.c.name, character.c.role,
+                                         character.c.speech_style)
                                   .where(character.c.project_id == project_id)
                                   .order_by(character.c.id)).mappings().all()
-    return [dict(row) for row in rows]
+    aliases = alias_db.aliases_by_character(engine, project_id)
+    return [{**dict(row), "aliases": aliases.get(int(row["id"]), [])} for row in rows]
 
 
 def project_chapter_minimum(engine, project_id):

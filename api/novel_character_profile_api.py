@@ -3,7 +3,7 @@
 from collections import Counter
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select
+from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
@@ -12,9 +12,9 @@ from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.character_profiles import validate_profiles
 from api.database import Database, transaction
+from api.novel_tables import tables
 from api.novel_schemas import RowId
 from api.novel_crud_api import response_row
-from api.novel_tables import tables
 from api.novel_writing_api import character_profile_context, generate, load_context, task_project
 from api.novel_writing_store import save_characters
 from api.ownership import require_readable
@@ -41,6 +41,15 @@ def require_characters(engine, project_id, ids):
         raise HTTPException(404, "所选角色不存在或不属于当前小说")
 
 
+def clear_profile_stale(engine, character_ids):
+    """本卷档案重算后，清除角色的「档案过期」标记。"""
+    character = tables["novel_character"]
+    if not character_ids:
+        return
+    with transaction(engine) as connection:
+        connection.execute(update(character).where(character.c.id.in_(list(character_ids))).values(
+            profile_stale=False))
+
 @router.post("/volumes/{volume_id}/character-profiles", status_code=201, response_model=CharacterReceipt)
 async def generate_profiles(volume_id: RowId, payload: CharacterProfileRequest, user: CurrentAccount, engine: Database):
     project_id, outline_id = await run_in_threadpool(volume_identity, engine, volume_id, user.id)
@@ -59,7 +68,10 @@ async def generate_profiles(volume_id: RowId, payload: CharacterProfileRequest, 
     artifact = CharacterDraftList(characters=[], reused_characters=[ReusedCharacterDraft(
         character_id=row.character_id, scenes=row.volume_profiles[0].actions, volume_profiles=row.volume_profiles) for row in result.profiles])
     emit_generation_event("status", message="角色阶段档案校验通过，正在保存行动、阶段结果与进度关系…")
-    return await run_in_threadpool(save_characters, engine, project_id, artifact, sources, volume_id)
+    receipt = await run_in_threadpool(save_characters, engine, project_id, artifact, sources, volume_id)
+    # 本卷档案已按最新角色设定重算，清掉过期标记。
+    await run_in_threadpool(clear_profile_stale, engine, payload.character_ids)
+    return receipt
 
 
 @router.post("/volumes/{volume_id}/character-profiles/tasks", status_code=202)

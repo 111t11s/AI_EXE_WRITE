@@ -1,4 +1,4 @@
-"""Resolve every novel resource to its owning account in SQL."""
+﻿"""Resolve every novel resource to its owning account in SQL."""
 
 from fastapi import HTTPException
 from sqlalchemy import and_, select, true
@@ -26,6 +26,7 @@ LINKS = {
     "novel_volume_character": {"volume_id": "novel_outline_volume", "character_id": "novel_character"},
     "novel_chapter": {"project_id": "novel_project", "volume_id": "novel_outline_volume"},
     "novel_fact": {"project_id": "novel_project"},
+    "app_character_alias": {"project_id": "novel_project", "character_id": "novel_character"},
 }
 
 

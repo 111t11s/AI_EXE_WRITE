@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     status ENUM('planning','writing','completed','paused') NOT NULL DEFAULT 'planning' COMMENT '项目状态：规划中/写作中/已完成/暂停',
     is_public BOOLEAN NOT NULL DEFAULT FALSE COMMENT '是否发布到公共书架，发布后正文更新自动同步',
     style_baseline JSON NULL COMMENT '全书文风基准：指纹/基准段落/负面清单/第1章校准段落',
+    protagonist_mode VARCHAR(24) NOT NULL DEFAULT 'dual' COMMENT '主角配置：dual/single_male/single_female/ensemble',
     deleted_at DATETIME NULL COMMENT '移入回收站时间',
     purge_at DATETIME NULL COMMENT '计划彻底清理时间',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -331,7 +332,12 @@ CREATE TABLE IF NOT EXISTS novel_character (
     motivation TEXT NOT NULL COMMENT '行动动机',
     weakness TEXT NOT NULL COMMENT '角色弱点',
     character_arc TEXT NOT NULL COMMENT '角色成长弧线',
-    abilities LONGTEXT NOT NULL COMMENT '角色能力与技能说明',
+    abilities LONGTEXT NOT NULL COMMENT '角色能力与技能说明',    gender VARCHAR(8) NOT NULL DEFAULT '' COMMENT '性别：男/女/空',
+    age VARCHAR(40) NOT NULL DEFAULT '' COMMENT '年龄或年龄段',
+    appearance VARCHAR(2000) NOT NULL DEFAULT '' COMMENT '外貌与辨识特征',
+    speech_style VARCHAR(1000) NOT NULL DEFAULT '' COMMENT '说话方式与口头禅',
+    arc_stage VARCHAR(40) NOT NULL DEFAULT '' COMMENT '当前处于成长弧线哪一步',
+    profile_stale BOOLEAN NOT NULL DEFAULT FALSE COMMENT '档案改动后分卷档案/进展可能过期',
     first_appearance_chapter INT UNSIGNED NULL COMMENT '首次出场章节号',
     status ENUM('active','departed','dead') NOT NULL DEFAULT 'active' COMMENT '角色状态：活跃/退场/死亡',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
@@ -343,6 +349,18 @@ CREATE TABLE IF NOT EXISTS novel_character (
     CONSTRAINT fk_character_faction FOREIGN KEY (faction_id) REFERENCES novel_faction(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='小说角色表';
 
+CREATE TABLE IF NOT EXISTS app_character_alias (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    project_id BIGINT UNSIGNED NOT NULL,
+    character_id BIGINT UNSIGNED NOT NULL,
+    alias VARCHAR(160) NOT NULL COMMENT '别名/称谓/称号',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_alias_project_alias (project_id, alias),
+    KEY idx_alias_character (character_id),
+    CONSTRAINT fk_alias_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE,
+    CONSTRAINT fk_alias_character FOREIGN KEY (character_id) REFERENCES novel_character(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='角色别名/称谓';
 CREATE TABLE IF NOT EXISTS novel_character_relationship (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '关系记录主键',
     source_character_id BIGINT UNSIGNED NOT NULL COMMENT '关系发起角色 ID',
@@ -350,6 +368,7 @@ CREATE TABLE IF NOT EXISTS novel_character_relationship (
     relationship_type VARCHAR(100) NOT NULL COMMENT '关系类型',
     description TEXT NOT NULL COMMENT '关系描述',
     changed_at_chapter INT UNSIGNED NULL COMMENT '关系变化所在章节号',
+    status VARCHAR(16) NOT NULL DEFAULT 'active' COMMENT 'active/ended（关系已结束或反转）',
     PRIMARY KEY (id),
     UNIQUE KEY uk_character_relationship (source_character_id, target_character_id, relationship_type),
     CONSTRAINT fk_relationship_source FOREIGN KEY (source_character_id) REFERENCES novel_character(id) ON DELETE CASCADE,

@@ -1,4 +1,4 @@
-﻿# 项目说明 · 墨间小说工作台（AITXT）
+# 项目说明 · 墨间小说工作台（AITXT）
 
 > 本文件是**给后续任务（新会话、新智能体、新同事）看的项目全貌**。开工前先读完对应的章节，不要靠猜。
 > 维护规则见文末 §19；`README.md` 是**功能变更日志**（按时间追加的"做了什么"），本文件是**当前状态的说明书**（"现在是什么样"），两者不要混写。
@@ -243,8 +243,8 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 作品根 | `novel_project`（`account_id`、`target_word_count`、`is_public`、`deleted_at`/`purge_at` 软删） |
 | 设定问答 | `novel_design_session`（UUID 主键、`collected_data` JSON）、`novel_design_message` |
 | 世界观 | `novel_world`（`template` JSON、`is_current`）、`novel_region`、`novel_power_system`、`novel_power_rank`、`novel_cheat_system`、`novel_faction` |
-| 角色 | `novel_character`、`novel_character_relationship`（关系边）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
-| 项目 | `novel_project`（含 `style_baseline` 全书文风基准、`target_word_count`、`is_public`） |
+| 角色 | `novel_character`（含 `gender/age/appearance/speech_style/arc_stage`、`profile_stale`）、`novel_character_relationship`（关系边，`status` active/ended）、`app_character_alias`（别名/称谓）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
+| 项目 | `novel_project`（含 `style_baseline` 全书文风基准、`protagonist_mode` 主角配置、`target_word_count`、`is_public`） |
 | 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要、`opening_type/hook_type/hook_strength` 开篇钩子形态） |
 | 设定/事实词典 | `novel_fact`（年龄、时间线、金额、物品归属、承诺；`project_id` 级，正文生成时注入，自报数字核对） |
 | 伏笔/杂记 | `novel_foreshadow`、`novel_foreshadow_chapter`（跨章链路）、`novel_misc_note` |
@@ -280,7 +280,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个迁移 SQL，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-28 个迁移脚本、25 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
+29 个迁移脚本、26 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -594,7 +594,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 60 个 `test_*.py`，约 682 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 61 个 `test_*.py`，约 688 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -608,11 +608,12 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 682 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 688 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。
-  3. **代码漂移型（真需要修）**：`tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响；`tests/test_accounts.py::test_migration_upgrades_tables_that_do_not_yet_have_account_columns` 在 HEAD 上就红（`migrate_accounts` 的 `metadata.create_all()` 缺 `novel_outline_volume`/`novel_chapter` 占位表，报 `NoReferencedTableError`，与后续改动无关）。
+  3. **代码漂移型（真需要修）**：`tests/test_character_generation.py` 大量用例仍按旧策略断言（例如核心批次 1 位主角 + 3 位重要角色、不校验性别）；在 HEAD 上就是 32 failed / 6 passed，改角色策略后为 25 failed / 13 passed——失败是存量断言过期，不是新回归。
+   - `tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响；`tests/test_accounts.py::test_migration_upgrades_tables_that_do_not_yet_have_account_columns` 在 HEAD 上就红（`migrate_accounts` 的 `metadata.create_all()` 缺 `novel_outline_volume`/`novel_chapter` 占位表，报 `NoReferencedTableError`，与后续改动无关）。
 - 跑单文件最稳：`.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q`；跑全量前先排除第 2 类，否则会一直卡住。
 - 无 `pytest.ini`/`pyproject.toml`/`conftest.py`，也没有 CI 跑测试；唯一的 workflow 是手动触发的 Android 打包。
 

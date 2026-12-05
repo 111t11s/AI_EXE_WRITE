@@ -25,7 +25,7 @@ CHECK_NAMES = [
     ("numbering", "章号连续性"), ("quote", "引号配对"), ("words", "字数区间"),
     ("rhythm", "节奏突变"), ("dialogue", "对话占比"), ("presence", "人物断档"),
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
-    ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"),
+    ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"), ("voice", "人物声音"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -182,7 +182,9 @@ def presence_gaps(chapters, characters) -> list[dict]:
         name = (character.get("name") or "").strip()
         if len(name) < 2 or not texts:
             continue
-        counts = [text.count(name) for text in texts]
+        labels = [name, *[str(item) for item in (character.get("aliases") or []) if str(item).strip()]]
+        # 别名也算出场，避免只写「陈哥」的章节被误判为断档。
+        counts = [sum(text.count(label) for label in labels) for text in texts]
         if sum(counts) < PRESENCE_PRIOR:
             continue
         index = seen = 0
@@ -254,6 +256,44 @@ def fact_conflict_flags(chapters) -> list[dict]:
                              "detail": detail})
     return findings
 
+VOICE_MIN_OCCURRENCES = 15
+
+
+def char_catchphrases(speech_style: str) -> list[str]:
+    """从人物的说话方式里取「」内的口头禅，和审读引擎用的是同一套启发式。"""
+    phrases = []
+    for quoted in re.findall(r"「([^」]{1,14})」", speech_style or ""):
+        phrase = re.sub(r"[。！？…，、；：\s]", "", quoted)
+        if 1 <= len(phrase) <= 14 and phrase not in phrases:
+            phrases.append(phrase)
+    return phrases
+
+
+def voice_flags(chapters, characters) -> list[dict]:
+    """人物声音：登记了口头禅却全书 0 次，或出现得过多变成机械复读。"""
+    findings = []
+    texts = [(row.get("content") or "") for row in chapters]
+    written = [(row["chapter_number"], text) for row, text in zip(chapters, texts) if text.strip()]
+    if not written:
+        return findings
+    for character in characters:
+        phrases = char_catchphrases(character.get("speech_style") or "")
+        if not phrases:
+            continue
+        for phrase in phrases:
+            total = sum(text.count(phrase) for _, text in written)
+            name = character.get("name") or "未命名角色"
+            if total == 0:
+                findings.append({"level": "note", "kind": "voice", "chapter": written[0][0],
+                                 "title": f"「{name}」口头禅未见落实",
+                                 "detail": f"档案里登记了口头禅「{phrase}」，但正文里一次都没出现；"
+                                           "若人物已出场，检查是否把所有人都写成了同一种口语。"})
+            elif total >= VOICE_MIN_OCCURRENCES:
+                findings.append({"level": "note", "kind": "voice", "chapter": None,
+                                 "title": f"「{name}」口头禅偏密",
+                                 "detail": f"口头禅「{phrase}」全书出现 {total} 次，注意是否沦为机械复读。"})
+    return findings
+
 def build_health_report(chapters, characters, minimum: int | None = None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
@@ -280,6 +320,7 @@ def build_health_report(chapters, characters, minimum: int | None = None) -> dic
                              "detail": "本章已有正文但没有事后摘要，下一章只能沿用计划摘要；可点「生成事后摘要」补上。"})
 
     findings.extend(fact_conflict_flags(chapters))
+    findings.extend(voice_flags(chapters, characters))
     findings.extend(shape_flags(chapters))
     findings.extend(rhythm_flags(chapters, minimum))
     findings.extend(ending_flags(chapters))
