@@ -31,6 +31,7 @@
 --   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
 --   app_account.preferences                   python -m db.migrate_account_preferences / deployment/account-preferences.sql
+--   app_health_snapshot（整表）                 python -m db.migrate_health_snapshots / deployment/health-snapshots.sql
 --   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql
 --   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
@@ -91,6 +92,8 @@ SELECT 'app_account' AS t
     SELECT 'novel_chapter' AS t
     UNION ALL
     SELECT 'novel_fact' AS t
+    UNION ALL
+    SELECT 'app_health_snapshot' AS t
     UNION ALL
     SELECT 'novel_chapter_character' AS t
     UNION ALL

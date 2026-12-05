@@ -1,4 +1,4 @@
-import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
+﻿import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
 import {createGenerationView, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
@@ -45,7 +45,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(), healthReport: null,
-  preferences: null,
+  preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
@@ -3766,22 +3766,83 @@ const healthLevelNames = {fix: '必须处理', advise: '建议核对', note: '�
 function healthView(report) {
   const stats = report.stats || {};
   const findings = (report.findings || []).slice(0, 60);
+  const diff = state.healthDiff;
+  const snapshots = state.healthSnapshots || [];
+  const delta = diff?.stats_delta || {};
   return panel('全书体检 · 确定性检查', stack(
     element('div', {class: 'hero-meta'},
       pill(`章节 ${stats.chapters ?? 0} 章`), pill(`已写 ${stats.written ?? 0} 章`),
       pill(`总字 ${Number(stats.words || 0).toLocaleString()}`), pill(`中位 ${Number(stats.median || 0).toLocaleString()} 字`),
-      pill(`对话占比 ${stats.dialogue ?? 0}%`)),
+      pill(`对话占比 ${stats.dialogue ?? 0}%`),
+      diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
+        delta.words < 0) : null),
     element('div', {class: 'health-checks'}, ...(report.checks || []).map(check =>
       element('span', {class: `health-check level-${check.level}`},
         `${check.name}${check.count ? ` ${check.count}` : ''} · ${healthLevelNames[check.level] || check.level}`))),
+    diff ? element('div', {class: 'hero-meta'},
+      pill(`新出现 ${diff.added_count} 条`, diff.added_count > 0),
+      pill(`已解决 ${diff.resolved_count} 条`)) : null,
     findings.length
       ? element('div', {class: 'health-findings'}, ...findings.map(row =>
         element('div', {class: `report-issue level-${row.level}`},
           pill(healthLevelNames[row.level] || row.level, row.level !== 'note'),
           prose(`${row.chapter ? `第 ${row.chapter} 章 · ` : ''}${row.detail}`))))
       : prose('没有发现问题。'),
-  ), '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语），不评价文笔。',
-  button('关闭体检', () => { state.healthReport = null; render(); }, 'secondary'));
+    snapshots.length ? details(['历史快照', snapshots.slice(0, 8).map(row =>
+      `${row.created_at?.slice(0, 16).replace('T', ' ') || ''} · ${row.written}/${row.chapters} 章 · ` +
+      `${Number(row.words || 0).toLocaleString()} 字 · 必须 ${row.fix_count} / 建议 ${row.advise_count} / 提示 ${row.note_count}`).join('\n')]) : null,
+  ), '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语、自报数字、形态标注），不评价文笔。',
+  element('div', {class: 'hero-meta'},
+    button('保存快照并对比', saveHealthSnapshot, 'primary', state.busy),
+    button('导出 Markdown', () => downloadHealthReport('md'), 'secondary', state.busy),
+    button('导出 JSON', () => downloadHealthReport('json'), 'secondary', state.busy),
+    button('刷新历史', loadHealthHistory, 'secondary', state.busy),
+    button('关闭体检', () => { state.healthReport = null; state.healthDiff = null; render(); }, 'secondary')));
+}
+
+async function saveHealthSnapshot() {
+  if (!state.project || state.busy) return;
+  setBusy('正在保存体检快照…');
+  try {
+    const data = await api(`/writing/projects/${state.project.id}/health/snapshots`, {method: 'POST'});
+    state.healthReport = data.report;
+    state.healthDiff = data.diff;
+    await loadHealthHistory();
+    notify(`快照已保存（#${data.snapshot_id}）：新出现 ${data.diff.added_count} 条、已解决 ${data.diff.resolved_count} 条。`);
+  } catch (error) {
+    notify(`保存快照失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
+async function loadHealthHistory() {
+  if (!state.project) return;
+  try {
+    const data = await api(`/writing/projects/${state.project.id}/health/snapshots`);
+    state.healthSnapshots = data.items || [];
+  } catch (error) {
+    state.healthSnapshots = [];
+  }
+}
+
+async function downloadHealthReport(format = 'md') {
+  if (!state.project) return;
+  const response = await authenticatedFetch(
+    `${API_BASE_URL}/writing/projects/${state.project.id}/health/export?format=${format}`);
+  if (!response.ok) {
+    notify('导出失败，请重试。', 'error');
+    return;
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = element('a', {href: url, download: `${state.project.title || '作品'}-体检报告.${format}`});
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 3000);
+  notify(`已导出 ${format === 'json' ? 'JSON' : 'Markdown'} 报告。`);
 }
 
 async function loadHealthReport() {
@@ -3790,6 +3851,7 @@ async function loadHealthReport() {
   try {
     const report = await api(`/writing/projects/${state.project.id}/health`);
     state.healthReport = report;
+    void loadHealthHistory();
   } catch (error) {
     notify(`全书体检失败：${error.message}`, 'error');
   } finally {

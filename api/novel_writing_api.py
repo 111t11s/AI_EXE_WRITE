@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import httpx
 from math import ceil
-from fastapi import APIRouter, HTTPException
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException, Response
 from openai import APIConnectionError, APIStatusError, APITimeoutError
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -36,6 +38,7 @@ from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
 from db import facts as facts_db
+from db import health_reports
 from agents.writing_agents import compact_style_baseline
 from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
@@ -1435,13 +1438,66 @@ def project_chapter_minimum(engine, project_id):
     return min(limits) if limits else None
 
 
-@router.get("/projects/{project_id}/health", summary="全书确定性体检（不调用模型）")
-async def project_health(project_id: RowId, user: CurrentAccount, engine: Database):
-    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+async def compute_health(engine, project_id):
     chapters = await run_in_threadpool(load_health_chapters, engine, project_id)
     characters = await run_in_threadpool(load_health_characters, engine, project_id)
     minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
     return build_health_report(chapters, characters, minimum)
+
+
+@router.get("/projects/{project_id}/health", summary="全书确定性体检（不调用模型）")
+async def project_health(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return await compute_health(engine, project_id)
+
+
+@router.post("/projects/{project_id}/health/snapshots", status_code=201,
+             summary="保存一次体检快照并与上次对比")
+async def save_health_snapshot(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    report = await compute_health(engine, project_id)
+    previous = await run_in_threadpool(health_reports.latest_snapshot, engine, project_id)
+    snapshot_id = await run_in_threadpool(health_reports.save_snapshot, engine, project_id, user.id, report)
+    diff = health_reports.diff_reports((previous or {}).get("report"), report)
+    emit_generation_event("status", message=f"体检快照已保存（#{snapshot_id}）。")
+    return {"snapshot_id": snapshot_id, "report": report,
+            "previous": {"id": previous["id"], "created_at": previous["created_at"]} if previous else None,
+            "diff": diff}
+
+
+@router.get("/projects/{project_id}/health/snapshots", summary="体检快照历史")
+async def list_health_snapshots(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return {"items": await run_in_threadpool(health_reports.list_snapshots, engine, project_id)}
+
+
+@router.get("/projects/{project_id}/health/export", summary="导出体检报告（Markdown / JSON）")
+async def export_health_report(project_id: RowId, user: CurrentAccount, engine: Database,
+                               format: str = "md", snapshot_id: int | None = None):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    if snapshot_id:
+        snapshot = await run_in_threadpool(health_reports.get_snapshot, engine, project_id, snapshot_id)
+        if snapshot is None:
+            raise HTTPException(404, "体检快照不存在，请刷新历史列表")
+    else:
+        snapshot = await run_in_threadpool(health_reports.latest_snapshot, engine, project_id)
+    if snapshot:
+        report, created_at = snapshot["report"], snapshot["created_at"] or ""
+    else:
+        report, created_at = await compute_health(engine, project_id), ""
+    title = "未命名作品"
+    with transaction(engine) as connection:
+        title = connection.execute(select(tables["novel_project"].c.title).where(
+            tables["novel_project"].c.id == project_id)).scalar() or title
+    if format == "json":
+        body = json.dumps(report, ensure_ascii=False, indent=2)
+        media, suffix = "application/json; charset=utf-8", "json"
+    else:
+        body = health_reports.render_markdown(report, title, created_at)
+        media, suffix = "text/markdown; charset=utf-8", "md"
+    filename = f"{title}-体检报告-{(created_at or 'latest')[:10]}.{suffix}"
+    return Response(content=body, media_type=media, headers={
+        "Content-Disposition": f"attachment; filename*=UTF-8''{quote(filename)}"})
 
 
 async def style_baseline_context(session, project_id):

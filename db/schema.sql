@@ -25,6 +25,22 @@ CREATE TABLE IF NOT EXISTS app_auth_session (
     CONSTRAINT fk_auth_account FOREIGN KEY (account_id) REFERENCES app_account(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='登录会话';
 
+CREATE TABLE IF NOT EXISTS app_health_snapshot (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    account_id BIGINT UNSIGNED NOT NULL,
+    project_id BIGINT UNSIGNED NOT NULL,
+    report LONGTEXT NOT NULL COMMENT '体检报告 JSON',
+    chapters INT UNSIGNED NOT NULL DEFAULT 0,
+    written INT UNSIGNED NOT NULL DEFAULT 0,
+    words BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    fix_count INT UNSIGNED NOT NULL DEFAULT 0,
+    advise_count INT UNSIGNED NOT NULL DEFAULT 0,
+    note_count INT UNSIGNED NOT NULL DEFAULT 0,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_health_account (account_id),
+    KEY idx_health_project_created (project_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='全书体检快照';
 CREATE TABLE IF NOT EXISTS app_generation_job (
     id VARCHAR(32) NOT NULL PRIMARY KEY COMMENT '任务主键',
     account_id BIGINT UNSIGNED NOT NULL COMMENT '所属账号',
