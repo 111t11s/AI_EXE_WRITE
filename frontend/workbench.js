@@ -118,7 +118,8 @@ const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'],
   ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
-    kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding' : kind;
+    kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
+      : kind === 'plan_chapter' ? 'plan' : kind === 'draft_chapter' ? 'draft' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
   if (projectId === 'all') return '全部书籍';
@@ -850,6 +851,20 @@ function renderTaskResult(job, result) {
       prose(result.summary || `已处理 ${chunks} 条结构化事实，保留 ${issues} 条候选问题。`),
       element('div', {class: 'hero-meta'}, pill(`事实 ${chunks}`), pill(`候选 ${issues}`, issues > 0)))));
   }
+  else if (job.kind === 'plan_chapter') {
+    const entry = (result && result.entry) || {};
+    content.push(panel('本章规划', stack(
+      prose(entry.title ? `${entry.title}` : (result?.warning || '本章规划已保存')),
+      entry.summary ? prose(entry.summary) : null,
+      element('div', {class: 'hero-meta'}, pill(`关联伏笔 ${result?.linked || 0}`)))));
+  }
+  else if (job.kind === 'draft_chapter') {
+    content.push(panel('本章正文', stack(
+      prose(`本章正文已保存 ${Number(result?.word_count || 0).toLocaleString()} 字。`),
+      element('div', {class: 'hero-meta'}, pill(`人物进展 ${result?.progress_count || 0} 条`),
+        result?.technique_count ? pill(`参考技法 ${result.technique_count}`) : null),
+      result?.warning ? muted(result.warning) : null)));
+  }
   else if (job.kind === 'world_template') {
     const template = result.template || {};
     content.push(panel('AI 世界观拆解结果', stack(
@@ -998,7 +1013,8 @@ function renderTaskChildren(plan, items) {
   }
   box.hidden = false;
   const running = entries.filter(item => item.status === 'running').length;
-  $('task-children-note').textContent = `${running} 个进行中 · 共 ${entries.length} 个阶段`;
+  const chapterTasks = entries.every(item => /^第 \d+ 章$|· 第 \d+ 章/.test(item.title || '') || ['plan_chapter', 'draft_chapter'].includes(item.kind));
+  $('task-children-note').textContent = `${running} 个进行中 · 共 ${entries.length} 个${chapterTasks ? '章节任务' : '阶段'}`;
   const completed = entries.filter(item => item.status === 'completed').length;
   const overall = element('div', {class: 'task-child-row task-child-overall'},
     element('div', {class: 'task-child-info'}, element('strong', {}, '总进度'),

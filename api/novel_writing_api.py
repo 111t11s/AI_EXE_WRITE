@@ -854,6 +854,28 @@ def missing_chapter_numbers(engine, volume_id, total):
     return {"first": start, "missing": [value for value in range(start, end + 1) if value not in set(numbers)]}
 
 
+async def plan_chapter_operation(context, index, total, first_number, previous, payload, engine,
+                                 project_id, volume_id, number):
+    """单章规划子任务：生成 → 校验（最多重试）→ 保存；失败只返回说明。"""
+    item, problem = await plan_single_chapter(context, index, total, first_number, previous, payload)
+    for attempt in range(2, PLAN_ATTEMPTS + 1):
+        if item is not None:
+            break
+        emit_generation_event("status", message=f"第 {number} 章未通过校验（{problem}），正在重试（第 {attempt} 次）…")
+        item, problem = await plan_single_chapter(context, index, total, first_number, previous, payload,
+                                                  hint=problem or "")
+    if item is None:
+        raise HTTPException(502, f"第 {number} 章：{problem or '模型没有返回可用规划'}")
+    try:
+        entry, linked = await run_in_threadpool(save_planned_chapter, engine, project_id, volume_id, number, item)
+    except HTTPException as exc:
+        raise HTTPException(exc.status_code, f"第 {number} 章：{exc.detail}")
+    emit_generation_event("status", message=f"第 {number} 章已保存。")
+    return {"saved": True, "entry": entry, "linked": linked,
+            "summary": clean_chapter_summary(item.summary)}
+
+
+
 @router.post("/volumes/{volume_id}/chapter-plan", response_model=ChapterPlanReceipt, status_code=201, summary="生成并保存分卷的章节规划")
 async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_outline_volume", volume_id, user.id)
@@ -903,34 +925,34 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         emit_generation_event("status", message=f"本卷目标字数对应 {total} 章，开始逐章规划…")
         action = "规划"
     entries, warnings, previous, linked_total = [], [], [], 0
+    parent_job_id = generation_jobs.current_job_id()
     for number in numbers:
         index = number - first_number + 1
         emit_generation_event("status", message=f"正在{action}第 {index}/{total} 章（全书第 {number} 章）…")
-        item, problem = await plan_single_chapter(
-            context, index, total, first_number, previous, payload)
-        for attempt in range(2, PLAN_ATTEMPTS + 1):
-            if item is not None:
-                break
-            emit_generation_event("status", message=f"第 {number} 章未通过校验（{problem}），正在重试（第 {attempt} 次）…")
-            item, problem = await plan_single_chapter(
-                context, index, total, first_number, previous, payload, hint=problem or "")
-        if item is None:
-            warnings.append(f"第 {number} 章：{problem or '模型没有返回可用规划'}")
-            emit_generation_event("status", message=f"第 {number} 章未能通过校验，已跳过，继续下一章…")
-            continue
+        # 每章一个独立子任务：任务中心和进度页都能单独看到这一章，互不干扰。
+        child = generation_jobs.store.start(
+            account_id=user.id, key=f"plan-chapter:{volume_id}:{number}:{uuid4().hex}",
+            kind="plan_chapter", title=f"章节规划 · 第 {number} 章", project_id=project_id,
+            resource_id=volume_id,
+            request={"parent_job_id": parent_job_id, "chapter_number": number},
+            operation=lambda: plan_chapter_operation(
+                context, index, total, first_number, previous, payload, engine, project_id, volume_id, number))
         try:
-            entry, linked = await run_in_threadpool(save_planned_chapter, engine, project_id, volume_id, number, item)
+            await generation_jobs.store.wait(child)
         except HTTPException as exc:
-            warnings.append(f"第 {number} 章：{exc.detail}")
-            emit_generation_event("status", message=f"第 {number} 章保存失败（{exc.detail}），已跳过…")
+            # 子任务失败只记这一章，继续后面的章节。
+            warnings.append(exc.detail)
             continue
-        entries.append(entry)
-        linked_total += linked
-        previous = [*previous, {"chapter_number": number, "title": entry["title"],
-                                "summary": clean_chapter_summary(item.summary)[:300]}]
+        data = child.result or {}
+        if not data.get("saved"):
+            warnings.append(data.get("warning") or f"第 {number} 章：规划失败")
+            continue
+        entries.append(data["entry"])
+        linked_total += int(data.get("linked") or 0)
+        previous = [*previous, {"chapter_number": number, "title": data["entry"]["title"],
+                                "summary": (data.get("summary") or "")[:300]}]
         # 本章可能新建了伏笔，后面的章节需要能看到。
         context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
-        emit_generation_event("status", message=f"第 {number} 章已保存（{len(entries)}/{len(numbers)}）。")
     if not entries:
         reason = warnings[0] if warnings else "模型没有返回可用规划"
         raise HTTPException(502, f"本卷 {len(numbers)} 章均未通过校验，未保存任何章节：{reason}")
@@ -1200,56 +1222,64 @@ def validate_batch_chapters(engine, project_id, chapter_ids, account_id):
     return sorted(rows.values(), key=lambda row: (row["chapter_number"], row["id"]))
 
 
+async def draft_chapter_operation(chapter, payload, user, engine):
+    """单章批量写作子任务：生成正文 → 分析人物进展，失败只返回说明。"""
+    draft = await write_draft(chapter["id"], DraftRequest(
+        target_characters=payload.target_characters, instruction=payload.instruction,
+        model=payload.model, technique_ids=payload.technique_ids,
+        use_techniques=payload.use_techniques), user, engine)
+    warning = draft.warning
+    progress_count = 0
+    try:
+        progress = await analyze_character_progress(
+            chapter["id"], WritingInput(instruction=payload.instruction, model=payload.model), user, engine)
+    except HTTPException as exc:
+        # 正文已保存，人物进展失败不应让整章作废。
+        warning = "；".join(filter(None, [warning, f"人物进展未保存：{exc.detail}"]))
+    else:
+        progress_count = progress.updated_count
+        if progress.warning:
+            warning = "；".join(filter(None, [warning, progress.warning]))
+    return {"word_count": draft.word_count, "progress_count": progress_count,
+            "technique_count": draft.technique_count, "warning": warning}
+
 async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
                              user: CurrentAccount, engine: Database):
     chapters = await run_in_threadpool(validate_batch_chapters, engine, project_id,
                                        payload.chapter_ids, user.id)
-    drafts, completed, warnings = [], [], []
+    completed, warnings = [], []
+    parent_job_id = generation_jobs.current_job_id()
     for index, chapter in enumerate(chapters, 1):
         emit_generation_event("status", message=f"正在生成第 {chapter['chapter_number']} 章（{index}/{len(chapters)}）…")
+        # 每章一个独立子任务：批量写作时也能逐章看进度。
+        child = generation_jobs.store.start(
+            account_id=user.id, key=f"draft-chapter:{chapter['id']}:{uuid4().hex}",
+            kind="draft_chapter", title=f"正文 · 第 {chapter['chapter_number']} 章",
+            project_id=project_id, resource_id=chapter["id"],
+            request={"parent_job_id": parent_job_id, "chapter_number": chapter["chapter_number"]},
+            operation=lambda: draft_chapter_operation(chapter, payload, user, engine))
         try:
-            draft = await write_draft(chapter["id"], DraftRequest(
-                target_characters=payload.target_characters, instruction=payload.instruction,
-                model=payload.model, technique_ids=payload.technique_ids,
-                use_techniques=payload.use_techniques),
-                user, engine)
+            data = await generation_jobs.store.wait(child)
         except HTTPException as exc:
             # 单章失败不拖垮整批：记 warning，继续后面的章节。
             warnings.append(f"第 {chapter['chapter_number']} 章：{exc.detail}")
-            emit_generation_event(
-                "status", message=f"第 {chapter['chapter_number']} 章生成失败（{exc.detail}），继续下一章…")
             continue
-        drafts.append((chapter, draft))
-        if draft.warning:
-            warnings.append(f"第 {chapter['chapter_number']} 章：{draft.warning}")
-
-    if not drafts:
-        reason = warnings[0] if warnings else "模型没有返回可用正文"
-        raise HTTPException(502, f"所选 {len(chapters)} 章均未生成成功，未保存任何正文：{reason}")
-
-    emit_generation_event("status", message=f"所选章节正文已生成 {len(drafts)}/{len(chapters)} 章，"
-                                            "正在统一分析并更新人物进展档案…")
-    for chapter, draft in drafts:
-        try:
-            progress = await analyze_character_progress(
-                chapter["id"], WritingInput(instruction=payload.instruction, model=payload.model), user, engine)
-        except HTTPException as exc:
-            # 正文已保存，人物进展失败不应让整批任务作废；保留正文并继续后续章节。
-            progress_count = 0
-            warnings.append(f"第 {chapter['chapter_number']} 章：{exc.detail}")
-            emit_generation_event("status", message=f"第 {chapter['chapter_number']} 章正文已保存，人物进展未保存：{exc.detail}")
-        else:
-            progress_count = progress.updated_count
-            if progress.warning:
-                warnings.append(f"第 {chapter['chapter_number']} 章：{progress.warning}")
-            emit_generation_event("status", message=f"已更新第 {chapter['chapter_number']} 章的人物进展档案。")
+        if not data:
+            warnings.append(f"第 {chapter['chapter_number']} 章：模型没有返回可用正文")
+            continue
+        if data.get("warning"):
+            warnings.append(f"第 {chapter['chapter_number']} 章：{data['warning']}")
         completed.append(BatchDraftChapterReceipt(
             chapter_id=chapter["id"], chapter_number=chapter["chapter_number"], title=chapter["title"],
-            word_count=draft.word_count, progress_count=progress_count,
-            technique_count=draft.technique_count))
+            word_count=int(data.get("word_count") or 0), progress_count=int(data.get("progress_count") or 0),
+            technique_count=int(data.get("technique_count") or 0)))
+
+    if not completed:
+        reason = warnings[0] if warnings else "模型没有返回可用正文"
+        raise HTTPException(502, f"所选 {len(chapters)} 章均未生成成功，未保存任何正文：{reason}")
     emit_generation_event("status", message=f"批量写作完成：成功 {len(completed)}/{len(chapters)} 章。")
     return BatchDraftReceipt(project_id=project_id, completed_count=len(completed), chapters=completed,
-                             warning="；".join(warnings), failed_count=len(chapters) - len(drafts))
+                             warning="；".join(warnings), failed_count=len(chapters) - len(completed))
 
 
 @router.post("/projects/{project_id}/chapters/batch-draft", response_model=BatchDraftReceipt,

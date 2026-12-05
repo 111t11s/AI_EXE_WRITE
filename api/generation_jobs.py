@@ -29,7 +29,8 @@ MAX_TEXT = 250_000
 CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends"}
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
-                 "trends": "topics", "world_template": "worldbuilding"}
+                 "trends": "topics", "world_template": "worldbuilding",
+    "plan_chapter": "plan", "draft_chapter": "draft"}
 STATUSES = {"all", "running", "completed", "failed"}
 CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("current_generation_job_id", default=None)
 
@@ -307,7 +308,9 @@ class JobStore:
         for job in active:
             if job.key == key:
                 return job
-        if len(active) >= 3:
+        # 逐章子任务由父任务串行驱动，不占用户的 3 个并发名额。
+        is_child = isinstance(request, dict) and bool(request.get("parent_job_id"))
+        if not is_child and len(active) >= 3:
             raise HTTPException(429, "已有3个任务正在生成，请等待其中一个完成后再发起")
         job = GenerationJob(id=uuid4().hex, account_id=account_id, key=key, kind=kind,
                             title=title, project_id=project_id, resource_id=resource_id, request=request)
