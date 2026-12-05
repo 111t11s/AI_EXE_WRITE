@@ -1,4 +1,4 @@
-"""Username/password login and persistent, revocable bearer sessions."""
+﻿"""Username/password login and persistent, revocable bearer sessions."""
 
 import secrets
 from datetime import timedelta
@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 from sqlalchemy import delete, insert, select
 from starlette.concurrency import run_in_threadpool
 
+from api import account_preferences as preferences_db
 from api.database import Database, transaction
 from core.config import get_settings
 from core.identity import AUTH_TOKEN
@@ -131,6 +132,29 @@ def login(payload: Credentials, engine: Database, response: Response):
     response.headers["Cache-Control"] = "no-store"
     return receipt
 
+
+class PreferencesPayload(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    genres: list[str] = Field(default_factory=list, max_length=12)
+    styles: list[str] = Field(default_factory=list, max_length=12)
+    tones: list[str] = Field(default_factory=list, max_length=12)
+    lengths: list[str] = Field(default_factory=list, max_length=12)
+    dislikes: list[str] = Field(default_factory=list, max_length=12)
+    typical_chapters: int | None = Field(default=None, ge=1, le=500)
+
+
+@router.get("/preferences", summary="读取创作偏好（手动设置 + 历史作品归纳）")
+def read_preferences(user: CurrentAccount, engine: Database, response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    return {"preferences": preferences_db.merged(engine, user.id)}
+
+
+@router.patch("/preferences", summary="保存创作偏好（手动部分）")
+def update_preferences(payload: PreferencesPayload, user: CurrentAccount, engine: Database,
+                       response: Response):
+    response.headers["Cache-Control"] = "no-store"
+    stored = preferences_db.save(engine, user.id, payload.model_dump())
+    return {"preferences": preferences_db.merged(engine, user.id), "stored": stored}
 
 @router.get("/me", response_model=Account)
 def me(user: CurrentAccount, response: Response):

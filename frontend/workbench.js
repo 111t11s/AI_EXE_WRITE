@@ -45,6 +45,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(), healthReport: null,
+  preferences: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
@@ -2549,7 +2550,8 @@ function overview() {
       element('div', {}, element('strong', {}, name), element('p', {}, hint))))),
     button(state.outlines.length ? '查看大纲 →' : '开始规划大纲 →', () => activate('outline'), 'primary',
       !world && !state.outlines.length)));
-  return element('div', {class: 'layout overview-layout'}, stack(statsPanel, parameters), routePanel);
+  return element('div', {class: 'layout overview-layout'},
+    stack(statsPanel, parameters, preferencesPanel()), routePanel);
 }
 
 function renderToplineAction() {
@@ -4809,15 +4811,17 @@ function openCreateWorkDialog(plan = null) {
   if (state.busy) return;
   state.novelPlan = plan || state.novelPlan;
   const activePlan = state.novelPlan;
-  createWorkTagState.genres = [];
+  // 按创作偏好预填：题材取第一个、风格取前两个，避免把历史口味全塞进表单。
+  const prefs = state.preferences || {};
+  createWorkTagState.genres = (prefs.genres || []).slice(0, 1);
   createWorkTagState.tags = [];
-  createWorkTagState.styles = [];
+  createWorkTagState.styles = (prefs.styles || []).slice(0, 2);
   for (const kind of ['genres', 'tags', 'styles']) renderCreateWorkTags(kind);
   for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
     'create-synopsis', 'create-title', 'create-requirements']) {
     $(id).value = '';
   }
-  $('create-chapters').value = String(activePlan?.id === 'short' ? 20 : 50);
+  $('create-chapters').value = String(prefs.typical_chapters || (activePlan?.id === 'short' ? 20 : 50));
   $('create-work-error').hidden = true;
   $('create-work-submit').disabled = false;
   $('create-work-plan').hidden = !activePlan;
@@ -5007,6 +5011,26 @@ function worldGenerateDialog(world, initialInstruction = '') {
   });
 }
 
+async function loadPreferences() {
+  try {
+    const data = await api('/account/preferences');
+    state.preferences = data.preferences || null;
+  } catch (error) {
+    state.preferences = null;      // 偏好是锦上添花，读取失败不影响主流程
+  }
+}
+
+function preferencesPanel() {
+  const prefs = state.preferences;
+  if (!prefs) return null;
+  const rows = [['genres', '常用题材'], ['styles', '风格'], ['tones', '基调'], ['lengths', '篇幅'], ['dislikes', '避开']]
+    .flatMap(([key, label]) => (prefs[key] || []).map(value => pill(`${label}：${value}`)));
+  if (prefs.typical_chapters) rows.push(pill(`常用章数：${prefs.typical_chapters}`));
+  if (!rows.length) return null;
+  return panel('创作偏好', element('div', {class: 'hero-meta'}, ...rows),
+    '来自手动设置与历史作品归纳；新建小说时会自动预填这些选项。');
+}
+
 function openWizard() {
   if (state.busy) return;
   openNovelPlanDialog();
@@ -5102,7 +5126,7 @@ async function enterAccount(user) {
   notify();
   clearInterval(jobsTimer);
   jobsTimer = setInterval(() => { void loadJobs(); }, 4000);
-  await Promise.all([loadLibrary(), loadJobs(), loadModels(), loadApprovals()]);
+  await Promise.all([loadLibrary(), loadJobs(), loadModels(), loadApprovals(), loadPreferences()]);
 }
 
 function setRegistrationMode(value) {

@@ -196,7 +196,13 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 授权：`api/ownership.py` 用 SQL 把任意小说子资源解析回 `account_id`（`LINKS` 映射父表，没有 `account_id` 的表递归上溯）。管理员 `readable_condition` 放行一切，**唯独设定问答会话/消息仍只对本人可见**。写操作一律 `require_owned`，读操作 `require_readable`，不可见一律 404（不泄露存在性）。
 - 公共书库路由完全不走鉴权，只暴露阅读所需字段。
 
-### 5.4 事务与错误码
+### 5.4 账号与偏好接口
+
+- `GET /api/v1/auth/preferences`：返回 `preferences`（手动设置 ∪ 历史作品归纳：genres/styles/tones/lengths/dislikes/typical_chapters）；归纳部分不落库，读时合并。
+- `PATCH /api/v1/auth/preferences`：保存**手动部分**（数组会去重、截断 12 项；`typical_chapters` 1–500），返回 `preferences` 与 `stored`。
+- 前端登录后 `loadPreferences()` 缓存到 `state.preferences`：新建小说向导按首个题材/前两个风格预填，`typical_chapters` 预填章节数；概览页「创作偏好」面板展示这些偏好。
+
+### 5.5 事务与错误码
 
 `api/database.py` 的 `transaction(engine)` 就是 `engine.begin()`，并把 MySQL 错误码翻译成 HTTP：
 
@@ -210,7 +216,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 **写接口不要自己 try/except 数据库异常**，交给它翻译；也不要拼接 SQL 字符串。
 
-### 5.5 生成请求的公共字段（`api/writing_schemas.py::WritingInput`）
+### 5.6 生成请求的公共字段（`api/writing_schemas.py::WritingInput`）
 
 所有写作类请求都继承 `WritingInput`，字段与生成链路的关系：
 
@@ -241,6 +247,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要） |
 | 设定/事实词典 | `novel_fact`（年龄、时间线、金额、物品归属、承诺；`project_id` 级，正文生成时注入，自报数字核对） |
 | 伏笔/杂记 | `novel_foreshadow`、`novel_foreshadow_chapter`（跨章链路）、`novel_misc_note` |
+| 账号 | `app_account`（含 `preferences` JSON：题材/风格/基调/篇幅/避开项/常用章数） |
 | 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
 | 周边报告 | `app_document_topic`、`app_setting_expansion`、`app_novel_analysis`、`app_analysis_dimension`、`app_analysis_candidate`、`app_analysis_technique` |
 
@@ -271,7 +278,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个迁移 SQL，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-24 个迁移脚本、21 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
+25 个迁移脚本、22 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -517,6 +524,7 @@ description: <中文一句话>
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
+- 新建小说向导会按 `state.preferences` 预填题材/风格/章数（`openCreateWorkDialog()`）；概览页 `preferencesPanel()` 展示合并后的偏好。
 - 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
 - 伏笔档案页下方新增「设定与事实词典」面板（`factsView()`）：列出 `novel_fact` 条目、首现章与状态，可删除；进入该页时 `loadFacts()` 拉取。
 - 正文创作顶部工具条依次是「全书体检」「生成/文风基准」「批量生成正文」；体检结果以整页面板显示在章节两栏上方（`healthView()`，可关闭）。
@@ -584,7 +592,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 54 个 `test_*.py`，约 657 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 55 个 `test_*.py`，约 661 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -598,7 +606,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 657 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 661 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

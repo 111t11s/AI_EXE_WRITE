@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS app_account (
     password_hash VARCHAR(255) NOT NULL COMMENT '加盐密码哈希',
     is_active BOOLEAN NOT NULL DEFAULT TRUE COMMENT '账号是否启用',
     is_admin BOOLEAN NOT NULL DEFAULT FALSE COMMENT '管理员可查看全部小说',
+    preferences JSON NULL COMMENT '创作偏好：题材/风格/基调/篇幅/不喜欢的元素/常用章数',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_account_username (username)

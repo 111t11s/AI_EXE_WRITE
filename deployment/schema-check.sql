@@ -30,7 +30,9 @@
 --   novel_foreshadow_chapter                 python -m db.migrate_foreshadow_chapters / deployment/foreshadow-chapters.sql
 --   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
---   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql`n--   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
+--   app_account.preferences                   python -m db.migrate_account_preferences / deployment/account-preferences.sql
+--   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql
+--   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
@@ -110,6 +112,8 @@ ORDER BY missing;
 SELECT CONCAT('缺列：', n.t, '.', n.c) AS missing
 FROM (
 SELECT 'app_account' AS t, 'is_admin' AS c
+    UNION ALL
+    SELECT 'app_account' AS t, 'preferences' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'target_word_count' AS c
     UNION ALL

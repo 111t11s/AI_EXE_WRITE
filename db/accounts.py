@@ -5,7 +5,8 @@ import hmac
 import secrets
 from datetime import datetime, timezone
 
-from sqlalchemy import BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, delete, func, update
+from sqlalchemy import (JSON, BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String,
+                       Table, delete, func, update)
 from sqlalchemy.dialects.mysql import BIGINT
 
 
@@ -19,6 +20,7 @@ account = Table(
     Column("password_hash", String(255), nullable=False),
     Column("is_active", Boolean, nullable=False, server_default="1"),
     Column("is_admin", Boolean, nullable=False, server_default="0"),
+    Column("preferences", JSON, nullable=True),
     Column("created_at", DateTime, nullable=False, server_default=func.current_timestamp()),
 )
 auth_session = Table(
