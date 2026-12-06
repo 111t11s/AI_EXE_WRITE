@@ -593,6 +593,7 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 .health-issue-head .pill{margin:0}
 .health-snapshot-row{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
 .health-snapshot-row:last-child{border-bottom:0}
+.thinking-text{white-space:pre-wrap;word-break:break-word;max-height:420px;overflow:auto;font-size:.78rem;line-height:1.65;color:#4b5563;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:0}
 
 /* 弹窗里的复选框字段 */
 .control-checkbox{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted)}

@@ -33,13 +33,17 @@ def has_generation_listener() -> bool:
 
 
 def thinking_request_params() -> dict:
-    """关闭深度思考时附加给兼容网关的参数。
+    """按「深度思考」开关附加兼容网关参数。
 
     DashScope／Qwen 兼容模式用 ``enable_thinking``；不识别该字段的网关通常会忽略，
     个别会返回 400，由调用方回退重试。
     """
-    if THINKING_MODE.get() is False:
+    mode = THINKING_MODE.get()
+    if mode is False:
         return {"extra_body": {"enable_thinking": False}}
+    if mode is True:
+        # 显式要求推理：支持的网关会返回 reasoning_content，不支持的下游会 400 并自动去掉参数重试。
+        return {"extra_body": {"enable_thinking": True}}
     return {}
 
 def _value(item: Any, name: str, default: Any = None) -> Any:

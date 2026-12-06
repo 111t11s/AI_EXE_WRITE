@@ -47,6 +47,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
+  lastTask: null,
   preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
@@ -1021,7 +1022,37 @@ function renderTaskResult(job, result) {
     }
     render();
   }, 'primary')));
+  // 结构化任务正文不展示，但思考过程值得回看：有就折叠展示，没有就说明原因并给重试入口。
+  const thinkingText = String(job?.thinking || '').trim();
+  if (thinkingText) {
+    content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinkingText),
+      '模型返回的推理内容，只用于核对思路，不参与保存。'));
+  } else if (job?.status === 'completed' || job?.status === 'failed') {
+    content.push(muted('本次没有收到思考内容：可能是左侧「深度思考」开关关闭，或当前模型不返回推理内容。'));
+    if (state.lastTask) {
+      content.push(actions(button('开启深度思考并重试', retryLastTaskWithThinking, 'secondary')));
+    }
+  }
   $('task-progress-result').replaceChildren(...content);
+}
+
+async function retryLastTaskWithThinking() {
+  if (!state.lastTask) return;
+  state.thinking = true;
+  try { localStorage.setItem(thinkingStorageKey, 'on'); } catch { /* Storage is optional. */ }
+  const toggle = $('thinking-toggle');
+  if (toggle) toggle.checked = true;
+  setBusy('正在带深度思考重试…');
+  try {
+    const job = await post(state.lastTask.path, {...state.lastTask.payload, thinking: true});
+    recordJob(job);
+    notify('已重新提交：这次会请求模型输出思考过程。');
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`重试失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
 }
 
 async function loadTaskChildren(parentId) {
@@ -1171,7 +1202,11 @@ async function openProgress(id) {
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);
     taskChildrenTimer = null;
     void loadTaskChildren(id);
-    renderTaskResult(job, result);
+    // 补拉详情：思考内容只存在任务详情里，列表里没有。
+    let detail = null;
+    try { detail = await api(`/generation-jobs/${id}`); } catch { /* 拉不到就用流里的信息 */ }
+    renderTaskResult({...job, status: (detail && detail.status) || job.status || 'completed',
+      thinking: (detail && detail.thinking) || job.thinking || ''}, result);
     void loadJobs();
   } catch (error) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
@@ -4425,9 +4460,13 @@ $('action-form').addEventListener('submit', async (event) => {
     try {
       const payload = submitted.payload ? submitted.payload(data, form) : data;
       let requestPayload = submitted.useModel && state.modelChoice ? {...payload, model: state.modelChoice} : payload;
-      // 关闭深度思考时，生成类任务都带上 thinking=false。
-      if (!state.thinking && isGenerationPath(submitted.taskPath || '')) {
-        requestPayload = {...requestPayload, thinking: false};
+      // 深度思考开关总是显式下发：开=请求模型输出思考过程，关=要求不要输出。
+      if (isGenerationPath(submitted.taskPath || '')) {
+        requestPayload = {...requestPayload, thinking: state.thinking};
+      }
+      if (submitted.taskPath) {
+        // 记下这次请求，进度页「没有思考内容」时可以用同样参数重试。
+        state.lastTask = {path: submitted.taskPath, payload: requestPayload};
       }
       receipt = submitted.taskPath ? await post(submitted.taskPath, requestPayload) : await submitted.send(requestPayload);
       if (account !== requestingAccount) return;

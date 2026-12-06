@@ -224,11 +224,11 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 |---|---|---|
 | `model` | 选模型配置（`GET /api/v1/models` 的 id），省略用主模型 | `resolve_profile()` |
 | `instruction` | 用户补充要求，拼进 prompt | `request.instruction` |
-| `thinking` | `false` = 请模型不要输出思考过程（侧栏「深度思考」开关关闭时下发） | `THINKING_MODE` ContextVar → `thinking_request_params()` → `extra_body={"enable_thinking": false}`；网关返回 400 时自动去掉该参数重试一次 |
+| `thinking` | 前端总是显式下发：`true` = 请求模型输出思考过程（网关支持 `enable_thinking` 时），`false` = 请模型不要输出 | `THINKING_MODE` ContextVar → `thinking_request_params()` → `extra_body={"enable_thinking": false}`；网关返回 400 时自动去掉该参数重试一次 |
 
 `model` / `thinking` 都会在 `api/novel_writing_api.py::generate()` 里从 `request` 中弹出，**不进入发给模型的资料**。
 
-思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
+任务结束后进度页会补拉一次任务详情，把 `thinking` 折叠展示为「思考过程」；没有收到思考内容时说明原因（开关关闭或模型不返回）并给「开启深度思考并重试」。思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
 
 ### 5.7 TXT 导入（`api/txt_import.py` + `api/novel_import_api.py`）
 
@@ -560,7 +560,7 @@ description: <中文一句话>
 - 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。原「小说拆解」入口已移除，拆解能力并入作品：正文创作工具条的「拆解所选章节」（`rangeAnalysisDialog()`）按章节区间出五维报告，结果直接进技法库与拆解历史。
 - 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放「拆解分析」**：`importedBook()` 让 `mutationButton` 全部返回 null，正文页只留「拆解所选章节」，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
 - 章节规划弹窗的「本次规划章数」留空按分卷字数预算，填写则按指定章数逐章规划（自建作品的续写 N 章用它）；导入作品被上面的限制拦住，不走这条路径。
-- **AI 消痕是独立页签**（`projectPages` 的 `humanize`）：进入即调 `GET /writing/projects/{id}/ai-tells` 整本扫描（确定性、不调模型），按每千字密度降序列出章节，可勾选后「批量消痕（≤20 章）」或单章「消痕」；批量走 `POST /writing/projects/{id}/humanize/tasks`（kind=`humanize_batch`），逐章调用、单章失败不影响其他章，回执给每章改前/改后处数与改动条数。导入作品不显示该页签。\r\n- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「AI 修复」（`POST /writing/projects/{id}/health/fixes/tasks`，按章把结论交给 `HEALTH_FIX` 角色改写，回执notes 写改了哪里）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上，前提是 `load_health_chapters` 选中了 `id`）、或「标记已处理」（存本机 `localStorage`，不动作品数据）；批量勾选后也能一次提交 AI 修复；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
+- **AI 消痕是独立页签**（`projectPages` 的 `humanize`）：进入即调 `GET /writing/projects/{id}/ai-tells` 整本扫描（确定性、不调模型），按每千字密度降序列出章节，可勾选后「批量消痕（≤20 章）」或单章「消痕」；批量走 `POST /writing/projects/{id}/humanize/tasks`（kind=`humanize_batch`）：和批量正文一样**每章一个 `humanize` 子任务**（任务中心各占一行、父任务页显示逐章进度），串行执行、单章失败只跳过该章，回执给每章改前/改后处数与改动条数。导入作品不显示该页签。\r\n- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「AI 修复」（`POST /writing/projects/{id}/health/fixes/tasks`，按章把结论交给 `HEALTH_FIX` 角色改写，回执notes 写改了哪里）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上，前提是 `load_health_chapters` 选中了 `id`）、或「标记已处理」（存本机 `localStorage`，不动作品数据）；批量勾选后也能一次提交 AI 修复；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
 - 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检已是独立页签（`healthPage()`），正文页工具条的「全书体检」只负责切页arkdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
 - 章节右栏顶部显示「章节规划」；有 `actual_summary` 时多一块「事后摘要（下一章据此承接）」。操作行有「生成事后摘要」按钮（`POST /writing/chapters/{id}/summary/tasks`），完成后自动刷新章节列表；审读结果里先列机器检查（`check.level === 'fix'` 显示"必须处理"）。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文/核对页时自动补齐。

@@ -2182,27 +2182,43 @@ async def project_ai_tells(project_id: RowId, user: CurrentAccount, engine: Data
 
 
 async def batch_humanize(project_id: int, payload, user: CurrentAccount, engine: Database) -> dict:
+    """逐章拆成子任务：任务中心每章一行，进度页能看到每一章的状态。"""
+    rows = await run_in_threadpool(load_chapter_summaries, engine, project_id, payload.chapter_ids)
+    parent_job_id = generation_jobs.current_job_id()
     results, warnings = [], []
     for chapter_id in payload.chapter_ids:
+        row = rows.get(int(chapter_id))
+        if row is None:
+            warnings.append(f"章节 {chapter_id} 已不存在，已跳过")
+            continue
+        number = row["chapter_number"]
+        emit_generation_event("status", message=f"正在消痕第 {number} 章…")
+        child = generation_jobs.store.start(
+            account_id=user.id, key=f"humanize-chapter:{chapter_id}:{uuid4().hex}",
+            kind="humanize", title=f"AI 消痕 · 第 {number} 章", project_id=project_id,
+            resource_id=chapter_id,
+            request={"parent_job_id": parent_job_id, "chapter_id": chapter_id},
+            operation=lambda cid=int(chapter_id): humanize_chapter_text(
+                cid, HumanizeRequest(strength=payload.strength, instruction=payload.instruction,
+                                     model=payload.model), user, engine))
         try:
-            receipt = await humanize_chapter_text(chapter_id, HumanizeRequest(
-                strength=payload.strength, instruction=payload.instruction, model=payload.model),
-                user, engine)
+            receipt = await generation_jobs.store.wait(child)
         except HTTPException as exc:
-            warnings.append(str(exc.detail))
+            warnings.append(f"第 {number} 章：{exc.detail}")
             continue
-        except Exception:
-            logger.exception("批量消痕失败：项目=%s，章节=%s", project_id, chapter_id)
-            warnings.append(f"章节 {chapter_id} 消痕异常，原文未改")
+        if not receipt:
+            warnings.append(f"第 {number} 章：没有返回结果，原文未改")
             continue
-        results.append({"chapter_id": chapter_id, "word_count": receipt["word_count"],
+        results.append({"chapter_id": chapter_id, "chapter_number": number,
+                        "title": row.get("title") or "", "word_count": receipt["word_count"],
                         "total_before": receipt["tells_before"]["total"],
                         "total_after": receipt["tells_after"]["total"],
                         "per_1000_before": receipt["tells_before"]["per_1000"],
                         "per_1000_after": receipt["tells_after"]["per_1000"],
                         "changes": len(receipt["changes"])})
     if not results:
-        raise HTTPException(502, f"所选章节都没有改写成功：{warnings[0] if warnings else ''}")
+        reason = warnings[0] if warnings else ""
+        raise HTTPException(502, f"所选章节都没有改写成功：{reason}")
     return {"project_id": project_id, "fixed_count": len(results),
             "failed_count": len(payload.chapter_ids) - len(results),
             "chapters": results, "warnings": warnings[:10]}

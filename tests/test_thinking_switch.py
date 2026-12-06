@@ -18,7 +18,8 @@ def test_thinking_request_params_follow_context_var():
         THINKING_MODE.reset(token)
     token = THINKING_MODE.set(True)
     try:
-        assert thinking_request_params() == {}
+        # 打开开关时显式要求推理；不支持的网关由调用方去掉参数重试。
+        assert thinking_request_params() == {"extra_body": {"enable_thinking": True}}
     finally:
         THINKING_MODE.reset(token)
 

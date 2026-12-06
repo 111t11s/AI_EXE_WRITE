@@ -154,6 +154,10 @@ def test_batch_humanize_rewrites_each_chapter(novel, monkeypatch):
     receipt = asyncio.run(writing.batch_humanize(novel.project, payload, user, novel.engine))
     assert receipt["fixed_count"] == 2 and receipt["failed_count"] == 0
     assert all(row["total_after"] <= row["total_before"] for row in receipt["chapters"]), receipt["chapters"]
+    children = [job for job in generation_jobs.store.jobs.values() if job.kind == "humanize"]
+    assert len(children) == 2, [job.title for job in children]
+    assert all(job.status == "completed" for job in children)
+    assert all("parent_job_id" in job.request for job in children)
 
 
 def test_batch_humanize_keeps_going_after_one_failure(novel, monkeypatch):
