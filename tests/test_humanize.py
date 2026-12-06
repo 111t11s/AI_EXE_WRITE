@@ -1,0 +1,118 @@
+"""减弱 AI 痕迹：改写正文、保留事实，并把前后痕迹数量回执给用户。"""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from api import generation_jobs
+from api import import_guard
+from api import novel_writing_api as writing
+from api.database import get_database
+from api.novel_tables import tables
+from api.writing_schemas import HumanizeChange, HumanizeDraft
+from main import app
+
+from test_writing_workflow import create_test_db
+
+PROJECT = dict(title="去味测试", genre="都市", setting="现代都市", tone="轻松", target_length="长篇",
+               protagonist_goal="查清旧案")
+AI_ISH = ("他缓缓走进院子。不是害怕，而是不甘。\n\n眼中闪过一丝慌乱，嘴角勾起一抹笑意。\n\n"
+          "仿佛一切都慢了下来。\n\n这一刻，他明白了。\n\n总之，事情不会就这样结束。\n")
+CLEAN = ("他推门进院，把伞靠在墙边。灶上还温着粥。\n\n"
+         "「回来了？」阿婆隔着门问。\n\n"
+         "「嗯。」他把湿鞋踢到门槛外，坐下喝粥。\n")
+
+
+@pytest.fixture
+def novel(monkeypatch):
+    import_guard._cache.clear()
+    engine = create_test_db()
+    monkeypatch.setitem(app.dependency_overrides, get_database, lambda: engine)
+    monkeypatch.setattr(generation_jobs, "store", generation_jobs.JobStore())
+    with TestClient(app) as client:
+        token = client.post("/api/v1/auth/register",
+                            json={"username": "writer1", "password": "test-password"}).json()["access_token"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        def create(path, **body):
+            response = client.post(f"/api/v1/{path}", json=body, headers=headers)
+            assert response.status_code == 201, response.text
+            return response.json()["id"]
+
+        project = create("projects", **PROJECT)
+        outline = create("outlines", project_id=project, version_no=1, summary="一版", central_conflict="冲突")
+        volume = create("outline-volumes", outline_id=outline, volume_number=1, title="第一卷", summary="卷摘要")
+        chapter = create("chapters", project_id=project, volume_id=volume, chapter_number=1, title="第 1 章",
+                         summary="计划", content=AI_ISH, status="draft", word_count=120)
+        account_id = client.get("/api/v1/auth/me", headers=headers).json()["id"]
+        yield SimpleNamespace(engine=engine, client=client, headers=headers, project=project,
+                              outline=outline, volume=volume, chapter=chapter, account_id=account_id)
+
+
+def patch_generation(monkeypatch, novel, artifact):
+    async def loader(_loader, _chapter_id, *_rest):
+        row = chapter_row(novel)
+        return {"project": {"id": novel.project}, "world": {"id": 1, "summary": "", "rules": ""},
+                "characters": [], "previous_chapter": None, "chapter": dict(row),
+                "selected_chapters": [dict(row)], "volumes": [], "foreshadows": []}
+
+    async def attach(_engine, _chapter_id, context):
+        return context
+
+    async def attach_facts(_engine, context):
+        return context
+
+    async def fake_generate(role, context, payload):
+        return artifact
+
+    monkeypatch.setattr(writing, "load_context", loader)
+    monkeypatch.setattr(writing, "attach_chapter_characters", attach)
+    monkeypatch.setattr(writing, "attach_project_facts", attach_facts)
+    monkeypatch.setattr(writing, "generate", fake_generate)
+
+
+def chapter_row(novel):
+    with novel.engine.connect() as connection:
+        return connection.execute(select(tables["novel_chapter"]).where(
+            tables["novel_chapter"].c.id == novel.chapter)).mappings().one()
+
+
+def test_humanize_rewrites_and_reports_counts(novel, monkeypatch):
+    artifact = HumanizeDraft(content=CLEAN * 8,
+                             changes=[HumanizeChange(kind="对比句", before="不是害怕，而是不甘",
+                                                     after="他不甘", reason="删掉否认前半句")],
+                             summary="去掉对比句和收尾短段")
+    patch_generation(monkeypatch, novel, artifact)
+    user = SimpleNamespace(id=novel.account_id)
+    payload = writing.HumanizeRequest(strength="standard")
+    receipt = asyncio.run(writing.humanize_chapter_text(novel.chapter, payload, user, novel.engine))
+    assert receipt["tells_before"]["total"] > receipt["tells_after"]["total"]
+    assert receipt["changes"][0]["kind"] == "对比句"
+    assert "AI 痕迹从" in receipt["warning"]
+    assert chapter_row(novel)["content"].startswith("他推门进院")
+
+
+def test_humanize_can_be_previewed_without_model(novel):
+    response = novel.client.get(f"/api/v1/writing/chapters/{novel.chapter}/ai-tells", headers=novel.headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total"] > 0 and body["findings"]
+    assert "减弱 AI 痕迹" in response.json()["suggestion"] or body["suggestion"]
+
+
+def test_humanize_blocked_for_imported_books(novel, monkeypatch):
+    marked = novel.client.patch(f"/api/v1/projects/{novel.project}", json={"imported_from": "牧神记.txt"},
+                                headers=novel.headers)
+    assert marked.status_code == 200, marked.text
+    import_guard._cache.clear()
+    artifact = HumanizeDraft(content=CLEAN * 8)
+    patch_generation(monkeypatch, novel, artifact)
+    user = SimpleNamespace(id=novel.account_id)
+    with pytest.raises(HTTPException) as error:
+        asyncio.run(writing.humanize_chapter_text(novel.chapter, writing.HumanizeRequest(), user, novel.engine))
+    assert error.value.status_code == 409
+    assert "拆解" in error.value.detail

@@ -5,6 +5,7 @@
 放进审读结果里作为"机器意见"，与模型给的建议分开显示。
 """
 
+from api.ai_tells import level_for, scan, summary_line
 import re
 
 CJK = re.compile(r"[\u4e00-\u9fff]")
@@ -61,4 +62,9 @@ def chapter_checks(content: str, *, word_count: int | None = None,
         if low and high and not low <= count <= high:
             findings.append({"code": "word_range", "level": "advise",
                              "message": f"本章 {count} 字，不在分卷预算折算的 {low}—{high} 字区间内。"})
+    tells = scan(text)
+    tells_level = level_for(tells)
+    if tells_level:
+        findings.append({"code": "ai_tells", "level": tells_level,
+                         "message": f"AI 痕迹偏多：{summary_line(tells)}可用「减弱 AI 痕迹」改写。"})
     return findings

@@ -999,3 +999,24 @@ class CharacterReceipt(BaseModel):
     volume_id: RowId | None = None
     reused_character_ids: list[RowId] = Field(default_factory=list)
     profile_character_ids: list[RowId] = Field(default_factory=list)
+
+class HumanizeChange(Generated):
+    """一处改动的对照：原句、改后、原因。"""
+
+    kind: str = Field(min_length=1, max_length=40)
+    before: str = Field(min_length=1, max_length=240)
+    after: str = Field(min_length=1, max_length=240)
+    reason: str = Field(default="", max_length=200)
+
+
+class HumanizeDraft(Generated):
+    """去 AI 味后的整章正文 + 主要改动。"""
+
+    content: str = Field(min_length=100, max_length=30000)
+    changes: list[HumanizeChange] = Field(default_factory=list, max_length=12)
+    summary: str = Field(default="", max_length=500)
+
+
+class HumanizeRequest(WritingInput):
+    strength: Literal["light", "standard"] = "standard"
+

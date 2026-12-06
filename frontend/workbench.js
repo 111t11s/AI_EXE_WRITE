@@ -121,7 +121,7 @@ const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'],
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
-      : kind === 'plan_chapter' ? 'plan' : kind === 'draft_chapter' ? 'draft' : kind;
+      : kind === 'plan_chapter' ? 'plan' : kind === 'draft_chapter' || kind === 'humanize' ? 'draft' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
   if (projectId === 'all') return '全部书籍';
@@ -852,6 +852,19 @@ function renderTaskResult(job, result) {
     content.push(panel('一致性阶段完成', stack(
       prose(result.summary || `已处理 ${chunks} 条结构化事实，保留 ${issues} 条候选问题。`),
       element('div', {class: 'hero-meta'}, pill(`事实 ${chunks}`), pill(`候选 ${issues}`, issues > 0)))));
+  }
+  else if (job.kind === 'humanize') {
+    const before = (result && result.tells_before) || {};
+    const after = (result && result.tells_after) || {};
+    content.push(panel('减弱 AI 痕迹', stack(
+      element('div', {class: 'hero-meta'}, pill(`改写前 ${before.total ?? 0} 处`),
+        pill(`改写后 ${after.total ?? 0} 处`), pill(`每千字 ${before.per_1000 ?? 0} → ${after.per_1000 ?? 0}`)),
+      result?.warning ? prose(result.warning) : null,
+      ...(result?.changes || []).map(row => element('section', {class: 'analysis-technique'},
+        element('div', {class: 'hero-meta'}, pill(row.kind)),
+        element('blockquote', {class: 'prose consistency-quote'}, row.before),
+        prose(row.after), row.reason ? muted(row.reason) : null)),
+      result?.summary ? muted(result.summary) : null)));
   }
   else if (job.kind === 'plan_chapter') {
     const entry = (result && result.entry) || {};
@@ -3782,6 +3795,7 @@ function chapterReaderPane() {
       actions(
         !hasContent ? mutationButton('生成正文', () => draftDialog(chapter), 'primary', locked) : null,
         hasContent ? mutationButton('润色正文', () => draftDialog(chapter, 'polish'), 'secondary', locked) : null,
+        hasContent ? mutationButton('减弱 AI 痕迹', () => humanizeDialog(chapter), 'secondary', locked) : null,
         hasContent ? mutationButton('续写本章', () => continueChapterDialog(chapter), 'secondary', locked) : null,
         hasContent ? mutationButton('重写正文', () => draftDialog(chapter, 'rewrite'), 'secondary', locked) : null,
         canEdit ? mutationButton('编辑章节', () => editDialog(chapter), 'secondary', state.busy) : null,
@@ -4516,6 +4530,30 @@ async function ensureChapterCharacters(chapter) {
     return false;
   }
   return true;
+}
+
+async function humanizeDialog(chapter) {
+  // 先去扫一遍，弹窗里直接告诉用户「现在有多少处」，改完还能对比。
+  let report = null;
+  try {
+    report = await api(`/writing/chapters/${chapter.id}/ai-tells`);
+  } catch (error) {
+    notify(`AI 痕迹扫描失败：${error.message}`, 'error');
+  }
+  const top = (report?.findings || []).slice(0, 4)
+    .map(row => `${row.label}×${row.count}`).join('、');
+  const description = report
+    ? `本章每千字 ${report.per_1000} 处 AI 痕迹（共 ${report.total} 处）${top ? `：${top}` : ''}。` +
+      '改写会保留人物、数字、时间、地点、因果与伏笔，只动表达；改完回执会显示前后对比。'
+    : '改写会去掉对比句、单句成段收尾、总结腔、套路神态、惯性副词等 AI 腔，保留原有设定与事实。';
+  openAction({title: '减弱 AI 痕迹', description, submit: '改写本章',
+    fields: [{name: 'strength', label: '改写力度', type: 'select', value: 'standard',
+      choices: [{value: 'standard', label: '标准：按规则全面处理'},
+        {value: 'light', label: '轻度：只处理最重的几条'}]},
+      {...noteField, label: '补充要求（可选）', placeholder: '例如：保留原文里的短句，只改对话部分'}],
+    useModel: true,
+    taskPath: `/writing/chapters/${chapter.id}/humanize/tasks`,
+  });
 }
 
 async function draftDialog(chapter, mode = 'draft') {

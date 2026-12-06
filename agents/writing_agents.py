@@ -19,7 +19,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
-                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport)
+                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -253,6 +253,15 @@ TECHNIQUE_SELECTOR = WritingRole(
     "输出 TechniqueSelection JSON。",
     TechniqueSelection, (),
 )
+# 写正文时就避开最常见的 AI 腔，减少事后返工；完整规则见「减弱 AI 痕迹」任务。
+AI_TELL_RULES = (
+    "写的时候避开这些 AI 腔："
+    "「不是……而是……」式对比、单句成段收尾（如「这一刻，他明白了。」）、"
+    "总结腔（总而言之/不得不说/值得一提的是）、空泛拔高（难以言喻/不容置疑/意味深长）、"
+    "套路神态（眼中闪过一丝/嘴角勾起一抹/心中一凛）、惯性副词堆叠（缓缓、微微、顿时、瞬间）、"
+    "泛化比喻（仿佛/宛如）、一段里多个破折号或省略号。"
+    "人物动作和反应要具体到只属于这个人的细节，长短句交替，不写解释性旁白。"
+)
 DRAFT = WritingRole(
     "小说正文作者",
     "按已保存的章节标题和摘要写一章中文正文，贴近指定篇幅。"
@@ -262,7 +271,8 @@ DRAFT = WritingRole(
     "volume_characters 中角色在本卷的戏份安排用于补充背景，按 character_id 对照人物档案并遵守既有人物设定。"
     "阶段档案中标注的行动和结果是大纲计划，按本章剧情进度逐步实现，不能提前兑现后续结局。"
     "接续前文，不在正文中写创作说明或重复章节标题。只返回正文；人物正文进展由独立分析任务处理，"
-    "不要在正文结果中输出 character_updates。",
+    "不要在正文结果中输出 character_updates。"
+    + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
 )
 DRAFT_REWRITE = WritingRole(
@@ -271,8 +281,22 @@ DRAFT_REWRITE = WritingRole(
     "保留未要求改动的关键情节、人物身份、叙事视角和伏笔，结合章节标题、摘要、大纲、前章结尾和角色资料。"
     "遵守世界规则与 volume_characters 中的本卷戏份，改善节奏、对话和描写；不要脱离原稿另写故事。"
     "只写正文，不写修改说明、章节标题、评语或省略未改段落。"
-    "人物正文进展由独立分析任务处理，不要在正文结果中输出 character_updates。",
+    "人物正文进展由独立分析任务处理，不要在正文结果中输出 character_updates。"
+    + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
+)
+HUMANIZE = WritingRole(
+    "小说正文去 AI 味编辑",
+    "只重写 chapter.content 的表达，不改剧情、人物、设定、因果、视角、伏笔和章节顺序；"
+    "人名、称呼、数字、时间、地点、物品和引文必须原样保留，不新增原文没有的事实。"
+    "按资料里的 humanizer_skill 规则执行：先标出 AI 痕迹（对比句、单句成段收尾、总结腔、空泛拔高、"
+    "套路神态、惯性副词、泛化比喻、破折号/省略号滥用、重复句式开头），再逐段改写；"
+    "弱痕迹不必动，同一段里两三条同时出现才改。保留作者文风与人物语气，"
+    "资料里给了文风基准时按基准的句长和叙述距离改。"
+    "strength=light 时只处理最重的几条；standard 时按技能规则全面处理。"
+    "只返回 HumanizeDraft JSON：content 是完整新正文，changes 写最重要的改动（含原句逐字摘录），"
+    "summary 一句话说明本次处理重点；不写评语、不写章节标题、不输出 character_updates。",
+    HumanizeDraft, CHAPTER_TOOLS,
 )
 DRAFT_POLISH = WritingRole(
     "小说正文润色编辑",
@@ -280,7 +304,8 @@ DRAFT_POLISH = WritingRole(
     "保持原有情节、人物身份与关系、叙事视角、事件结果、因果和伏笔，不新增或删除剧情信息。"
     "重点改善病句、重复表达、用词准确度、段落衔接、节奏、对话自然度和画面感；"
     "除非用户明确要求，不改变文风、叙述人称、时态、人物语气或情绪基调。"
-    "只返回润色后的完整正文，保留段落，不写章节标题、评语、修改说明或 character_updates。",
+    "只返回润色后的完整正文，保留段落，不写章节标题、评语、修改说明或 character_updates。"
+    + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
 )
 DRAFT_CONTINUE = WritingRole(
@@ -289,7 +314,8 @@ DRAFT_CONTINUE = WritingRole(
     "只输出新增的续写正文，不复述或复制原文，不写章节标题、回顾、创作说明或 character_updates。"
     "延续原有叙事视角、语言风格、人物语气与当前场景，衔接最后的动作、时间、地点和未完成对话；"
     "遵守世界规则、人物能力边界、因果与伏笔，不把未来大纲安排写成已经发生的事实。"
-    "按照 target_characters 控制新增篇幅；除非章节摘要要求收束，不要强行结束章节或提前揭示远期谜底。",
+    "按照 target_characters 控制新增篇幅；除非章节摘要要求收束，不要强行结束章节或提前揭示远期谜底。"
+    + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
 )
 DRAFT_LENGTH_FIX = WritingRole(

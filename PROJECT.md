@@ -362,6 +362,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 不用选大纲，按章节所属分卷自动匹配（§9.0）；其余见 §9 |
 | 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 默认指纹校验：核对后被手工改过的章节拒绝覆盖（409）；请求带 `allow_stale=true` 时改为按当前正文修复，回执 `warning` 标出被改过的章号并提醒复核 |
 | 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
+| 13 | 减弱 AI 痕迹（去 AI 味） | `GET /writing/chapters/{id}/ai-tells`、`POST .../humanize`、`POST .../humanize/tasks` | `novel_chapter.content`（状态回 draft） | 沿用 `agents/skills/humanizer/SKILL.md`（改编自 humanizer v4，中文版）：只改表达不改事实；回执给改写前后 AI 痕迹数量与逐条改动；`api/ai_tells.py` 确定性扫描（对比句/总结腔/套路神态/惯性副词/泛化比喻/破折号/单句成段），审读的机器检查也会报 `ai_tells`；正文初稿与润色的提示词已内置精简版规则 |
 | 12 | 区间拆解（原「小说拆解」并入作品） | `POST /writing/projects/{id}/analysis-range/tasks` | 报告随任务 + 技法库（`app_analysis_technique`） | 取区间内已写正文，沿用 `NOVEL_ANALYST` 五维报告；单次上限 55,000 字；顶部「小说拆解」菜单已移除，**这是导入作品唯一开放的生成类功能** |
 
 **贯穿项**：全书文风基准（`POST /writing/projects/{id}/style-baseline[/tasks]`）存在 `novel_project.style_baseline`，正文类 prompt 末尾按「文风基准 → 语态锚」顺序注入；第 1 章正文保存后自动回填校准段落（失败只记日志）。全书体检（`GET /writing/projects/{id}/health`）是只读统计接口，不写库、不调模型（一致性核对会先读它，见下）；`POST .../health/snapshots` 保存快照并与上次对比（新出现/已解决/字数变化），`GET .../health/snapshots` 列历史，`GET .../health/export?format=md|json` 导出报告（`app_health_snapshot`）。体检与一致性核对互相注入：核对前先把体检的 fix/advise 结论作为 `known_health_issues` 传入（scope_notes 声明「不要重复上报」）；体检则读取最近一次一致性核对的任务结果，把 `issues` 并成第 14 项「一致性核对」（major→必须处理）。设定与事实词典（`novel_fact`，CRUD `/api/v1/facts`）由事后摘要自动登记，正文生成前注入 `context.facts`；事后摘要还会对照已登记事实检查矛盾（`fact_conflicts` 列），体检以「事实矛盾」项报出；「自报数字」检查会实地数一遍引文字数。
@@ -470,7 +471,7 @@ description: <中文一句话>
 - 文件缺失/为空/名称不符 → `*SkillError` → API 转 503。
 - `distillation.json` / `sources.json` / `serial-writing-workflow` 只作溯源与维护用，不进运行时 prompt。
 
-### 10.2 24 个技能
+### 10.2 25 个技能
 
 | 类别 | 技能 |
 |---|---|
@@ -480,7 +481,7 @@ description: <中文一句话>
 | 网文基础 | `webnovel-basics`（按 8 种模式选文件） |
 | 一致性四阶段 | `consistency-evidence` / `consistency-compare` / `consistency-merge` / `consistency-verify` |
 | 其他 | `chapter-conformance`、`novel-analysis`、`setting-expansion`、`serial-writing-workflow`（不自动注入） |
-
+| 其他 | `chapter-conformance`、`novel-analysis`、`setting-expansion`、`humanizer`（去 AI 味，仅"减弱 AI 痕迹"任务加载）、`serial-writing-workflow`（不自动注入） |
 ### 10.3 题材匹配规则
 
 `outline_skills.select_outline_skills(genre)`：去空格后为空 → 只 通用；否则凡"别名子串命中"即入选，**按别名在 genre 中出现的位置升序**叠加（所以"玄幻+都市"两个专项都会加载，顺序按用户写法），同一技能只加一次，结果恒为 `(GENERAL, *命中项)`。未知题材回退通用，并提示"暂无专项蒸馏资料"。修真/修仙→仙侠，架空历史→历史，单独"架空"不匹配历史。
@@ -558,7 +559,7 @@ description: <中文一句话>
 - 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。原「小说拆解」入口已移除，拆解能力并入作品：正文创作工具条的「拆解所选章节」（`rangeAnalysisDialog()`）按章节区间出五维报告，结果直接进技法库与拆解历史。
 - 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放「拆解分析」**：`importedBook()` 让 `mutationButton` 全部返回 null，正文页只留「拆解所选章节」，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
 - 章节规划弹窗的「本次规划章数」留空按分卷字数预算，填写则按指定章数逐章规划（自建作品的续写 N 章用它）；导入作品被上面的限制拦住，不走这条路径。
-- 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；体检结果以整页面板显示在章节两栏上方（`healthView()`），面板底部有「保存快照并对比 / 导出 Markdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
+- 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检结果以整页面板显示在章节两栏上方（`healthView()`），面板底部有「保存快照并对比 / 导出 Markdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
 - 章节右栏顶部显示「章节规划」；有 `actual_summary` 时多一块「事后摘要（下一章据此承接）」。操作行有「生成事后摘要」按钮（`POST /writing/chapters/{id}/summary/tasks`），完成后自动刷新章节列表；审读结果里先列机器检查（`check.level === 'fix'` 显示"必须处理"）。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文/核对页时自动补齐。
 - 章节大纲**复用同一套两栏类**（`.chapter-layout/.chapter-side/.chapter-list/.chapter-main`）：左栏分卷目录（卷号/标题/字数区间，`loadVolume()` 点选），右栏 `outlineVolumePane()` 的吸顶头是「第 N 卷 · 标题 + 字数区间/节点数/角色数 + 生成本卷配角、角色阶段档案、规划章节」，正文区依次是分卷摘要与规划、剧情节点、本卷角色阶段档案、大纲总览；`loadOutline()` 会自动选中 `preferredVolume` 或第一卷，卷内动作不再走弹窗；标题区的「章节规划：第 X–Y 章」由该卷已生成章节的章号范围**推导**（旧数据同样适用，不需要新增列或回填）。
@@ -623,7 +624,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 66 个 `test_*.py`，约 720 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 70 个 `test_*.py`，约 731 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -637,7 +638,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 720 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 731 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

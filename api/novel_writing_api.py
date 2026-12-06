@@ -5,6 +5,8 @@ from collections import Counter
 from uuid import uuid4
 
 import httpx
+from api.ai_tells import scan, summary_line
+from agents.humanizer_skills import humanizer_prompt
 from math import ceil
 from urllib.parse import quote
 
@@ -51,6 +53,7 @@ from api.writing_schemas import (
     CharacterProgressReceipt,
     BatchDraftRequest, BatchDraftReceipt, BatchDraftChapterReceipt,
     CharacterFactionDraft, CharacterRelationshipDraft,
+    HumanizeRequest,
 )
 from api.chapter_health import chapter_checks
 from api.novel_health import build_health_report
@@ -2007,3 +2010,62 @@ async def start_range_analysis(project_id: RowId, payload: RangeAnalysisRequest,
         account_id=user.id, key=f"range-analysis:{project_id}:{first}:{last}:{uuid4().hex}",
         kind="analysis", title=f"拆解 · 第 {first}–{last} 章", project_id=project_id,
         operation=lambda: analyze_documents(documents, instruction, payload.model, user.id, engine)).summary()
+
+
+def chapter_content(engine, chapter_id: int) -> str:
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        return connection.execute(select(chapter.c.content).where(chapter.c.id == chapter_id)).scalar() or ""
+
+
+async def humanize_chapter_text(chapter_id: int, payload: HumanizeRequest, user: CurrentAccount,
+                                engine: Database) -> dict:
+    await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    context = await load_context(chapter_context, chapter_id, False, True)
+    context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
+    before = scan(context["chapter"]["content"])
+    context["humanizer_skill"] = humanizer_prompt()
+    context["ai_tells"] = before
+    context["strength"] = payload.strength
+    artifact = await generate(agents.HUMANIZE, context,
+                              WritingInput(instruction=payload.instruction, model=payload.model))
+    emit_generation_event("status", message="改写完成，正在校验并替换正文…")
+    receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
+                                      context["chapter"])
+    after = scan(artifact.content)
+    warning = (f"AI 痕迹从 {before['total']} 处降到 {after['total']} 处。" if after["total"] < before["total"]
+               else f"改写完成，AI 痕迹仍有 {after['total']} 处，可以再跑一次或手工修。")
+    return {"chapter_id": chapter_id, "word_count": receipt.word_count,
+            "tells_before": before, "tells_after": after,
+            "changes": [row.model_dump() for row in artifact.changes],
+            "summary": artifact.summary, "warning": warning}
+
+
+@router.get("/chapters/{chapter_id}/ai-tells", summary="扫描本章 AI 痕迹（不调用模型）")
+async def chapter_ai_tells(chapter_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    text = await run_in_threadpool(chapter_content, engine, chapter_id)
+    if not text.strip():
+        raise HTTPException(409, "本章还没有正文，无法扫描 AI 痕迹")
+    report = scan(text)
+    return {"chapter_id": chapter_id, "chars": sum(not ch.isspace() for ch in text),
+            **report, "suggestion": summary_line(report)}
+
+
+@router.post("/chapters/{chapter_id}/humanize", summary="减弱本章 AI 痕迹并替换正文（同步）")
+async def humanize_chapter(chapter_id: RowId, payload: HumanizeRequest, user: CurrentAccount,
+                           engine: Database):
+    return await humanize_chapter_text(chapter_id, payload, user, engine)
+
+
+@router.post("/chapters/{chapter_id}/humanize/tasks", status_code=202, summary="后台减弱本章 AI 痕迹")
+async def start_humanize(chapter_id: RowId, payload: HumanizeRequest, user: CurrentAccount,
+                         engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    project_id = await run_in_threadpool(task_project, engine, "novel_chapter", chapter_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"humanize:{chapter_id}:{uuid4().hex}", kind="humanize",
+        title="减弱 AI 痕迹", project_id=project_id, resource_id=chapter_id,
+        request={"chapter_id": chapter_id, "strength": payload.strength, "model": payload.model},
+        operation=lambda: humanize_chapter_text(chapter_id, payload, user, engine)).summary()
