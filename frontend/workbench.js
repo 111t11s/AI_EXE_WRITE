@@ -13,6 +13,13 @@ const savedModelChoice = () => { try { return localStorage.getItem(modelStorageK
 const thinkingStorageKey = 'aitxt.thinking';
 // 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
 const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
+// AI 消痕页默认只看「超过 3 条痕迹」的章节；阈值记在本机，下次进来沿用。
+const savedHumanizeThreshold = () => {
+  try {
+    const value = Number(localStorage.getItem('aitxt.humanizeThreshold'));
+    return Number.isFinite(value) && value >= 0 ? value : 3;
+  } catch { return 3; }
+};
 const pageSize = 15;
 // 正文创作的章节栏每页条数；比通用列表更小，便于配合“第 N / M 页”跳转。
 const chapterPageSize = 10;
@@ -47,6 +54,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
+  humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true,
   lastTask: null,
   preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
@@ -2444,7 +2452,7 @@ async function openProject(projectId, options = {}) {
     healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false,
     healthSelected: new Set(), healthIgnored: new Set(),
     healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
-    humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set()});
+    humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeOnlyAbove: true});
   notify();
   renderLibrary();
   render();
@@ -4104,45 +4112,67 @@ function humanizePage() {
       actions(button('开始扫描', loadHumanizeScan, 'primary', state.humanizeLoading || state.busy))));
   }
   const selected = state.humanizeSelected || new Set();
-  const high = rows.filter(row => row.per_1000 >= 6);
+  const threshold = Math.max(0, Number(state.humanizeThreshold ?? 3));
+  const onlyAbove = state.humanizeOnlyAbove !== false;
+  const above = rows.filter(row => numberOrZero(row.total) > threshold);
+  const visible = onlyAbove ? above : rows;
   const total = rows.reduce((sum, row) => sum + numberOrZero(row.total), 0);
   const strength = element('select', {class: 'health-filter-select', 'aria-label': '消痕力度',
     change: event => { state.humanizeStrength = event.target.value; render(); }},
   element('option', {value: 'standard', selected: (state.humanizeStrength || 'standard') === 'standard'},
     '标准：按规则全面处理'),
   element('option', {value: 'light', selected: state.humanizeStrength === 'light'}, '轻度：只处理最重的几条'));
+  const thresholdInput = element('input', {class: 'health-filter-input health-filter-number', type: 'number',
+    min: 0, max: 200, value: String(threshold), 'aria-label': '痕迹条数阈值',
+    change: event => {
+      state.humanizeThreshold = Math.max(0, Number(event.target.value) || 0);
+      try { localStorage.setItem('aitxt.humanizeThreshold', String(state.humanizeThreshold)); } catch { /* optional */ }
+      render();
+    }});
+  const onlyAboveBox = element('label', {class: 'health-filter-check'},
+    element('input', {type: 'checkbox', checked: onlyAbove,
+      change: event => { state.humanizeOnlyAbove = event.target.checked; render(); }}),
+    `只看超过 ${threshold} 条的章节`);
   return stack(
     panel('AI 消痕 · 批量检查', stack(
       element('div', {class: 'hero-meta'},
         pill(`已写 ${rows.length} 章`), pill(`总痕迹 ${total} 处`),
-        pill(`建议消痕 ${high.length} 章`, high.length > 0),
+        pill(`超出 ${threshold} 条 ${above.length} 章`, above.length > 0),
+        pill(`当前显示 ${visible.length} 章`),
         pill(`已选 ${selected.size} 章`, selected.size > 0)),
       element('div', {class: 'health-bulk'},
-        button('全选', () => selectHumanizeRows(() => true), 'secondary'),
-        button('只选高痕迹（≥6/千字）', () => selectHumanizeRows(row => row.per_1000 >= 6), 'secondary'),
+        thresholdInput,
+        onlyAboveBox,
+        button('全选当前结果', () => selectHumanizeRows(row => visible.includes(row)), 'secondary'),
+        button(`只选超出 ${threshold} 条`, () => selectHumanizeRows(row => numberOrZero(row.total) > threshold),
+          'secondary'),
         button('清空选择', () => { state.humanizeSelected = new Set(); render(); }, 'secondary'),
         strength,
         button(`批量消痕（${selected.size} 章）`, startBatchHumanize, 'primary',
           state.busy || !selected.size)),
       muted('消痕只改表达：人物、数字、时间、地点、因果与伏笔保留；每章单独调用，单章失败不影响其他章。'),
-      rows.length ? element('div', {class: 'health-findings'}, ...rows.map(row => element('div',
-        {class: `report-issue level-${row.per_1000 >= 12 ? 'fix' : row.per_1000 >= 6 ? 'advise' : 'note'}`},
-        element('div', {class: 'health-issue-head'},
-          element('input', {type: 'checkbox', checked: selected.has(row.chapter_id),
-            'aria-label': '选中本章', change: () => toggleHumanizeRow(row.chapter_id)}),
-          element('strong', {}, `第 ${row.chapter_number} 章 ${row.title || ''}`),
-          pill(`${row.chars} 字`),
-          pill(`每千字 ${row.per_1000} 处`, row.per_1000 >= 6),
-          pill(humanizeLevelName(row.level)),
-          button('查看', () => healthJumpToChapter({chapter_id: row.chapter_id, chapter: row.chapter_number}),
-            'secondary'),
-          button('消痕', () => humanizeOne(row), 'secondary', state.busy)),
-        prose((row.labels || []).length ? `主要痕迹：${row.labels.join('、')}` : '没有明显 AI 痕迹。')))) :
-        prose('还没有已写正文的章节。'),
+      visible.length ? element('div', {class: 'health-findings'}, ...visible.map(row => {
+        const count = numberOrZero(row.total);
+        const tone = count > threshold * 4 ? 'fix' : count > threshold ? 'advise' : 'note';
+        return element('div', {class: `report-issue level-${tone}`},
+          element('div', {class: 'health-issue-head'},
+            element('input', {type: 'checkbox', checked: selected.has(row.chapter_id),
+              'aria-label': '选中本章', change: () => toggleHumanizeRow(row.chapter_id)}),
+            element('strong', {}, `第 ${row.chapter_number} 章 ${row.title || ''}`),
+            pill(`${row.chars} 字`),
+            pill(`痕迹 ${count} 处`, count > threshold),
+            pill(`每千字 ${row.per_1000} 处`),
+            pill(humanizeLevelName(row.level)),
+            button('查看', () => healthJumpToChapter({chapter_id: row.chapter_id, chapter: row.chapter_number}),
+              'secondary'),
+            button('消痕', () => humanizeOne(row), 'secondary', state.busy)),
+          prose((row.labels || []).length ? `主要痕迹：${row.labels.join('、')}` : '没有明显 AI 痕迹。'));
+      })) : prose(onlyAbove
+        ? `没有超过 ${threshold} 条 AI 痕迹的章节；勾掉「只看超过 ${threshold} 条的章节」可以查看全部。`
+        : '还没有已写正文的章节。'),
       '扫描只做确定性统计（对比句、总结腔、套路神态、惯性副词、泛化比喻、破折号、省略号、单句成段）。')),
   );
 }
-
 function numberOrZero(value) {
   return Number(value) || 0;
 }
