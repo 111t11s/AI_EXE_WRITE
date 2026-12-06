@@ -92,6 +92,9 @@ def test_fix_rewrites_chapter_and_reports_notes(novel, monkeypatch):
     receipt = asyncio.run(writing.fix_health_findings(novel.project, payload, user, novel.engine))
     assert receipt["fixed_count"] == 1 and receipt["failed_count"] == 0
     assert receipt["chapters"][0]["notes"] == ["补全了对话引号"]
+    children = [job for job in generation_jobs.store.jobs.values() if job.kind == "health_fix"]
+    assert len(children) == 1 and children[0].status == "completed"
+    assert children[0].title.startswith("体检修复 · 第 1 章")
     assert chapter_row(novel)["content"].startswith("他把伞靠在门边。「回来了？」")
 
 

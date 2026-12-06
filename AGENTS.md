@@ -1,4 +1,4 @@
-﻿# AGENTS.md · 本项目的工作约定
+# AGENTS.md · 本项目的工作约定
 
 > 本文件面向所有在本仓库工作的智能体与人（Claude Code / Codex / DSH / Cursor 等会自动读取）。
 > 详细项目说明在 **[PROJECT.md](PROJECT.md)**，开工前先读它对应的章节。
@@ -66,7 +66,7 @@ python tools/build_android.py --bootstrap
 ## 4. 代码约定（违反会出问题）
 
 - **数据库**：SQLAlchemy Core + 绑定参数，禁止拼接用户输入；异常交给 `api/database.py` 的 `transaction()` 翻译成 HTTP 码，不要自己 try/except 数据库错误；一次函数调用一个事务。
-- **生成**：一律走 `generation_jobs.store.start()`，不要自己 `create_task`；同账号最多 3 个并发、同 key 幂等去重；进度用 `emit_generation_event`。模型输出必须过校验（长度/JSON/引文）后才落库，失败不写半成品。
+- **生成**：一律走 `generation_jobs.store.start()`，不要自己 `create_task`；同账号最多 3 个并发、同 key 幂等去重；进度用 `emit_generation_event`。**多章/多条任务必须逐条拆子任务**（`api/batch_jobs.py`），父任务只编排：任务中心每条一行、单条失败不影响其他条；子任务不占并发名额。模型输出必须过校验（长度/JSON/引文）后才落库，失败不写半成品。
 - **智能体**：数据只能经 MCP 工具读取（会回调本项目 API），不要让它直连数据库；技能文件路径与加载条件改了就同步 `PROJECT.md` §10。
 - **接口**：所有资源必须过 `api/ownership.py` 的 `require_owned`/`require_readable`；不可见一律 404。新增可 CRUD 的表**不要写路由**，改 `CRUD_RESOURCES`。
 - **数据库结构**：新库靠 `db/schema.sql`，老库靠 `db/migrate_*.py` + `deployment/*.sql`，四份材料（schema、migrate、部署 SQL、文档）要同步。

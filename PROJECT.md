@@ -343,7 +343,19 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 ⚠️ 不要绕过 `store.start()` 自己起 `asyncio` 任务，否则进度、持久化、并发上限、回收站清理全部失效。
 
+### 7.3 多条目任务的分批约定
+
+凡是「一次处理多章 / 多条」的任务，父任务只负责编排，**每条一个子任务**，统一走 `api/batch_jobs.py::start_child` / `run_child`：
+
+- 任务中心每条一行（`kind` 明确到条目，如 `plan_chapter` / `draft_chapter` / `humanize` / `health_fix`），父任务页看逐条状态；
+- 单条失败只跳过该条，父任务继续，回执汇总成功/失败与逐条说明；
+- 子任务带 `request.parent_job_id`，不占每账号 3 个并发名额；父任务用 `store.wait()` 串行驱动。
+
+已分批：章节规划、批量正文、批量 AI 消痕、体检修复、一致性分片。
+**例外**：一致性修复（`consistency_repair`）仍是单任务——它按报告顺序更新审批状态与章节指纹，必须串行持锁；拆成子任务会互相覆盖同一份报告状态。
+
 ---
+
 
 ## 8. 创作流水线
 

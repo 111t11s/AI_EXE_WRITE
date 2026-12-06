@@ -8,6 +8,7 @@ import httpx
 from api.ai_tells import scan, summary_line
 from api.writing_schemas import HealthFindingRef, HealthFixRequest
 from api.ai_tells import level_for as level_for_tells
+from api.batch_jobs import run_child
 from agents.humanizer_skills import humanizer_prompt
 from math import ceil
 from urllib.parse import quote
@@ -2086,6 +2087,27 @@ def load_chapter_summaries(engine, project_id: int, chapter_ids) -> dict:
         return {int(row["id"]): dict(row) for row in connection.execute(statement).mappings()}
 
 
+async def fix_health_chapter(project_id: int, chapter_id: int, number: int, title: str, items,
+                            payload, user: CurrentAccount, engine: Database) -> dict:
+    """修一章：只用这一章的体检结论，成功返回本章的改动说明。"""
+    if all(item.kind == "summary" for item in items):
+        # 只缺事后摘要时直接补摘要，不重写正文。
+        await refresh_chapter_summary(chapter_id, payload, user, engine)
+        return {"chapter_id": chapter_id, "chapter_number": number, "title": title or "",
+                "word_count": 0, "notes": ["已补生成事后摘要"]}
+    context = await load_context(chapter_context, chapter_id, False, True)
+    context = await attach_chapter_characters(engine, chapter_id, context)
+    context = await attach_project_facts(engine, context)
+    context["health_issues"] = [{"kind": item.kind, "level": item.level, "detail": item.detail}
+                                for item in items]
+    artifact = await generate(agents.HEALTH_FIX, context, WritingInput(
+        instruction=payload.instruction, model=payload.model))
+    receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id,
+                                      artifact.content, context["chapter"])
+    return {"chapter_id": chapter_id, "chapter_number": number, "title": title or "",
+            "word_count": receipt.word_count, "notes": list(artifact.notes)}
+
+
 async def fix_health_findings(project_id: int, payload, user: CurrentAccount, engine: Database) -> dict:
     grouped, warnings = {}, []
     for item in payload.items:
@@ -2107,27 +2129,15 @@ async def fix_health_findings(project_id: int, payload, user: CurrentAccount, en
             warnings.append("有结论指向的章节已不存在，已跳过")
             continue
         number = row["chapter_number"]
+        title = row.get("title") or ""
         emit_generation_event("status", message=f"正在修复第 {number} 章（{len(items)} 条结论）…")
+        # 每章一个独立子任务：任务中心一行，失败只跳过这一章。
         try:
-            if all(item.kind == "summary" for item in items):
-                # 只缺事后摘要时直接补摘要，不重写正文。
-                await refresh_chapter_summary(chapter_id, payload, user, engine)
-                results.append({"chapter_id": chapter_id, "chapter_number": number,
-                                "title": row.get("title") or "", "word_count": 0,
-                                "notes": ["已补生成事后摘要"]})
-                continue
-            context = await load_context(chapter_context, chapter_id, False, True)
-            context = await attach_chapter_characters(engine, chapter_id, context)
-            context = await attach_project_facts(engine, context)
-            context["health_issues"] = [{"kind": item.kind, "level": item.level,
-                                        "detail": item.detail} for item in items]
-            artifact = await generate(agents.HEALTH_FIX, context, WritingInput(
-                instruction=payload.instruction, model=payload.model))
-            receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id,
-                                              artifact.content, context["chapter"])
-            results.append({"chapter_id": chapter_id, "chapter_number": number,
-                            "title": row.get("title") or "", "word_count": receipt.word_count,
-                            "notes": list(artifact.notes)})
+            results.append(await run_child(
+                account_id=user.id, kind="health_fix", title=f"体检修复 · 第 {number} 章",
+                project_id=project_id, resource_id=chapter_id, extra={"chapter_id": chapter_id},
+                operation=lambda cid=chapter_id, n=number, t=title, its=items: fix_health_chapter(
+                    project_id, cid, n, t, its, payload, user, engine)))
         except HTTPException as exc:
             failed += 1
             warnings.append(f"第 {number} 章：{exc.detail}")
