@@ -163,7 +163,7 @@ FastAPI app (main.py)
 | `/models` | `model_api` | 可用模型清单（不下发密钥） |
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板）、世界观文本拆解、选题预填 |
-| `/generation-jobs` | `generation_jobs` | 任务中心：列表/详情/删除/子任务/SSE `events` |
+| `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO）/详情/删除/子任务/SSE `events` |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
@@ -331,7 +331,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 ```
 
 - `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 11 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。
-- 一致性分片子任务 `kind="consistency_stage"` **不进普通任务中心列表**，只在父任务页展示（`parent_job_id` + `children_plan` 存在 `request` 里，`GET /{id}/children` 读）。
+- **所有分批任务的子任务都不进任务中心列表**（判定是 `request.parent_job_id`，含一致性分片、逐章规划/正文/消痕/体检修复），列表里只有父任务，行内显示「含 N 个子任务」（`page()` 汇总 `child_count`）；子任务只在父任务页看（`GET /{id}/children`）。
 - 逐章子任务 `kind="plan_chapter"`（章节规划）/ `kind="draft_chapter"`（批量正文）**进任务中心列表**：每章一行、独立进度页、独立状态，失败只影响该章；父任务带着 `request.parent_job_id` 串起它们，`GET /{id}/children` 在父任务页显示逐章列表。子任务由父任务串行驱动，**不占每账号 3 个并发名额**（`JobStore.start` 对带 `parent_job_id` 的任务跳过上限检查）。
 - 进度文本上限 250000 字符（超出标记 `truncated` 保留尾部）；事件环形缓冲 1000 条，消费者落后太多会收到一次全量 `snapshot` 重新对齐。
 - 持久化不阻塞事件循环：写入走 `asyncio.Queue` + `_drain()` 线程；服务重启时 `bind()` 把数据库里 `running` 的行标成中断，并恢复历史。
@@ -638,7 +638,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 71 个 `test_*.py`，约 741 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 72 个 `test_*.py`，约 744 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -652,7 +652,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 741 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 744 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

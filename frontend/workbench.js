@@ -23,6 +23,19 @@ const savedHumanizeThreshold = () => {
 const pageSize = 15;
 // 正文创作的章节栏每页条数；比通用列表更小，便于配合“第 N / M 页”跳转。
 const chapterPageSize = 10;
+// 任务中心默认按「当天」筛选；用本地日期算 UTC 区间，后端按创建时间过滤。
+function localDateString(date) {
+  const pad = value => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function taskDateWindow() {
+  if (state.taskDateAll || !state.taskDate) return {};
+  const [year, month, day] = state.taskDate.split('-').map(Number);
+  const start = new Date(year, (month || 1) - 1, day || 1, 0, 0, 0, 0);
+  const end = new Date(start.getTime() + 24 * 3600 * 1000);
+  return {since: start.toISOString(), until: end.toISOString()};
+}
 const initialState = () => ({projects: [], project: null, libraryOwner: 'all', worlds: [], outlines: [], tab: 'overview',
   outline: null, volumes: null, volume: null, volumeChapters: null, beats: null, page: null, chapter: null, chapterId: null,
   characters: null, characterProfiles: null, characterProgress: null, factions: null, characterRelationships: null,
@@ -49,6 +62,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   trendSearchLoading: false, trendsGenre: '都市、玄幻、言情、悬疑等网文类型', trendsAudience: '关注热门网络小说的读者',
   trendsNote: '根据上传文本提炼可写题材；不得照搬原文、原有人物或情节。',
   taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
+  taskDate: localDateString(new Date()), taskDateAll: false,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
@@ -212,7 +226,7 @@ function jobRow(job) {
   return element('div', {class: 'task-row', 'data-job-id': job.id},
     element('label', {class: 'task-select-box', title: terminal ? `选择任务：${job.title}` : '生成中的任务完成后才能删除'}, checkbox),
     element('div', {class: 'task-row-main'}, element('strong', {}, `${projectName} · ${job.title}`),
-      element('p', {class: 'muted'}, `${taskCategoryName(job.kind)} · ${jobStatuses[job.status] || '未知状态'} · ${job.message}`),
+      element('p', {class: 'muted'}, `${taskCategoryName(job.kind)} · ${jobStatuses[job.status] || '未知状态'}${job.child_count ? ` · 含 ${job.child_count} 个子任务` : ''} · ${job.message}`),
       jobProgressBar(job),
       element('p', {class: 'muted task-row-time'}, `发起时间：${new Date(job.created_at).toLocaleString()}`)),
     actions(button('查看', () => openChildTask(job.id), 'secondary'),
@@ -334,7 +348,7 @@ async function loadJobs(quiet = true) {
   jobsLoading = true;
   const limit = state.taskPageSize;
   const filters = {category: state.taskCategory, project_id: state.taskProjectId,
-    status: state.taskStatus, limit, offset: (state.taskPage - 1) * limit};
+    status: state.taskStatus, limit, offset: (state.taskPage - 1) * limit, ...taskDateWindow()};
   try {
     let page = await api('/generation-jobs', {filters});
     if (account !== requestingAccount || !current('jobs', request)) return;
@@ -794,6 +808,30 @@ function taskCenterView() {
         void loadJobs(false);
       }},
     `${title}（${statusCounts[status] || 0}）`)));
+  const today = localDateString(new Date());
+  const dateFilters = element('nav', {class: 'task-date-filters', 'aria-label': '任务日期'},
+    element('input', {type: 'date', class: 'task-date-input', 'aria-label': '按日期筛选任务',
+      value: state.taskDateAll ? '' : (state.taskDate || today),
+      change: event => {
+        state.taskDateAll = !event.target.value;
+        state.taskDate = event.target.value || state.taskDate;
+        state.taskPage = 1;
+        render();
+        void loadJobs(false);
+      }}),
+    button('今天', () => {
+      state.taskDateAll = false;
+      state.taskDate = today;
+      state.taskPage = 1;
+      render();
+      void loadJobs(false);
+    }, 'secondary', !state.taskDateAll && state.taskDate === today),
+    button('全部日期', () => {
+      state.taskDateAll = true;
+      state.taskPage = 1;
+      render();
+      void loadJobs(false);
+    }, 'secondary', state.taskDateAll));
   const emptyMessage = !state.tasksLoaded && !state.tasksError ? '正在读取任务…' :
     state.tasksError ? '暂时无法读取任务，请点击刷新任务重试。' :
     state.taskStatus === 'running' ? '此分类暂无正在生成的任务，可切换「全部状态」查看历史任务。' : '此分类暂无符合条件的任务。';
@@ -840,6 +878,7 @@ function taskCenterView() {
     element('div', {class: 'task-center-main'},
       filterGroup('种类', categoryFilters),
       filterGroup('生成状态', filters),
+      filterGroup('日期', dateFilters),
       taskProgress));
 }
 

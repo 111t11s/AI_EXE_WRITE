@@ -1,7 +1,7 @@
 """Account-scoped background generation with replayable progress."""
 
 import asyncio
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -219,11 +219,32 @@ class JobStore:
             self._persist(lambda engine: job_db.delete_rows(engine, removed))
         return removed
 
-    def page(self, account_id, *, category="all", project_id="all", status="all", limit=50, offset=0):
+    def page(self, account_id, *, category="all", project_id="all", status="all", limit=50, offset=0,
+             since=None, until=None):
         """按分类/项目/状态筛选并分页，返回当前页与各层筛选计数。"""
         # 一致性分片由父任务统一展示，不进入普通任务中心列表。
+        def is_child(job):
+            return isinstance(job.request, dict) and bool(job.request.get("parent_job_id"))
+
+        # 分批任务的子任务不进列表：只显示父任务，子任务在父任务页看。
         jobs = [job for job in self.jobs.values()
-                if job.account_id == account_id and job.kind != "consistency_stage"]
+                if job.account_id == account_id and job.kind != "consistency_stage" and not is_child(job)]
+        if since is not None or until is not None:
+            def in_window(job):
+                created = job.created_at
+                if created.tzinfo is not None:
+                    created = created.astimezone(timezone.utc).replace(tzinfo=None)
+                if since is not None and created < since:
+                    return False
+                if until is not None and created >= until:
+                    return False
+                return True
+            jobs = [job for job in jobs if in_window(job)]
+        child_counts = Counter()
+        for job in self.jobs.values():
+            if job.account_id != account_id or not is_child(job):
+                continue
+            child_counts[job.request["parent_job_id"]] += 1
 
         def in_category(job):
             return category == "all" or task_category(job.kind) == category
@@ -268,7 +289,7 @@ class JobStore:
                 continue
             projects.append({"project_id": int(key) if key.isdigit() else None, "count": count})
         return {
-            "items": [job.summary() for job in window],
+            "items": [{**job.summary(), "child_count": child_counts.get(job.id, 0)} for job in window],
             "limit": limit, "offset": offset, "total": total, "has_more": offset + limit < total,
             "running": category_running["all"],
             "completed": sum(1 for job in jobs if job.status == "completed"),
@@ -386,10 +407,25 @@ class JobStore:
 store = JobStore()
 
 
+def _parse_window(value: str | None):
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        raise HTTPException(422, "时间筛选参数无效") from None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
 @router.get("")
+
+
 async def list_jobs(user: CurrentAccount, category: str = "all", project_id: str = "all", status: str = "all",
                     limit: int = Query(default=50, ge=1, le=100),
-                    offset: int = Query(default=0, ge=0, le=2**31 - 1)):
+                    offset: int = Query(default=0, ge=0, le=2**31 - 1),
+                    since: str | None = Query(default=None), until: str | None = Query(default=None)):
     if category != "all" and category != "other" and category not in CATEGORY_KINDS:
         raise HTTPException(422, "未知的任务分类")
     if status not in STATUSES:
@@ -397,7 +433,8 @@ async def list_jobs(user: CurrentAccount, category: str = "all", project_id: str
     if project_id not in {"all", "unassigned"} and not project_id.isdigit():
         raise HTTPException(422, "项目筛选参数无效")
     return store.page(user.id, category=category, project_id=project_id, status=status,
-                      limit=limit, offset=offset)
+                      limit=limit, offset=offset, since=_parse_window(since),
+                      until=_parse_window(until))
 
 
 class DeleteJobsRequest(BaseModel):

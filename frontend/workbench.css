@@ -538,6 +538,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .task-filter-group{padding:6px 7px;gap:4px;border-width:1px}
 .task-filter-label{font-size:.72rem;line-height:1.2}
 .task-category-filters,.task-status-filters,.task-project-filters{gap:5px}
+.task-date-filters{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.task-date-input{min-height:34px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-family:inherit;font-size:.82rem}
 .task-category-filters{padding-bottom:6px}
 .task-center-main .button{min-height:28px;padding:3px 9px;font-size:.76rem}
 .task-category-filters .button,.task-status-filters .button{border-radius:999px}
