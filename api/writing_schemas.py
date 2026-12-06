@@ -1037,6 +1037,12 @@ class HumanizeDraft(Generated):
     summary: str = Field(default="", max_length=500)
 
 
+class BatchHumanizeRequest(WritingInput):
+    """批量消痕：一次处理多章（每章单独调用模型，单章失败不影响其他章）。"""
+
+    chapter_ids: list[RowId] = Field(min_length=1, max_length=20)
+    strength: Literal["light", "standard"] = "standard"
+
 class HumanizeRequest(WritingInput):
     strength: Literal["light", "standard"] = "standard"
 

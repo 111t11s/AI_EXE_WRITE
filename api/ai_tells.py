@@ -44,12 +44,32 @@ def _samples(text: str, pattern: str, limit: int = 3) -> list[str]:
 
 
 def short_paragraphs(text: str) -> list[str]:
-    """连续出现的一两句短段：AI 常用的"单句成段收尾"。对话行天然短，不算。"""
+    """短叙述段：AI 常用的"单句成段"。对话行天然短，不算。"""
     paragraphs = [re.sub(r"\s+", " ", item).strip() for item in re.split(r"\n+", text or "") if item.strip()]
     return [item for item in paragraphs
             if cjk_count(item) <= SHORT_PARAGRAPH_CJK
             and re.search(r"[。！？…]$", item)
             and not re.search(r"[「」『』“”\"]", item)]
+
+
+def short_paragraph_runs(text: str) -> list[list[str]]:
+    """连续 3 段以上的短叙述段才算"单句成段"痕迹；偶尔一句短段是正常写法。"""
+    paragraphs = [re.sub(r"\s+", " ", item).strip() for item in re.split(r"\n+", text or "") if item.strip()]
+    short_flags = [cjk_count(item) <= SHORT_PARAGRAPH_CJK
+                   and bool(re.search(r"[。！？…]$", item))
+                   and not re.search(r"[「」『』“”\"]", item)
+                   for item in paragraphs]
+    runs, current = [], []
+    for item, is_short in zip(paragraphs, short_flags):
+        if is_short:
+            current.append(item)
+            continue
+        if len(current) >= SHORT_PARAGRAPH_MIN:
+            runs.append(current)
+        current = []
+    if len(current) >= SHORT_PARAGRAPH_MIN:
+        runs.append(current)
+    return runs
 
 
 def scan(text: str) -> dict:
@@ -65,11 +85,12 @@ def scan(text: str) -> dict:
         findings.append({"key": key, "label": label, "count": count,
                          "samples": _samples(body, pattern)})
         total += count
-    short = short_paragraphs(body)
-    if len(short) >= SHORT_PARAGRAPH_MIN:
-        findings.append({"key": "short_para", "label": "单句成段收尾", "count": len(short),
-                         "samples": short[:3]})
-        total += len(short)
+    runs = short_paragraph_runs(body)
+    if runs:
+        shorts = [item for run in runs for item in run]
+        findings.append({"key": "short_para", "label": "单句成段收尾", "count": len(shorts),
+                         "samples": shorts[:3]})
+        total += len(shorts)
     findings.sort(key=lambda row: (-row["count"], row["key"]))
     return {"total": total, "per_1000": round(total * 1000 / cjk, 1), "findings": findings}
 

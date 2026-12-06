@@ -7,6 +7,7 @@ from uuid import uuid4
 import httpx
 from api.ai_tells import scan, summary_line
 from api.writing_schemas import HealthFindingRef, HealthFixRequest
+from api.ai_tells import level_for as level_for_tells
 from agents.humanizer_skills import humanizer_prompt
 from math import ceil
 from urllib.parse import quote
@@ -54,7 +55,7 @@ from api.writing_schemas import (
     CharacterProgressReceipt,
     BatchDraftRequest, BatchDraftReceipt, BatchDraftChapterReceipt,
     CharacterFactionDraft, CharacterRelationshipDraft,
-    HumanizeRequest,
+    HumanizeRequest, BatchHumanizeRequest,
 )
 from api.chapter_health import chapter_checks
 from api.novel_health import build_health_report
@@ -1496,7 +1497,7 @@ def load_health_chapters(engine, project_id):
     chapter = tables["novel_chapter"]
     with engine.connect() as connection:
         rows = connection.execute(select(
-            chapter.c.chapter_number, chapter.c.title, chapter.c.content,
+            chapter.c.id, chapter.c.chapter_number, chapter.c.title, chapter.c.content,
             chapter.c.word_count, chapter.c.actual_summary, chapter.c.status, chapter.c.fact_conflicts,
         ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
     return [dict(row) for row in rows]
@@ -2148,3 +2149,72 @@ async def start_health_fix(project_id: RowId, payload: HealthFixRequest, user: C
         title=f"体检修复 · {len(payload.items)} 条", project_id=project_id,
         request={"items": [item.model_dump() for item in payload.items]},
         operation=lambda: fix_health_findings(project_id, payload, user, engine)).summary()
+
+
+def scan_project_chapters(engine, project_id: int) -> list[dict]:
+    """整本扫描 AI 痕迹：只读、不调模型，按密度降序返回。"""
+    chapter = tables["novel_chapter"]
+    statement = select(chapter.c.id, chapter.c.chapter_number, chapter.c.title, chapter.c.content,
+                       chapter.c.word_count).where(
+        chapter.c.project_id == project_id, chapter.c.content != "").order_by(chapter.c.chapter_number)
+    rows = []
+    with engine.connect() as connection:
+        for row in connection.execute(statement).mappings():
+            report = scan(row["content"])
+            rows.append({
+                "chapter_id": int(row["id"]), "chapter_number": row["chapter_number"],
+                "title": row.get("title") or "", "chars": sum(not ch.isspace() for ch in row["content"]),
+                "total": report["total"], "per_1000": report["per_1000"],
+                "labels": [f"{item['label']}×{item['count']}" for item in report["findings"][:3]],
+                "level": level_for_tells(report) or "ok",
+            })
+    rows.sort(key=lambda item: (-item["per_1000"], item["chapter_number"]))
+    return rows
+
+
+@router.get("/projects/{project_id}/ai-tells", summary="整本扫描 AI 痕迹（不调用模型）")
+async def project_ai_tells(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    rows = await run_in_threadpool(scan_project_chapters, engine, project_id)
+    return {"project_id": project_id, "chapters": rows,
+            "total": sum(row["total"] for row in rows),
+            "high_count": sum(1 for row in rows if row["level"] in {"advise", "fix"})}
+
+
+async def batch_humanize(project_id: int, payload, user: CurrentAccount, engine: Database) -> dict:
+    results, warnings = [], []
+    for chapter_id in payload.chapter_ids:
+        try:
+            receipt = await humanize_chapter_text(chapter_id, HumanizeRequest(
+                strength=payload.strength, instruction=payload.instruction, model=payload.model),
+                user, engine)
+        except HTTPException as exc:
+            warnings.append(str(exc.detail))
+            continue
+        except Exception:
+            logger.exception("批量消痕失败：项目=%s，章节=%s", project_id, chapter_id)
+            warnings.append(f"章节 {chapter_id} 消痕异常，原文未改")
+            continue
+        results.append({"chapter_id": chapter_id, "word_count": receipt["word_count"],
+                        "total_before": receipt["tells_before"]["total"],
+                        "total_after": receipt["tells_after"]["total"],
+                        "per_1000_before": receipt["tells_before"]["per_1000"],
+                        "per_1000_after": receipt["tells_after"]["per_1000"],
+                        "changes": len(receipt["changes"])})
+    if not results:
+        raise HTTPException(502, f"所选章节都没有改写成功：{warnings[0] if warnings else ''}")
+    return {"project_id": project_id, "fixed_count": len(results),
+            "failed_count": len(payload.chapter_ids) - len(results),
+            "chapters": results, "warnings": warnings[:10]}
+
+
+@router.post("/projects/{project_id}/humanize/tasks", status_code=202,
+             summary="批量减弱所选章节的 AI 痕迹")
+async def start_batch_humanize(project_id: RowId, payload: BatchHumanizeRequest,
+                               user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"humanize-batch:{project_id}:{uuid4().hex}", kind="humanize_batch",
+        title=f"AI 消痕 · {len(payload.chapter_ids)} 章", project_id=project_id,
+        request={"chapter_ids": payload.chapter_ids, "strength": payload.strength},
+        operation=lambda: batch_humanize(project_id, payload, user, engine)).summary()

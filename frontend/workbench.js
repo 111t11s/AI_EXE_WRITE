@@ -46,6 +46,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   taskMeta: null, completedTotal: 0,
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
+  humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
   preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
@@ -122,7 +123,7 @@ const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'],
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
-      : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'health_fix'].includes(kind) ? 'draft' : kind;
+      : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'humanize_batch', 'health_fix'].includes(kind) ? 'draft' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
   if (projectId === 'all') return '全部书籍';
@@ -866,6 +867,18 @@ function renderTaskResult(job, result) {
         element('blockquote', {class: 'prose consistency-quote'}, row.before),
         prose(row.after), row.reason ? muted(row.reason) : null)),
       result?.summary ? muted(result.summary) : null)));
+  }
+  else if (job.kind === 'humanize_batch') {
+    const rows = result?.chapters || [];
+    content.push(panel('AI 消痕结果', stack(
+      element('div', {class: 'hero-meta'}, pill(`成功 ${result?.fixed_count ?? rows.length} 章`),
+        pill(`失败 ${result?.failed_count ?? 0}`, (result?.failed_count ?? 0) > 0)),
+      ...rows.map(row => element('section', {class: 'analysis-technique'},
+        element('h3', {}, `第 ${row.chapter_number ?? row.chapter_id} 章`),
+        element('div', {class: 'hero-meta'}, pill(`${row.total_before} → ${row.total_after} 处`),
+          pill(`每千字 ${row.per_1000_before} → ${row.per_1000_after}`),
+          pill(`改动 ${row.changes} 处`)))),
+      ...(result?.warnings || []).map(text => muted(text)))));
   }
   else if (job.kind === 'health_fix') {
     content.push(panel('体检修复结果', stack(
@@ -2395,7 +2408,8 @@ async function openProject(projectId, options = {}) {
     volumeIndex: null, consistencyReport: null,
     healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false,
     healthSelected: new Set(), healthIgnored: new Set(),
-    healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true}});
+    healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
+    humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set()});
   notify();
   renderLibrary();
   render();
@@ -2439,7 +2453,7 @@ function selectedRow(label, sub, isCurrent, click) {
 }
 
 function hero(project, compact = false) {
-  const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', consistency: '一致性核对'};
+  const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', humanize: 'AI 消痕', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
@@ -2466,6 +2480,7 @@ const projectPages = [
   ['outline', '章节大纲', '分卷、剧情节点与规划'],
   ['chapters', '正文创作', '章节目录与正文编辑'],
   ['health', '全书体检', '筛选检查项并逐条处理'],
+  ['humanize', 'AI 消痕', '批量扫描并改写 AI 痕迹'],
   ['consistency', '一致性核对', '检查正文与设定衔接'],
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
@@ -2488,7 +2503,7 @@ function renderProjectNavigation() {
     `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`))));
   nav.replaceChildren(element('p', {class: 'project-navigation-label'}, '当前作品'),
     switcher,
-    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'health'].includes(page))).map(([page, title, description]) =>
+    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'health', 'humanize'].includes(page))).map(([page, title, description]) =>
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
@@ -2764,6 +2779,7 @@ function render() {
   else if (state.tab === 'outline') content = outlineView();
   else if (state.tab === 'chapters') content = chapterView();
   else if (state.tab === 'health') content = healthPage();
+  else if (state.tab === 'humanize') content = humanizePage();
   else if (state.tab === 'characters') content = characterView();
   else if (state.tab === 'consistency') content = consistencyView();
   else if (state.tab === 'foreshadows') content = foreshadowView();
@@ -2784,6 +2800,7 @@ async function activate(tab) {
   if (tab === 'outline' && !state.outline && state.outlines[0]) await loadOutline(state.outlines[0].id);
   if (tab === 'chapters' && !state.page && !state.chapterLoading) await loadChapters();
   if (tab === 'health' && !state.healthReport && !state.healthLoading) await loadHealthReport();
+  if (tab === 'humanize' && !state.humanizeRows && !state.humanizeLoading) await loadHumanizeScan();
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
   if (tab === 'consistency' && !state.consistencyPage && !state.consistencyLoading) await loadConsistencyChapters();
   if (tab === 'foreshadows' && !state.foreshadowLoading) await loadForeshadows(state.foreshadowPage?.page || 1);
@@ -3940,11 +3957,19 @@ const healthFixableKinds = new Set(['quote', 'words', 'summary', 'fact', 'voice'
   'rhythm', 'dialogue', 'repeats', 'shape']);
 
 async function healthRepair(rows) {
-  const items = (rows || []).filter(row => row.chapter_id && healthFixableKinds.has(row.kind))
+  const picked = rows || [];
+  if (!picked.length) {
+    notify('请先勾选要修复的结论（或用结论行上的「AI 修复」）。', 'error');
+    return;
+  }
+  const items = picked.filter(row => row.chapter_id && healthFixableKinds.has(row.kind))
     .map(row => ({kind: row.kind, level: row.level, chapter: row.chapter,
       chapter_id: row.chapter_id, detail: row.detail}));
   if (!items.length) {
-    notify('选中的结论没有可自动修复的章节问题。', 'error');
+    const noChapter = picked.filter(row => !row.chapter_id).length;
+    notify(noChapter
+      ? `选中的 ${noChapter} 条结论缺少章节定位：请点「重新体检」后再修。`
+      : '选中的结论不属于可自动修复类型（章号连续性等跨章问题需要手工处理）。', 'error');
     return;
   }
   setBusy('正在提交体检修复…');
@@ -3961,6 +3986,131 @@ async function healthRepair(rows) {
   }
 }
 
+async function loadHumanizeScan() {
+  if (!state.project || state.humanizeLoading) return;
+  state.humanizeLoading = true;
+  render();
+  try {
+    const data = await api(`/writing/projects/${state.project.id}/ai-tells`);
+    state.humanizeRows = data.chapters || [];
+    state.humanizeSelected = new Set();
+    notify(`已扫描 ${state.humanizeRows.length} 章，高痕迹 ${data.high_count ?? 0} 章。`);
+  } catch (error) {
+    state.humanizeRows = [];
+    notify(`AI 痕迹扫描失败：${error.message}`, 'error');
+  } finally {
+    state.humanizeLoading = false;
+    render();
+  }
+}
+
+function toggleHumanizeRow(chapterId) {
+  const selected = state.humanizeSelected || new Set();
+  if (selected.has(chapterId)) selected.delete(chapterId);
+  else selected.add(chapterId);
+  state.humanizeSelected = selected;
+  render();
+}
+
+function selectHumanizeRows(predicate) {
+  const rows = state.humanizeRows || [];
+  state.humanizeSelected = new Set(rows.filter(predicate).map(row => row.chapter_id));
+  render();
+}
+
+async function startBatchHumanize() {
+  const ids = [...(state.humanizeSelected || new Set())];
+  if (!ids.length) {
+    notify('请先勾选要消痕的章节。', 'error');
+    return;
+  }
+  if (ids.length > 20) {
+    notify('一次最多 20 章，请分批提交。', 'error');
+    return;
+  }
+  setBusy('正在提交批量消痕…');
+  try {
+    const job = await post(`/writing/projects/${state.project.id}/humanize/tasks`,
+      {chapter_ids: ids, strength: state.humanizeStrength || 'standard'});
+    recordJob(job);
+    notify(`已提交 ${ids.length} 章的 AI 消痕，完成后回本页重新扫描即可对比。`);
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交消痕失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
+async function humanizeOne(row) {
+  setBusy('正在提交本章消痕…');
+  try {
+    const job = await post(`/writing/chapters/${row.chapter_id}/humanize/tasks`,
+      {strength: state.humanizeStrength || 'standard'});
+    recordJob(job);
+    notify(`已提交第 ${row.chapter_number} 章的 AI 消痕。`);
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交消痕失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
+function humanizeLevelName(level) {
+  return {fix: '必须处理', advise: '建议消痕', ok: '干净', note: '轻微'}[level] || level;
+}
+
+function humanizePage() {
+  const rows = state.humanizeRows;
+  if (rows === null || state.humanizeLoading) {
+    return panel('AI 消痕 · 批量检查', stack(
+      muted(state.humanizeLoading ? '正在扫描全书 AI 痕迹…' : '扫描整本书的 AI 痕迹，再挑选章节批量消痕。扫描不调用模型，消痕才调用。'),
+      actions(button('开始扫描', loadHumanizeScan, 'primary', state.humanizeLoading || state.busy))));
+  }
+  const selected = state.humanizeSelected || new Set();
+  const high = rows.filter(row => row.per_1000 >= 6);
+  const total = rows.reduce((sum, row) => sum + numberOrZero(row.total), 0);
+  const strength = element('select', {class: 'health-filter-select', 'aria-label': '消痕力度',
+    change: event => { state.humanizeStrength = event.target.value; render(); }},
+  element('option', {value: 'standard', selected: (state.humanizeStrength || 'standard') === 'standard'},
+    '标准：按规则全面处理'),
+  element('option', {value: 'light', selected: state.humanizeStrength === 'light'}, '轻度：只处理最重的几条'));
+  return stack(
+    panel('AI 消痕 · 批量检查', stack(
+      element('div', {class: 'hero-meta'},
+        pill(`已写 ${rows.length} 章`), pill(`总痕迹 ${total} 处`),
+        pill(`建议消痕 ${high.length} 章`, high.length > 0),
+        pill(`已选 ${selected.size} 章`, selected.size > 0)),
+      element('div', {class: 'health-bulk'},
+        button('全选', () => selectHumanizeRows(() => true), 'secondary'),
+        button('只选高痕迹（≥6/千字）', () => selectHumanizeRows(row => row.per_1000 >= 6), 'secondary'),
+        button('清空选择', () => { state.humanizeSelected = new Set(); render(); }, 'secondary'),
+        strength,
+        button(`批量消痕（${selected.size} 章）`, startBatchHumanize, 'primary',
+          state.busy || !selected.size)),
+      muted('消痕只改表达：人物、数字、时间、地点、因果与伏笔保留；每章单独调用，单章失败不影响其他章。'),
+      rows.length ? element('div', {class: 'health-findings'}, ...rows.map(row => element('div',
+        {class: `report-issue level-${row.per_1000 >= 12 ? 'fix' : row.per_1000 >= 6 ? 'advise' : 'note'}`},
+        element('div', {class: 'health-issue-head'},
+          element('input', {type: 'checkbox', checked: selected.has(row.chapter_id),
+            'aria-label': '选中本章', change: () => toggleHumanizeRow(row.chapter_id)}),
+          element('strong', {}, `第 ${row.chapter_number} 章 ${row.title || ''}`),
+          pill(`${row.chars} 字`),
+          pill(`每千字 ${row.per_1000} 处`, row.per_1000 >= 6),
+          pill(humanizeLevelName(row.level)),
+          button('查看', () => healthJumpToChapter({chapter_id: row.chapter_id, chapter: row.chapter_number}),
+            'secondary'),
+          button('消痕', () => humanizeOne(row), 'secondary', state.busy)),
+        prose((row.labels || []).length ? `主要痕迹：${row.labels.join('、')}` : '没有明显 AI 痕迹。')))) :
+        prose('还没有已写正文的章节。'),
+      '扫描只做确定性统计（对比句、总结腔、套路神态、惯性副词、泛化比喻、破折号、省略号、单句成段）。')),
+  );
+}
+
+function numberOrZero(value) {
+  return Number(value) || 0;
+}
 function healthPage() {
   if (state.healthLoading && !state.healthReport) {
     return panel('全书体检 · 确定性检查', muted('正在做确定性检查…'));

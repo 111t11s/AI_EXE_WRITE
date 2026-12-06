@@ -130,3 +130,13 @@ def test_endpoint_queues_job(novel):
                                  headers=novel.headers)
     assert response.status_code == 202, response.text
     assert response.json()["kind"] == "health_fix"
+
+
+def test_health_api_returns_chapter_id_for_findings(novel):
+    """回归：load_health_chapters 漏选 id 时前端拿不到 chapter_id，「AI 修复」就点不动。"""
+    response = novel.client.get(f"/api/v1/writing/projects/{novel.project}/health", headers=novel.headers)
+    assert response.status_code == 200, response.text
+    report = response.json()
+    rows = [row for row in report["findings"] if row.get("chapter") == 1]
+    assert rows, report["findings"]
+    assert all(row.get("chapter_id") == novel.chapter for row in rows)

@@ -62,14 +62,17 @@ def novel(monkeypatch):
         volume = create("outline-volumes", outline_id=outline, volume_number=1, title="第一卷", summary="卷摘要")
         chapter = create("chapters", project_id=project, volume_id=volume, chapter_number=1, title="第 1 章",
                          summary="计划", content=AI_ISH, status="draft", word_count=120)
+        second = create("chapters", project_id=project, volume_id=volume, chapter_number=2, title="第 2 章",
+                        summary="计划", content=CLEAN, status="draft", word_count=120)
         account_id = client.get("/api/v1/auth/me", headers=headers).json()["id"]
         yield SimpleNamespace(engine=engine, client=client, headers=headers, project=project,
-                              outline=outline, volume=volume, chapter=chapter, account_id=account_id)
+                              outline=outline, volume=volume, chapter=chapter, second=second,
+                              account_id=account_id)
 
 
 def patch_generation(monkeypatch, novel, artifact):
-    async def loader(_loader, _chapter_id, *_rest):
-        row = chapter_row(novel)
+    async def loader(_loader, chapter_id, *_rest):
+        row = chapter_row(novel) if chapter_id == novel.chapter else _second_row(novel)
         return {"project": {"id": novel.project}, "world": {"id": 1, "summary": "", "rules": ""},
                 "characters": [], "previous_chapter": None, "chapter": dict(row),
                 "selected_chapters": [dict(row)], "volumes": [], "foreshadows": []}
@@ -130,3 +133,58 @@ def test_humanize_blocked_for_imported_books(novel, monkeypatch):
         asyncio.run(writing.humanize_chapter_text(novel.chapter, writing.HumanizeRequest(), user, novel.engine))
     assert error.value.status_code == 409
     assert "拆解" in error.value.detail
+
+
+def test_project_ai_tells_scans_all_chapters(novel):
+    response = novel.client.get(f"/api/v1/writing/projects/{novel.project}/ai-tells", headers=novel.headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    rows = body["chapters"]
+    assert len(rows) == 2
+    assert all(row.get("chapter_id") for row in rows)
+    assert rows[0]["per_1000"] >= rows[1]["per_1000"]
+    assert body["high_count"] >= 1
+    assert rows[0]["labels"]
+
+
+def test_batch_humanize_rewrites_each_chapter(novel, monkeypatch):
+    patch_generation(monkeypatch, novel, HumanizeDraft(content=CLEAN * 8, summary="去味"))
+    user = SimpleNamespace(id=novel.account_id)
+    payload = writing.BatchHumanizeRequest(chapter_ids=[novel.chapter, novel.second])
+    receipt = asyncio.run(writing.batch_humanize(novel.project, payload, user, novel.engine))
+    assert receipt["fixed_count"] == 2 and receipt["failed_count"] == 0
+    assert all(row["total_after"] <= row["total_before"] for row in receipt["chapters"]), receipt["chapters"]
+
+
+def test_batch_humanize_keeps_going_after_one_failure(novel, monkeypatch):
+    async def loader(_loader, chapter_id, *_rest):
+        row = chapter_row(novel) if chapter_id == novel.chapter else _second_row(novel)
+        return {"project": {"id": novel.project}, "world": {"id": 1, "summary": "", "rules": ""},
+                "characters": [], "previous_chapter": None, "chapter": dict(row),
+                "selected_chapters": [dict(row)], "volumes": [], "foreshadows": []}
+
+    async def attach(_engine, _chapter_id, context):
+        return context
+
+    async def attach_facts(_engine, context):
+        return context
+
+    async def fake_generate(role, context, payload):
+        if context["chapter"]["chapter_number"] == 1:
+            raise RuntimeError("模型挂了")
+        return HumanizeDraft(content=CLEAN * 8, summary="去味")
+
+    monkeypatch.setattr(writing, "load_context", loader)
+    monkeypatch.setattr(writing, "attach_chapter_characters", attach)
+    monkeypatch.setattr(writing, "attach_project_facts", attach_facts)
+    monkeypatch.setattr(writing, "generate", fake_generate)
+    user = SimpleNamespace(id=novel.account_id)
+    payload = writing.BatchHumanizeRequest(chapter_ids=[novel.chapter, novel.second])
+    receipt = asyncio.run(writing.batch_humanize(novel.project, payload, user, novel.engine))
+    assert receipt["fixed_count"] == 1 and receipt["failed_count"] == 1
+    assert receipt["warnings"]
+
+def _second_row(novel):
+    with novel.engine.connect() as connection:
+        return connection.execute(select(tables["novel_chapter"]).where(
+            tables["novel_chapter"].c.id == novel.second)).mappings().one()
