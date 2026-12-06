@@ -1000,6 +1000,26 @@ class CharacterReceipt(BaseModel):
     reused_character_ids: list[RowId] = Field(default_factory=list)
     profile_character_ids: list[RowId] = Field(default_factory=list)
 
+class HealthFindingRef(BaseModel):
+    """前端提交的一条体检结论：按章号定位，交给修复角色处理。"""
+
+    kind: str = Field(min_length=1, max_length=40)
+    level: Literal["fix", "advise", "note"] = "advise"
+    chapter: int | None = Field(default=None, ge=0, le=2**32 - 1)
+    chapter_id: RowId | None = None
+    detail: str = Field(min_length=1, max_length=600)
+
+
+class HealthFixRequest(WritingInput):
+    items: list[HealthFindingRef] = Field(min_length=1, max_length=20)
+
+
+class HealthFixDraft(Generated):
+    """按体检结论修复后的整章正文 + 本次改了什么。"""
+
+    content: str = Field(min_length=100, max_length=30000)
+    notes: list[str] = Field(default_factory=list, max_length=10)
+
 class HumanizeChange(Generated):
     """一处改动的对照：原句、改后、原因。"""
 

@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import httpx
 from api.ai_tells import scan, summary_line
+from api.writing_schemas import HealthFindingRef, HealthFixRequest
 from agents.humanizer_skills import humanizer_prompt
 from math import ceil
 from urllib.parse import quote
@@ -2069,3 +2070,81 @@ async def start_humanize(chapter_id: RowId, payload: HumanizeRequest, user: Curr
         title="减弱 AI 痕迹", project_id=project_id, resource_id=chapter_id,
         request={"chapter_id": chapter_id, "strength": payload.strength, "model": payload.model},
         operation=lambda: humanize_chapter_text(chapter_id, payload, user, engine)).summary()
+
+
+# 体检里能交给模型按章修的结论类型；章号连续性这类跨章结构问题不自动修。
+FIXABLE_HEALTH_KINDS = {"quote", "words", "summary", "fact", "voice", "ending", "rhythm",
+                        "dialogue", "repeats", "shape"}
+
+
+def load_chapter_summaries(engine, project_id: int, chapter_ids) -> dict:
+    chapter = tables["novel_chapter"]
+    statement = select(chapter.c.id, chapter.c.chapter_number, chapter.c.title).where(
+        chapter.c.project_id == project_id, chapter.c.id.in_(list(chapter_ids)))
+    with engine.connect() as connection:
+        return {int(row["id"]): dict(row) for row in connection.execute(statement).mappings()}
+
+
+async def fix_health_findings(project_id: int, payload, user: CurrentAccount, engine: Database) -> dict:
+    grouped, warnings = {}, []
+    for item in payload.items:
+        if item.kind not in FIXABLE_HEALTH_KINDS:
+            warnings.append(f"第 {item.chapter or ''} 章的「{item.kind}」暂不支持自动修复")
+            continue
+        if item.chapter_id is None:
+            warnings.append("有结论缺少章节定位，已跳过；请重新体检后再修")
+            continue
+        grouped.setdefault(int(item.chapter_id), []).append(item)
+    if not grouped:
+        raise HTTPException(422, "没有可自动修复的结论")
+    rows = await run_in_threadpool(load_chapter_summaries, engine, project_id, grouped)
+    results, failed = [], 0
+    for chapter_id, items in grouped.items():
+        row = rows.get(chapter_id)
+        if row is None:
+            failed += 1
+            warnings.append("有结论指向的章节已不存在，已跳过")
+            continue
+        number = row["chapter_number"]
+        emit_generation_event("status", message=f"正在修复第 {number} 章（{len(items)} 条结论）…")
+        try:
+            if all(item.kind == "summary" for item in items):
+                # 只缺事后摘要时直接补摘要，不重写正文。
+                await refresh_chapter_summary(chapter_id, payload, user, engine)
+                results.append({"chapter_id": chapter_id, "chapter_number": number,
+                                "title": row.get("title") or "", "word_count": 0,
+                                "notes": ["已补生成事后摘要"]})
+                continue
+            context = await load_context(chapter_context, chapter_id, False, True)
+            context = await attach_chapter_characters(engine, chapter_id, context)
+            context = await attach_project_facts(engine, context)
+            context["health_issues"] = [{"kind": item.kind, "level": item.level,
+                                        "detail": item.detail} for item in items]
+            artifact = await generate(agents.HEALTH_FIX, context, WritingInput(
+                instruction=payload.instruction, model=payload.model))
+            receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id,
+                                              artifact.content, context["chapter"])
+            results.append({"chapter_id": chapter_id, "chapter_number": number,
+                            "title": row.get("title") or "", "word_count": receipt.word_count,
+                            "notes": list(artifact.notes)})
+        except HTTPException as exc:
+            failed += 1
+            warnings.append(f"第 {number} 章：{exc.detail}")
+        except Exception:
+            logger.exception("体检修复失败：项目=%s，章节=%s", project_id, chapter_id)
+            failed += 1
+            warnings.append(f"第 {number} 章：修复过程异常，原文未改")
+    return {"project_id": project_id, "fixed_count": len(results), "failed_count": failed,
+            "chapters": results, "warnings": warnings[:10]}
+
+
+@router.post("/projects/{project_id}/health/fixes/tasks", status_code=202,
+             summary="按体检结论 AI 修复对应章节")
+async def start_health_fix(project_id: RowId, payload: HealthFixRequest, user: CurrentAccount,
+                           engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"health-fix:{project_id}:{uuid4().hex}", kind="health_fix",
+        title=f"体检修复 · {len(payload.items)} 条", project_id=project_id,
+        request={"items": [item.model_dump() for item in payload.items]},
+        operation=lambda: fix_health_findings(project_id, payload, user, engine)).summary()

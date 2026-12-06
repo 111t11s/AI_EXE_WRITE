@@ -19,7 +19,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
-                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft)
+                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -284,6 +284,20 @@ DRAFT_REWRITE = WritingRole(
     "人物正文进展由独立分析任务处理，不要在正文结果中输出 character_updates。"
     + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
+)
+HEALTH_FIX = WritingRole(
+    "小说体检修复编辑",
+    "按资料里的 health_issues（程序体检发现的本章问题）重写 chapter.content，返回完整新正文。" +
+    "只改与这些问题相关的句子、段落、标点和章节收尾；其余情节、人物、设定、视角、因果、伏笔、"
+    "人名、数字、时间、地点一律保留，不新增或删除剧情，不改变结局与人物关系。" +
+    "问题类型对应处理：引号不配对着补全对话标点；字数不足时补场景细节和动作反应（不新增关键情节）；"
+    "章末钩子形态问题就调整最后一段的收束方式；节奏/对话占比问题就调整叙述与对话的配比；"
+    "重复短语就换说法；事实矛盾就以资料里的既有事实为准改正文（不能改设定去迁就正文）；"
+    "人物声音问题就按人物档案里的说话方式改对话。" +
+    "修完逐条核对：问题是否解决、有没有误改无关内容。" +
+    "只返回 HealthFixDraft JSON：content 是完整新正文，notes 写每条问题怎么改的（最多 10 条）；"
+    "不写评语、不写章节标题、不输出 character_updates。",
+    HealthFixDraft, CHAPTER_TOOLS,
 )
 HUMANIZE = WritingRole(
     "小说正文去 AI 味编辑",

@@ -122,7 +122,7 @@ const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'],
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
-      : kind === 'plan_chapter' ? 'plan' : kind === 'draft_chapter' || kind === 'humanize' ? 'draft' : kind;
+      : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'health_fix'].includes(kind) ? 'draft' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
   if (projectId === 'all') return '全部书籍';
@@ -866,6 +866,15 @@ function renderTaskResult(job, result) {
         element('blockquote', {class: 'prose consistency-quote'}, row.before),
         prose(row.after), row.reason ? muted(row.reason) : null)),
       result?.summary ? muted(result.summary) : null)));
+  }
+  else if (job.kind === 'health_fix') {
+    content.push(panel('体检修复结果', stack(
+      element('div', {class: 'hero-meta'}, pill(`修复 ${result?.fixed_count ?? 0} 章`),
+        pill(`失败 ${result?.failed_count ?? 0}`, (result?.failed_count ?? 0) > 0)),
+      ...(result?.chapters || []).map(row => element('section', {class: 'analysis-technique'},
+        element('h3', {}, `第 ${row.chapter_number} 章 ${row.title || ''}`),
+        ...(row.notes || []).map(note => prose(`· ${note}`)))),
+      ...(result?.warnings || []).map(text => muted(text)))));
   }
   else if (job.kind === 'plan_chapter') {
     const entry = (result && result.entry) || {};
@@ -3927,6 +3936,31 @@ async function healthJumpToChapter(row) {
   await loadChapter(row.chapter_id);
 }
 
+const healthFixableKinds = new Set(['quote', 'words', 'summary', 'fact', 'voice', 'ending',
+  'rhythm', 'dialogue', 'repeats', 'shape']);
+
+async function healthRepair(rows) {
+  const items = (rows || []).filter(row => row.chapter_id && healthFixableKinds.has(row.kind))
+    .map(row => ({kind: row.kind, level: row.level, chapter: row.chapter,
+      chapter_id: row.chapter_id, detail: row.detail}));
+  if (!items.length) {
+    notify('选中的结论没有可自动修复的章节问题。', 'error');
+    return;
+  }
+  setBusy('正在提交体检修复…');
+  try {
+    const job = await post(`/writing/projects/${state.project.id}/health/fixes/tasks`,
+      {items: items.slice(0, 20)});
+    recordJob(job);
+    notify(`已提交 ${items.length} 条结论的 AI 修复，完成后回体检页重新体检即可核对。`);
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交修复失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
 function healthPage() {
   if (state.healthLoading && !state.healthReport) {
     return panel('全书体检 · 确定性检查', muted('正在做确定性检查…'));
@@ -3987,6 +4021,8 @@ function healthPage() {
         }}),
       pill(healthLevelNames[row.level] || row.level, row.level !== 'note'),
       row.chapter ? button(`第 ${row.chapter} 章`, () => healthJumpToChapter(row), 'secondary', !row.chapter_id) : null,
+      row.chapter_id && healthFixableKinds.has(row.kind)
+        ? button('AI 修复', () => healthRepair([row]), 'secondary', state.busy) : null,
       button(state.healthIgnored.has(healthRowKey(row)) ? '取消已处理' : '标记已处理',
         () => toggleHealthDone(row), 'secondary')),
     prose(`${row.chapter ? `第 ${row.chapter} 章 · ` : ''}${row.detail}`)));
@@ -4026,6 +4062,8 @@ function healthPage() {
             render();
           }, 'secondary'),
           button('取消选择', () => { selected.clear(); render(); }, 'secondary'),
+          button('AI 修复选中', () => healthRepair(
+            (report.findings || []).filter(row => selected.has(healthRowKey(row)))), 'primary', state.busy),
           button('标记选中已处理', () => {
             for (const key of selected) state.healthIgnored.add(key);
             selected.clear();
