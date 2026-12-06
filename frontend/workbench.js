@@ -44,7 +44,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
-  modelOptions: [], modelChoice: savedModelChoice(), thinking: savedThinking(), healthReport: null,
+  healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
+  healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
@@ -2382,7 +2383,10 @@ async function openProject(projectId, options = {}) {
     volumeError: null, projectLoading: true, projectError: null, projectStats: null,
     characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false, characterOutlineId: preserveView ? options.characterOutlineId ?? null : null,
     consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
-    volumeIndex: null, consistencyReport: null});
+    volumeIndex: null, consistencyReport: null,
+    healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false,
+    healthSelected: new Set(), healthIgnored: new Set(),
+    healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true}});
   notify();
   renderLibrary();
   render();
@@ -2426,7 +2430,7 @@ function selectedRow(label, sub, isCurrent, click) {
 }
 
 function hero(project, compact = false) {
-  const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对'};
+  const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
@@ -2452,6 +2456,7 @@ const projectPages = [
   ['characters', '角色档案', '人物与阶段记录'],
   ['outline', '章节大纲', '分卷、剧情节点与规划'],
   ['chapters', '正文创作', '章节目录与正文编辑'],
+  ['health', '全书体检', '筛选检查项并逐条处理'],
   ['consistency', '一致性核对', '检查正文与设定衔接'],
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
@@ -2474,7 +2479,7 @@ function renderProjectNavigation() {
     `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`))));
   nav.replaceChildren(element('p', {class: 'project-navigation-label'}, '当前作品'),
     switcher,
-    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (page !== 'consistency' || !importedBook())).map(([page, title, description]) =>
+    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'health'].includes(page))).map(([page, title, description]) =>
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
@@ -2626,7 +2631,7 @@ function renderToplineAction() {
     ? mutationButton(hasStyleBaseline() ? '文风基准 ✓' : '生成文风基准', styleBaselineDialog, 'secondary',
       state.busy || state.worlds.length !== 1)
     : null;
-  const health = onChapters && !importedBook() ? mutationButton('全书体检', loadHealthReport, 'secondary', state.busy) : null;
+  const health = onChapters ? button('全书体检', () => activate('health'), 'secondary', state.busy) : null;
   // 小说拆解并入作品：这是导入作品唯一开放的功能，用普通 button 保证始终可见。
   const digest = onChapters ? button('拆解所选章节', rangeAnalysisDialog, 'secondary', state.busy) : null;
   slot.hidden = !batch && !digest;
@@ -2749,6 +2754,7 @@ function render() {
     button('重试', () => openProject(state.project.id)));
   else if (state.tab === 'outline') content = outlineView();
   else if (state.tab === 'chapters') content = chapterView();
+  else if (state.tab === 'health') content = healthPage();
   else if (state.tab === 'characters') content = characterView();
   else if (state.tab === 'consistency') content = consistencyView();
   else if (state.tab === 'foreshadows') content = foreshadowView();
@@ -2768,6 +2774,7 @@ async function activate(tab) {
   }
   if (tab === 'outline' && !state.outline && state.outlines[0]) await loadOutline(state.outlines[0].id);
   if (tab === 'chapters' && !state.page && !state.chapterLoading) await loadChapters();
+  if (tab === 'health' && !state.healthReport && !state.healthLoading) await loadHealthReport();
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
   if (tab === 'consistency' && !state.consistencyPage && !state.consistencyLoading) await loadConsistencyChapters();
   if (tab === 'foreshadows' && !state.foreshadowLoading) await loadForeshadows(state.foreshadowPage?.page || 1);
@@ -3852,52 +3859,202 @@ function chapterView() {
     list,
     paging);
   return element('div', {class: 'chapter-page'},
-    state.healthReport ? healthView(state.healthReport) : null,
     element('div', {class: 'chapter-layout'}, side, chapterReaderPane()));
 }
 
 const healthLevelNames = {fix: '必须处理', advise: '建议核对', note: '提示', pass: '通过'};
 
-function healthView(report) {
-  const stats = report.stats || {};
-  const findings = (report.findings || []).slice(0, 60);
-  const diff = state.healthDiff;
-  const snapshots = state.healthSnapshots || [];
-  const delta = diff?.stats_delta || {};
-  return panel('全书体检 · 确定性检查', stack(
-    element('div', {class: 'hero-meta'},
-      pill(`章节 ${stats.chapters ?? 0} 章`), pill(`已写 ${stats.written ?? 0} 章`),
-      pill(`总字 ${Number(stats.words || 0).toLocaleString()}`), pill(`中位 ${Number(stats.median || 0).toLocaleString()} 字`),
-      stats.consistency_checked_at
-        ? pill(`已并入一致性核对 ${String(stats.consistency_checked_at).slice(0, 16).replace('T', ' ')}`)
-        : null,
-      pill(`对话占比 ${stats.dialogue ?? 0}%`),
-      diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
-        delta.words < 0) : null),
-    element('div', {class: 'health-checks'}, ...(report.checks || []).map(check =>
-      element('span', {class: `health-check level-${check.level}`},
-        `${check.name}${check.count ? ` ${check.count}` : ''} · ${healthLevelNames[check.level] || check.level}`))),
-    diff ? element('div', {class: 'hero-meta'},
-      pill(`新出现 ${diff.added_count} 条`, diff.added_count > 0),
-      pill(`已解决 ${diff.resolved_count} 条`)) : null,
-    findings.length
-      ? element('div', {class: 'health-findings'}, ...findings.map(row =>
-        element('div', {class: `report-issue level-${row.level}`},
-          pill(healthLevelNames[row.level] || row.level, row.level !== 'note'),
-          prose(`${row.chapter ? `第 ${row.chapter} 章 · ` : ''}${row.detail}`))))
-      : prose('没有发现问题。'),
-    snapshots.length ? details(['历史快照', snapshots.slice(0, 8).map(row =>
-      `${row.created_at?.slice(0, 16).replace('T', ' ') || ''} · ${row.written}/${row.chapters} 章 · ` +
-      `${Number(row.words || 0).toLocaleString()} 字 · 必须 ${row.fix_count} / 建议 ${row.advise_count} / 提示 ${row.note_count}`).join('\n')]) : null,
-  ), '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语、自报数字、形态标注），不评价文笔。',
-  element('div', {class: 'hero-meta'},
-    button('保存快照并对比', saveHealthSnapshot, 'primary', state.busy),
-    button('导出 Markdown', () => downloadHealthReport('md'), 'secondary', state.busy),
-    button('导出 JSON', () => downloadHealthReport('json'), 'secondary', state.busy),
-    button('刷新历史', loadHealthHistory, 'secondary', state.busy),
-    button('关闭体检', () => { state.healthReport = null; state.healthDiff = null; render(); }, 'secondary')));
+function healthRowKey(row) {
+  return `${row.kind}|${row.chapter ?? ''}|${String(row.detail || '').slice(0, 80)}`;
 }
 
+function healthStorageKey() {
+  return state.project ? `aitxt.healthIgnored.${state.project.id}` : 'aitxt.healthIgnored';
+}
+
+function loadHealthIgnored() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(healthStorageKey()) || '[]'));
+  } catch {
+    return new Set();
+  }
+}
+
+function saveHealthIgnored() {
+  try {
+    localStorage.setItem(healthStorageKey(), JSON.stringify([...state.healthIgnored]));
+  } catch {
+    // 本地存储不可用时只在本次会话里生效。
+  }
+}
+
+function toggleHealthDone(row) {
+  const key = healthRowKey(row);
+  if (state.healthIgnored.has(key)) state.healthIgnored.delete(key);
+  else state.healthIgnored.add(key);
+  saveHealthIgnored();
+  render();
+}
+
+function setHealthFilter(patch) {
+  Object.assign(state.healthFilter, patch);
+  render();
+}
+
+function healthVisibleRows(report) {
+  const filter = state.healthFilter || {};
+  const from = Number(filter.from) || 0;
+  const to = Number(filter.to) || 0;
+  const keyword = String(filter.q || '').trim();
+  return (report.findings || []).filter(row => {
+    if (filter.level && filter.level !== 'all' && row.level !== filter.level) return false;
+    if (filter.kind && filter.kind !== 'all' && row.kind !== filter.kind) return false;
+    if (filter.unhandled !== false && state.healthIgnored.has(healthRowKey(row))) return false;
+    if (from && (row.chapter || 0) < from) return false;
+    if (to && (row.chapter || 0) > to) return false;
+    if (keyword && !String(row.detail || '').includes(keyword) &&
+        !String(row.title || '').includes(keyword)) return false;
+    return true;
+  });
+}
+
+async function healthJumpToChapter(row) {
+  if (!row.chapter_id) {
+    notify('这条结论没有对应章节，无法跳转。', 'error');
+    return;
+  }
+  await activate('chapters');
+  await loadChapter(row.chapter_id);
+}
+
+function healthPage() {
+  if (state.healthLoading && !state.healthReport) {
+    return panel('全书体检 · 确定性检查', muted('正在做确定性检查…'));
+  }
+  const report = state.healthReport;
+  if (!report) {
+    return panel('全书体检 · 确定性检查', stack(
+      muted('还没有体检结果。体检只做可复现的统计，不调用模型。'),
+      actions(button('开始体检', loadHealthReport, 'primary', state.healthLoading))));
+  }
+  const stats = report.stats || {};
+  const diff = state.healthDiff;
+  const delta = diff?.stats_delta || {};
+  const filter = state.healthFilter || {};
+  const rows = healthVisibleRows(report);
+  const total = (report.findings || []).length;
+  const done = (report.findings || []).filter(row => state.healthIgnored.has(healthRowKey(row))).length;
+  const byLevel = {fix: 0, advise: 0, note: 0};
+  for (const row of rows) if (byLevel[row.level] !== undefined) byLevel[row.level] += 1;
+  const checks = report.checks || [];
+  const kinds = checks.filter(check => check.count > 0);
+
+  const levelChoices = [['all', '全部级别'], ['fix', '必须处理'], ['advise', '建议核对'], ['note', '提示']];
+  const levelSelect = element('select', {class: 'health-filter-select', 'aria-label': '按级别筛选',
+    change: event => setHealthFilter({level: event.target.value})},
+  ...levelChoices.map(([value, label]) => element('option', {value, selected: (filter.level || 'all') === value},
+    `${label}${value === 'all' ? '' : `（${byLevel[value] ?? 0}）`}`)));
+
+  const kindSelect = element('select', {class: 'health-filter-select', 'aria-label': '按检查项筛选',
+    change: event => setHealthFilter({kind: event.target.value})},
+  element('option', {value: 'all', selected: (filter.kind || 'all') === 'all'}, '全部检查项'),
+  ...kinds.map(check => element('option', {value: check.key, selected: filter.kind === check.key},
+    `${check.name}（${check.count}）`)));
+
+  const search = element('input', {class: 'health-filter-input', placeholder: '搜索结论关键词，回车应用',
+    value: filter.q || '', maxlength: 60,
+    keydown: event => { if (event.key === 'Enter') setHealthFilter({q: event.target.value}); },
+    change: event => setHealthFilter({q: event.target.value})});
+  const fromInput = element('input', {class: 'health-filter-input health-filter-number', type: 'number',
+    min: 1, placeholder: '起始章', value: filter.from || '',
+    change: event => setHealthFilter({from: event.target.value})});
+  const toInput = element('input', {class: 'health-filter-input health-filter-number', type: 'number',
+    min: 1, placeholder: '结束章', value: filter.to || '',
+    change: event => setHealthFilter({to: event.target.value})});
+  const unhandled = element('label', {class: 'health-filter-check'},
+    element('input', {type: 'checkbox', checked: filter.unhandled !== false,
+      change: event => setHealthFilter({unhandled: event.target.checked})}),
+    '只看未处理');
+
+  const selected = state.healthSelected || new Set();
+  const list = rows.slice(0, 200).map(row => element('div', {class: `report-issue level-${row.level}`},
+    element('div', {class: 'health-issue-head'},
+      element('input', {type: 'checkbox', checked: selected.has(healthRowKey(row)),
+        'aria-label': '选中这条结论',
+        change: event => {
+          if (event.target.checked) selected.add(healthRowKey(row));
+          else selected.delete(healthRowKey(row));
+        }}),
+      pill(healthLevelNames[row.level] || row.level, row.level !== 'note'),
+      row.chapter ? button(`第 ${row.chapter} 章`, () => healthJumpToChapter(row), 'secondary', !row.chapter_id) : null,
+      button(state.healthIgnored.has(healthRowKey(row)) ? '取消已处理' : '标记已处理',
+        () => toggleHealthDone(row), 'secondary')),
+    prose(`${row.chapter ? `第 ${row.chapter} 章 · ` : ''}${row.detail}`)));
+
+  return stack(
+    panel('全书体检 · 确定性检查', stack(
+      element('div', {class: 'hero-meta'},
+        pill(`章节 ${stats.chapters ?? 0} 章`), pill(`已写 ${stats.written ?? 0} 章`),
+        pill(`总字 ${Number(stats.words || 0).toLocaleString()}`),
+        pill(`中位 ${Number(stats.median || 0).toLocaleString()} 字`),
+        stats.consistency_checked_at
+          ? pill(`已并入一致性核对 ${String(stats.consistency_checked_at).slice(0, 16).replace('T', ' ')}`)
+          : null,
+        pill(`对话占比 ${stats.dialogue ?? 0}%`),
+        diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
+          delta.words < 0) : null),
+      element('div', {class: 'health-checks'}, ...[['all', '全部检查项']].concat(
+        checks.map(check => [check.key, `${check.name}${check.count ? ` ${check.count}` : ''}`]))
+        .map(([key, label]) => element('button', {type: 'button',
+          class: `health-check level-${key === 'all' ? 'pass' : (checks.find(check => check.key === key)?.level || 'pass')}`,
+          'aria-current': (filter.kind || 'all') === key,
+          click: () => setHealthFilter({kind: key})}, label))),
+      element('div', {class: 'health-filter-bar'},
+        levelSelect, kindSelect, search, fromInput, toInput, unhandled,
+        button('重置筛选', () => setHealthFilter({level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true}),
+          'secondary')),
+      element('div', {class: 'hero-meta'},
+        pill(`当前 ${rows.length} 条`), pill(`必须处理 ${byLevel.fix}`), pill(`建议 ${byLevel.advise}`),
+        pill(`提示 ${byLevel.note}`), pill(`已处理 ${done}`, true), pill(`共 ${total} 条`)),
+      diff ? element('div', {class: 'hero-meta'},
+        pill(`新出现 ${diff.added_count} 条`, diff.added_count > 0),
+        pill(`已解决 ${diff.resolved_count} 条`)) : null,
+      rows.length ? stack(
+        element('div', {class: 'health-bulk'},
+          button('全选当前结果', () => {
+            for (const row of rows.slice(0, 200)) selected.add(healthRowKey(row));
+            render();
+          }, 'secondary'),
+          button('取消选择', () => { selected.clear(); render(); }, 'secondary'),
+          button('标记选中已处理', () => {
+            for (const key of selected) state.healthIgnored.add(key);
+            selected.clear();
+            saveHealthIgnored();
+            render();
+          }, 'secondary'),
+          button('取消选中已处理', () => {
+            for (const key of selected) state.healthIgnored.delete(key);
+            selected.clear();
+            saveHealthIgnored();
+            render();
+          }, 'secondary')),
+        element('div', {class: 'health-findings'}, ...list),
+        rows.length > 200 ? muted(`当前筛选共 ${rows.length} 条，只显示前 200 条；用筛选缩小范围。`) : null)
+        : prose('当前筛选下没有结论。')),
+      '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语、自报数字、形态标注、事实矛盾、人物声音、一致性核对），不评价文笔。「标记已处理」只记在这台浏览器里，不会改动作品数据。',
+      element('div', {class: 'hero-meta'},
+        button('保存快照并对比', saveHealthSnapshot, 'primary', state.busy),
+        button('导出 Markdown', () => downloadHealthReport('md'), 'secondary', state.busy),
+        button('导出 JSON', () => downloadHealthReport('json'), 'secondary', state.busy),
+        button('重新体检', loadHealthReport, 'secondary', state.healthLoading || state.busy),
+        button('刷新历史', loadHealthHistory, 'secondary', state.busy))),
+    (state.healthSnapshots || []).length ? panel('历史快照', stack(
+      ...(state.healthSnapshots || []).slice(0, 10).map(row => element('div', {class: 'health-snapshot-row'},
+        element('strong', {}, row.created_at?.slice(0, 16).replace('T', ' ') || '未记录时间'),
+        muted(`${row.written}/${row.chapters} 章 · ${Number(row.words || 0).toLocaleString()} 字 · ` +
+          `必须 ${row.fix_count} / 建议 ${row.advise_count} / 提示 ${row.note_count}`))))) : null
+  );
+}
 async function saveHealthSnapshot() {
   if (!state.project || state.busy) return;
   setBusy('正在保存体检快照…');
@@ -3944,8 +4101,10 @@ async function downloadHealthReport(format = 'md') {
 }
 
 async function loadHealthReport() {
-  if (!state.project || state.busy) return;
-  setBusy('正在做全书体检…');
+  if (!state.project || state.healthLoading) return;
+  state.healthLoading = true;
+  state.healthIgnored = loadHealthIgnored();
+  render();
   try {
     const report = await api(`/writing/projects/${state.project.id}/health`);
     state.healthReport = report;
@@ -3953,7 +4112,7 @@ async function loadHealthReport() {
   } catch (error) {
     notify(`全书体检失败：${error.message}`, 'error');
   } finally {
-    setBusy();
+    state.healthLoading = false;
     render();
   }
 }

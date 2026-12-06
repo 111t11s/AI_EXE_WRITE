@@ -559,6 +559,7 @@ description: <中文一句话>
 - 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。原「小说拆解」入口已移除，拆解能力并入作品：正文创作工具条的「拆解所选章节」（`rangeAnalysisDialog()`）按章节区间出五维报告，结果直接进技法库与拆解历史。
 - 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放「拆解分析」**：`importedBook()` 让 `mutationButton` 全部返回 null，正文页只留「拆解所选章节」，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
 - 章节规划弹窗的「本次规划章数」留空按分卷字数预算，填写则按指定章数逐章规划（自建作品的续写 N 章用它）；导入作品被上面的限制拦住，不走这条路径。
+- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「标记已处理」（存本机 `localStorage`，不动作品数据）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上）、批量勾选标记；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
 - 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检结果以整页面板显示在章节两栏上方（`healthView()`），面板底部有「保存快照并对比 / 导出 Markdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
 - 章节右栏顶部显示「章节规划」；有 `actual_summary` 时多一块「事后摘要（下一章据此承接）」。操作行有「生成事后摘要」按钮（`POST /writing/chapters/{id}/summary/tasks`），完成后自动刷新章节列表；审读结果里先列机器检查（`check.level === 'fix'` 显示"必须处理"）。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文/核对页时自动补齐。

@@ -369,6 +369,12 @@ def build_health_report(chapters, characters, minimum: int | None = None, consis
                          "detail": f"最高频「{repeats[0]['phrase']}」出现 {repeats[0]['count']} 次；"
                                    "若没有递进新义，按文风基准应收敛。"})
 
+    # 给每条结论补上章节 ID，前端「跳到本章」才能直接定位。
+    chapter_ids = {row["chapter_number"]: row.get("id") for row in chapters if row.get("id") is not None}
+    for finding in findings:
+        number = finding.get("chapter")
+        if number is not None:
+            finding["chapter_id"] = chapter_ids.get(number)
     findings.sort(key=lambda row: (LEVEL_ORDER[row["level"]], row["chapter"] or 10 ** 9))
     checks = []
     for key, name in CHECK_NAMES:

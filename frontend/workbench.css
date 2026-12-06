@@ -578,8 +578,21 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .health-check.level-pass{border-color:#9dc39d;background:#f2fbf2;color:#3f7a45}
 .health-check.level-fix{border-color:#d89494;background:#fff5f5;color:#a33f3f}
 .health-check.level-advise{border-color:#d9c48a;background:#fffbf0;color:#8a6a25}
-.health-findings{display:flex;flex-direction:column;gap:8px;max-height:340px;overflow:auto}
+.health-findings{display:flex;flex-direction:column;gap:8px;max-height:none;overflow:visible}
 .health-findings .report-issue{padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+/* 体检页：筛选栏、批量操作、单条结论 */
+button.health-check{cursor:pointer;font-family:inherit;transition:border-color .15s,background .15s}
+button.health-check[aria-current="true"]{border-color:var(--green);background:#eef4e8;color:#2f5a33;box-shadow:inset 0 0 0 1px #7aa06f55}
+.health-filter-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 0}
+.health-filter-select,.health-filter-input{min-height:34px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:.82rem;font-family:inherit}
+.health-filter-number{width:92px}
+.health-filter-check{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--muted);white-space:nowrap}
+.health-filter-check input{width:15px;height:15px;margin:0;accent-color:var(--green)}
+.health-bulk{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 10px}
+.health-issue-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:6px}
+.health-issue-head .pill{margin:0}
+.health-snapshot-row{display:flex;flex-wrap:wrap;gap:10px;align-items:baseline;padding:8px 0;border-bottom:1px solid var(--line)}
+.health-snapshot-row:last-child{border-bottom:0}
 
 /* 弹窗里的复选框字段 */
 .control-checkbox{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted)}

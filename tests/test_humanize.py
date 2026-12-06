@@ -22,9 +22,23 @@ PROJECT = dict(title="去味测试", genre="都市", setting="现代都市", ton
                protagonist_goal="查清旧案")
 AI_ISH = ("他缓缓走进院子。不是害怕，而是不甘。\n\n眼中闪过一丝慌乱，嘴角勾起一抹笑意。\n\n"
           "仿佛一切都慢了下来。\n\n这一刻，他明白了。\n\n总之，事情不会就这样结束。\n")
-CLEAN = ("他推门进院，把伞靠在墙边。灶上还温着粥。\n\n"
+CLEAN = ("雨停时，院墙上的水还在往下滴。\n\n"
+         "他把伞靠在门边，脱下湿透的外套，顺手搭在椅背上。\n\n"
+         "灶台还温着，锅里留着半碗粥。他端起来，坐在门槛上喝完，把碗放回灶沿。\n\n"
+         "阿婆在里屋问了一句，他应了声，没说自己刚从哪儿回来。\n\n"
+         "院外有人挑着担子走过，竹扁担吱呀作响，声音渐渐远了。\n\n"
+         "屋檐下的水珠一颗颗砸在石阶上，溅起细小的水花。\n\n"
          "「回来了？」阿婆隔着门问。\n\n"
-         "「嗯。」他把湿鞋踢到门槛外，坐下喝粥。\n")
+         "「嗯。」他把湿鞋踢到门槛外。\n\n"
+         "「灶上有粥，自己盛。」\n\n"
+         "「知道了。」他没抬头。\n\n"
+         "「明天还去码头？」阿婆又问。\n\n"
+         "「去。」他答得很快。\n\n"
+         "他把碗放回灶沿，走到院中，抬头看了一会儿天。\n\n"
+         "云散了，月亮出来，照在湿漉漉的石板上。\n\n"
+         "他站着没动，直到屋里传来阿婆的咳嗽声，才转身回屋，把门闩好。\n\n"
+         "屋里没点灯，他摸黑躺下，把那只旧木盒放在枕边。\n\n"
+         "他把木盒往里推了推，合上眼。\n")
 
 
 @pytest.fixture
@@ -93,7 +107,7 @@ def test_humanize_rewrites_and_reports_counts(novel, monkeypatch):
     assert receipt["tells_before"]["total"] > receipt["tells_after"]["total"]
     assert receipt["changes"][0]["kind"] == "对比句"
     assert "AI 痕迹从" in receipt["warning"]
-    assert chapter_row(novel)["content"].startswith("他推门进院")
+    assert chapter_row(novel)["content"].startswith("雨停时")
 
 
 def test_humanize_can_be_previewed_without_model(novel):

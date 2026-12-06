@@ -1,4 +1,4 @@
-﻿"""全书确定性体检：章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语。"""
+"""全书确定性体检：章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语。"""
 
 from api.novel_health import (build_health_report, dialogue_ratio, numbering_issues, presence_gaps,
                               repeated_phrases, rhythm_flags)
@@ -81,3 +81,14 @@ def test_report_serializes_stats_and_checks():
     assert report["checks"] and {"key", "name", "level", "count"} <= set(report["checks"][0])
     assert isinstance(report["stats"]["words"], int)
     assert "presence" in report
+
+
+def test_findings_carry_chapter_id_for_jump():
+    chapters = [{"id": 7, "chapter_number": 1, "title": "第 1 章", "content": "正文" * 300,
+                 "word_count": 600, "actual_summary": "", "status": "draft"},
+                {"id": 8, "chapter_number": 2, "title": "第 2 章", "content": "正文" * 300,
+                 "word_count": 600, "actual_summary": "", "status": "draft"}]
+    report = build_health_report(chapters, [])
+    with_chapter = [row for row in report["findings"] if row.get("chapter")]
+    assert with_chapter and all(row.get("chapter_id") in {7, 8} for row in with_chapter)
+    assert {row["chapter_id"] for row in with_chapter} == {7, 8}
