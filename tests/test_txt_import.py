@@ -80,7 +80,7 @@ def test_parse_real_novel_file():
     assert parsed["author"] == "宅猪"
     assert "大墟的祖训" in parsed["intro"] and "书友群" not in parsed["intro"]
     assert parsed["chapter_count"] == 9
-    assert any("缺第 5 章" in warning for warning in parsed["warnings"])
+    assert any("缺 1 章" in warning and "5" in warning for warning in parsed["warnings"])
     assert parsed["total_chars"] > 20000
     numbers = [row["chapter_number"] for row in parsed["volumes"][0]["chapters"]]
     assert numbers == [1, 2, 3, 4, 6, 7, 8, 9, 10]
@@ -159,3 +159,47 @@ def test_import_rejects_text_without_chapters(client_account):
         "filename": "x.txt", "text": "只有一段没有章节的文本。"}, headers=client_account.headers)
     assert response.status_code == 422
     assert "第 X 章" in response.json()["detail"]
+
+
+def test_zero_chapter_is_renumbered_instead_of_500(client_account):
+    text = "书\n第0章 序\n序正文\n第1章 一\n正文一\n第2章 二\n正文二\n"
+    response = client_account.client.post("/api/v1/writing/imports", json={
+        "filename": "x.txt", "text": text}, headers=client_account.headers)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["chapter_count"] == 3
+    assert any("重排" in warning for warning in body["warnings"])
+    chapters = client_account.client.get("/api/v1/chapters", params={
+        "project_id": body["project_id"], "limit": 20}, headers=client_account.headers).json()["items"]
+    assert [row["chapter_number"] for row in chapters] == [1, 2, 3]
+
+
+def test_duplicate_chapter_numbers_are_renumbered(client_account):
+    text = "书\n第1章 一\n正文一\n第2章 二\n正文二\n第2章 重复\n正文重复\n第3章 三\n正文三\n"
+    response = client_account.client.post("/api/v1/writing/imports", json={
+        "filename": "x.txt", "text": text}, headers=client_account.headers)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["chapter_count"] == 4
+    numbers = [row["chapter_number"] for row in client_account.client.get(
+        "/api/v1/chapters", params={"project_id": body["project_id"], "limit": 20},
+        headers=client_account.headers).json()["items"]]
+    assert numbers == sorted(set(numbers)) and len(numbers) == 4
+
+
+def test_control_characters_are_stripped(client_account):
+    text = "书\n第1章 一\n正文一\x00带控制符\n第2章 二\n正文二\n"
+    response = client_account.client.post("/api/v1/writing/imports", json={
+        "filename": "x.txt", "text": text}, headers=client_account.headers)
+    assert response.status_code == 201, response.text
+    chapters = client_account.client.get("/api/v1/chapters", params={
+        "project_id": response.json()["project_id"], "limit": 5}, headers=client_account.headers).json()["items"]
+    assert "\x00" not in chapters[0]["content"]
+
+
+def test_preview_warnings_are_capped():
+    text = "书\n第1章 一\n正文一\n第900章 跳\n正文\n第901章 二\n正文二\n"
+    parsed = parse_novel(text, "x.txt")
+    summary = summarize(parsed)
+    assert len(summary["warnings"]) <= 4
+    assert all(len(warning) <= 160 for warning in summary["warnings"])

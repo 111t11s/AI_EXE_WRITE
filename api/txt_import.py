@@ -128,6 +128,13 @@ def clean_body(lines: list[str]) -> str:
     return "\n".join(cleaned)
 
 
+CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def sanitize_text(value: str) -> str:
+    """去掉 NUL 等控制字符：它们在 MySQL utf8mb4 里会直接让整批写入失败。"""
+    return CONTROL_CHARS.sub("", (value or "").replace("\ufffd", ""))
+
 def text_length(text: str) -> int:
     """与正文保存一致：非空白字符数。"""
     return sum(not character.isspace() for character in text or "")
@@ -242,11 +249,15 @@ def parse_novel(text: str, filename: str = "") -> dict:
     expected = list(range(min(numbers), max(numbers) + 1))
     missing = [number for number in expected if number not in numbers]
     if missing:
-        preview = "、".join(str(number) for number in missing[:10])
-        warnings.append(f"章号不连续：缺第 {preview}{'…' if len(missing) > 10 else ''} 章")
+        preview = "、".join(str(number) for number in missing[:8])
+        warnings.append(f"章号不连续：缺 {len(missing)} 章（{preview}{'…' if len(missing) > 8 else ''}）")
     duplicates = sorted({number for number in numbers if numbers.count(number) > 1})
     if duplicates:
-        warnings.append("章号重复：" + "、".join(str(number) for number in duplicates))
+        warnings.append("章号重复：" + "、".join(str(number) for number in duplicates[:8]) +
+                        ("…" if len(duplicates) > 8 else ""))
+    normalized = normalize_numbering(volumes)
+    if normalized:
+        warnings.append(normalized)
     return {
         "title": title,
         "author": author,
@@ -258,8 +269,30 @@ def parse_novel(text: str, filename: str = "") -> dict:
     }
 
 
+def normalize_numbering(volumes) -> str:
+    """把章号修成严格递增的正整数（第 0 章、重复号、倒序都只影响自己之后的章号）。
+
+    返回一句提示；全都合法时返回空串。宁可按文件顺序重排，也不让一章因为
+    「第 0 章」这种写法整本书导入失败。
+    """
+    last, changed = 0, 0
+    for volume in volumes:
+        for row in volume["chapters"]:
+            number = row.get("chapter_number")
+            if not isinstance(number, int) or number < 1 or number <= last:
+                number = last + 1
+                changed += 1
+            row["chapter_number"] = number
+            last = number
+    if not changed:
+        return ""
+    return f"有 {changed} 章的章号不合法或重复，已按文件顺序重排（不影响先后顺序）"
+
+
 def summarize(parsed: dict) -> dict:
     """给前端预览用的精简结构（不带正文）。"""
+    # 提示最多 4 条、每条 160 字：整本书缺号几百个时不能把弹窗刷满。
+    warnings = [str(item)[:160] for item in (parsed.get("warnings") or [])][:4]
     return {
         "title": parsed["title"],
         "author": parsed["author"],
@@ -270,5 +303,5 @@ def summarize(parsed: dict) -> dict:
                      "chapters": [{"chapter_number": row["chapter_number"], "title": row["title"],
                                    "chars": row["chars"]} for row in volume["chapters"]]}
                     for volume in parsed["volumes"]],
-        "warnings": parsed["warnings"],
+        "warnings": warnings,
     }

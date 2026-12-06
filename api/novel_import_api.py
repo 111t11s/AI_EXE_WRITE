@@ -4,6 +4,9 @@
 `POST /writing/imports` 建项目 + 大纲 + 分卷 + 章节（正文直接落库，状态 draft）。
 """
 
+import logging
+
+from sqlalchemy.exc import IntegrityError
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import insert
@@ -13,9 +16,10 @@ from api.account_api import CurrentAccount
 from api.database import Database, transaction
 from api.novel_schemas import ChapterCreate, OutlineCreate, OutlineVolumeCreate, ProjectCreate
 from api.novel_tables import tables
-from api.txt_import import parse_novel, summarize, text_length
+from api.txt_import import parse_novel, sanitize_text, summarize, text_length
 
 router = APIRouter(prefix="/writing", tags=["小说导入"])
+logger = logging.getLogger("ai_write.import")
 
 MAX_TEXT_CHARS = 25_000_000
 CHAPTER_INSERT_BATCH = 200
@@ -36,6 +40,21 @@ class ImportRequest(ImportTextRequest):
     protagonist_goal: str = Field(default="待补充", min_length=1, max_length=500)
 
 
+def insert_chapters_one_by_one(connection, chapter_table, batch, warnings) -> int:
+    """批次撞约束时逐行重试：只跳过坏的那一章，其余照常导入。"""
+    skipped = 0
+    for row in batch:
+        try:
+            with connection.begin_nested():
+                connection.execute(insert(chapter_table).values(**row))
+        except IntegrityError as exc:
+            skipped += 1
+            number = row.get("chapter_number")
+            logger.warning("章节写入被跳过：第 %s 章，原因=%s", number, exc.orig)
+            warnings.append(f"第 {number} 章写入失败，已跳过（章号或字段不合法）")
+    return skipped
+
+
 def parse_or_422(text: str, filename: str) -> dict:
     try:
         return parse_novel(text, filename)
@@ -51,9 +70,10 @@ async def preview_import(payload: ImportTextRequest, user: CurrentAccount):
 
 def create_project_from_text(engine, account_id: int, payload: ImportRequest) -> dict:
     parsed = parse_or_422(payload.text, payload.filename)
+    warnings = list(parsed["warnings"])
     title = (payload.title or parsed["title"]).strip()[:200] or "未命名小说"
     author = (payload.author if payload.author is not None else parsed["author"]).strip()[:120]
-    intro = (parsed["intro"] or "").strip()
+    intro = sanitize_text((parsed["intro"] or "").strip())
     chapters = [row for volume in parsed["volumes"] for row in volume["chapters"]]
     if not chapters:
         raise HTTPException(422, "没有可导入的章节")
@@ -84,20 +104,36 @@ def create_project_from_text(engine, account_id: int, payload: ImportRequest) ->
             volume_id = connection.execute(insert(volume_table).values(**volume_values)).lastrowid
             rows = [ChapterCreate(
                 project_id=project_id, volume_id=volume_id, chapter_number=row["chapter_number"],
-                title=row["title"][:200], summary=row["content"][:120],
-                actual_summary=row["content"][:120], content=row["content"],
+                title=sanitize_text(row["title"])[:200],
+                summary=sanitize_text(row["content"])[:120],
+                actual_summary=sanitize_text(row["content"])[:120],
+                content=sanitize_text(row["content"]),
                 word_count=text_length(row["content"]), status="draft",
             ).model_dump() for row in volume["chapters"]]
             # 整本导入可能有几千章，按批写，避免一次语句参数过多、包过大。
             for start in range(0, len(rows), CHAPTER_INSERT_BATCH):
-                connection.execute(insert(chapter_table), rows[start:start + CHAPTER_INSERT_BATCH])
+                batch = rows[start:start + CHAPTER_INSERT_BATCH]
+                try:
+                    connection.execute(insert(chapter_table), batch)
+                except IntegrityError:
+                    # 某一批撞唯一键/字段限制时逐行重试，只跳过坏的那一章。
+                    skipped = insert_chapters_one_by_one(connection, chapter_table, batch, warnings)
+                    if skipped:
+                        logger.warning("导入时跳过 %s 章", skipped)
     return {"project_id": project_id, "outline_id": outline_id, "title": title, "author": author,
             "chapter_count": len(chapters), "word_count": parsed["total_chars"],
             "volumes": [{"volume_number": volume["volume_number"], "title": volume["title"],
                          "chapter_count": len(volume["chapters"])} for volume in parsed["volumes"]],
-            "warnings": parsed["warnings"]}
+            "warnings": list(dict.fromkeys(warnings))[:8]}
 
 
 @router.post("/imports", status_code=201, summary="把 TXT 导入为小说项目（正文按章保存）")
 async def import_novel(payload: ImportRequest, user: CurrentAccount, engine: Database):
-    return await run_in_threadpool(create_project_from_text, engine, user.id, payload)
+    try:
+        return await run_in_threadpool(create_project_from_text, engine, user.id, payload)
+    except HTTPException:
+        raise
+    except Exception as exc:  # 兜底：把内部异常变成可读提示，不要只回 500
+        logger.exception("TXT 导入失败：文件=%s，字符数=%s", payload.filename, len(payload.text))
+        raise HTTPException(500, f"导入失败：{type(exc).__name__}。请把文件名和大小反馈给管理员，"
+                                 "并确认文件是完整的 txt。") from None
