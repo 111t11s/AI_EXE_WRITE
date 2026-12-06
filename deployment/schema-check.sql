@@ -40,6 +40,7 @@
 --   novel_chapter.fact_conflicts               python -m db.migrate_chapter_fact_conflicts / deployment/chapter-fact-conflicts.sql
 --   角色策略（主角模式/人物声音/关系状态/别名表）  python -m db.migrate_character_strategy / deployment/character-strategy.sql
 --   novel_project.author（TXT 导入的作者署名）       python -m db.migrate_project_author / deployment/project-author.sql
+--   novel_project.imported_from（导入来源标记）     python -m db.migrate_project_imported / deployment/project-imported.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 SELECT CONCAT('缺表：', n.t) AS missing
@@ -130,6 +131,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_project' AS t, 'is_public' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'style_baseline' AS c
+    UNION ALL
+    SELECT 'novel_project' AS t, 'imported_from' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'author' AS c
     UNION ALL

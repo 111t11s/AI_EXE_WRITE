@@ -1,4 +1,4 @@
-﻿"""Resolve every novel resource to its owning account in SQL."""
+"""Resolve every novel resource to its owning account in SQL."""
 
 from fastapi import HTTPException
 from sqlalchemy import and_, select, true
@@ -29,6 +29,37 @@ LINKS = {
     "app_character_alias": {"project_id": "novel_project", "character_id": "novel_character"},
 }
 
+
+def project_id_of(connection, table_name: str, record_id):
+    """沿 LINKS 逐级上溯到 novel_project，返回项目 ID（找不到返回 None）。"""
+    current, value = table_name, record_id
+    for _ in range(6):
+        if current == "novel_project":
+            try:
+                return int(value)
+            except (TypeError, ValueError):
+                return None
+        link = LINKS.get(current)
+        if not link:
+            return None
+        column, parent = next(iter(link.items()))
+        table = tables[current]
+        value = connection.execute(select(table.c[column]).where(table.c.id == value)).scalar()
+        if value is None:
+            return None
+        current = parent
+    return None
+
+
+def project_id_for_values(connection, table_name: str, values: dict):
+    """新建记录时按外键推断所属项目。"""
+    if table_name == "novel_project":
+        return values.get("id")
+    for column, parent in (LINKS.get(table_name) or {}).items():
+        value = values.get(column)
+        if value is not None:
+            return project_id_of(connection, parent, value)
+    return None
 
 def owned_condition(relation, account_id):
     if "account_id" in relation.c:

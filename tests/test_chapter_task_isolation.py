@@ -153,3 +153,15 @@ def test_batch_draft_creates_one_job_per_chapter(novel, monkeypatch):
     assert all(job.status == "completed" for job in children)
     assert receipt.completed_count == 2 and receipt.failed_count == 0
     assert {job.request["chapter_number"] for job in children} == {1, 2}
+
+
+def test_plan_honors_explicit_chapter_count(novel, monkeypatch):
+    """续写指定章数：即使分卷有字数预算，也按用户给的章数规划。"""
+    patch_plan(monkeypatch, novel)
+    response = novel.client.post(f"/api/v1/writing/volumes/{novel.volume}/chapter-plan",
+                                 json={"start_chapter": 1, "chapter_count": 2}, headers=novel.headers)
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert [row["chapter_number"] for row in body["chapters"]] == [1, 2]
+    children = [job for job in generation_jobs.store.jobs.values() if job.kind == "plan_chapter"]
+    assert len(children) == 2

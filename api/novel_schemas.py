@@ -20,6 +20,7 @@ class RowInput(BaseModel):
 class ProjectCreate(RowInput):
     title: Title = "待命名小说"
     author: str = Field(default="", max_length=120)
+    imported_from: str = Field(default="", max_length=260)
     genre: str = Field(min_length=1, max_length=80)
     setting: str = Field(min_length=1, max_length=500)
     tone: str = Field(min_length=1, max_length=200)

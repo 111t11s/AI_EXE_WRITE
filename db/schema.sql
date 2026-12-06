@@ -177,6 +177,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     account_id BIGINT UNSIGNED NULL COMMENT '所属账号，旧项目待迁移',
     title VARCHAR(200) NOT NULL DEFAULT '待命名小说' COMMENT '小说名称',
     author VARCHAR(120) NOT NULL DEFAULT '' COMMENT '作者署名（导入 txt 时从文件读取）',
+    imported_from VARCHAR(260) NOT NULL DEFAULT '' COMMENT '从 txt 导入时的原文件名；空表示自建作品',
     genre VARCHAR(80) NOT NULL COMMENT '小说类型',
     setting VARCHAR(500) NOT NULL COMMENT '时代与背景',
     tone VARCHAR(200) NOT NULL COMMENT '故事基调',

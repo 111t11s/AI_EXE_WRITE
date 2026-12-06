@@ -17,6 +17,7 @@ from starlette.responses import StreamingResponse
 from agents.llm_streaming import GENERATION_EVENTS
 from api.account_api import CurrentAccount
 from api.generation_stream import HEARTBEAT_SECONDS, encode_event
+from api import import_guard
 from core.app_logging import get_logger
 from db import generation_jobs as job_db
 
@@ -309,6 +310,11 @@ class JobStore:
             if job.key == key:
                 return job
         # 逐章子任务由父任务串行驱动，不占用户的 3 个并发名额。
+        # 导入的作品只允许拆解分析：其余生成/改写任务统一拒绝。
+        if project_id is not None and kind not in import_guard.ALLOWED_JOB_KINDS:
+            engine = self._engine()
+            if engine is not None:
+                import_guard.ensure_writable(engine, project_id)
         is_child = isinstance(request, dict) and bool(request.get("parent_job_id"))
         if not is_child and len(active) >= 3:
             raise HTTPException(429, "已有3个任务正在生成，请等待其中一个完成后再发起")

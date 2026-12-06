@@ -7,11 +7,13 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Query, Response
 from sqlalchemy import delete, func, insert, select, update
 
+from api import import_guard
 from api.novel_contracts import CRUD_RESOURCES, CrudResource
 from api.account_api import CurrentAccount
 from api.database import Database, get_database, transaction
 from api.novel_tables import tables
-from api.ownership import readable_condition, require_readable, require_owned, validate_owned_links
+from api.ownership import (project_id_for_values, project_id_of, readable_condition, require_readable,
+                            require_owned, validate_owned_links)
 from api.project_trash_api import move_project_to_trash
 from core.app_logging import get_logger
 from db.connection import legacy_json_columns
@@ -150,6 +152,8 @@ def add_resource(resource: CrudResource):
         if resource.session_ids:
             values["id"] = str(uuid4())
         with transaction(engine) as connection:
+            import_guard.ensure_writable(
+                engine, project_id_for_values(connection, table_name, values), connection=connection)
             validate_owned_links(connection, relation, values, user.id)
             json_columns = legacy_json_columns(connection, table_name)
             validate_links(connection, relation, values)
@@ -172,6 +176,10 @@ def add_resource(resource: CrudResource):
             raise HTTPException(422, "请提供至少一个要更新的字段")
         with transaction(engine) as connection:
             require_owned(connection, table_name, record_id, user.id)
+            if table_name != "novel_project":
+                import_guard.ensure_writable(
+                    engine, project_id_of(connection, table_name, record_id),
+                    "修改作品内容", connection=connection)
             json_columns = legacy_json_columns(connection, table_name)
             if is_world and changes.get("is_current") is True:
                 world = get_row(connection, relation, record_id)
@@ -192,6 +200,10 @@ def add_resource(resource: CrudResource):
     def delete_row(record_id: id_type, user: CurrentAccount, engine: Database):
         with transaction(engine) as connection:
             require_owned(connection, table_name, record_id, user.id)
+            if table_name != "novel_project":
+                import_guard.ensure_writable(
+                    engine, project_id_of(connection, table_name, record_id),
+                    "删除作品内容", connection=connection)
             if table_name == "novel_project":
                 move_project_to_trash(connection, record_id)
                 return Response(status_code=204)

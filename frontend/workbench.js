@@ -67,7 +67,9 @@ function element(tag, props = {}, ...children) {
 const button = (text, click, style = 'secondary', disabled = false) =>
   element('button', {type: 'button', class: `button ${style}`, click, disabled}, text);
 const readOnlyProject = () => Boolean(account?.is_admin && state.project && state.project.account_id !== account.id);
-const mutationButton = (...args) => readOnlyProject() ? null : button(...args);
+const importedBook = () => Boolean(state.project?.imported_from);
+// 导入的作品只能拆解分析：所有写操作按钮统一隐藏（拆解按钮用普通 button 保留）。
+const mutationButton = (...args) => readOnlyProject() || importedBook() ? null : button(...args);
 const projectOwner = project => project.owner_username ?
   `${project.owner_display_name || project.owner_username}（${project.owner_username}）` :
   project.account_id ? `账号 #${project.account_id}` : '未分配账号';
@@ -230,15 +232,14 @@ async function deleteJobs(ids) {
 }
 
 // 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
-const topNavSections = [['library', 'open-library'], ['files', 'open-trends'], ['analysis', 'open-analysis'],
+const topNavSections = [['library', 'open-library'], ['files', 'open-trends'],
   ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
 const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
-const analysisMenu = [['analysis', '小说拆解'], ['analysis-library', '写作技法库'], ['analysis-review', '技法审核']];
 
 function activeSection() {
   const screen = state.screen;
   if (['trends', 'document-report', 'setting-report'].includes(screen)) return 'files';
-  if (['analysis', 'analysis-report', 'analysis-library', 'analysis-review'].includes(screen)) return 'analysis';
+  // 小说拆解已并入作品（按章节区间拆解），不再单独占顶部菜单。
   if (['tasks', 'progress'].includes(screen)) return 'tasks';
   if (screen === 'approvals') return 'approvals';
   // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
@@ -276,9 +277,6 @@ function renderSectionMenu() {
     const current = state.screen === 'document-report' ? 'history'
       : state.screen === 'setting-report' ? 'setting' : state.fileSection;
     for (const [name, label] of fileMenu) items.push(sectionMenuItem(label, name === current, () => openFileSection(name)));
-  } else if (section === 'analysis') {
-    const current = state.screen === 'analysis-report' ? 'analysis' : state.screen;
-    for (const [name, label] of analysisMenu) items.push(sectionMenuItem(label, name === current, () => openAnalysisSection(name)));
   } else if (section === 'tasks') {
     const counts = state.taskMeta?.counts?.category || {};
     for (const [kind, title] of taskCategories.filter(([key]) => key !== 'other' || counts.other)) {
@@ -444,7 +442,7 @@ function libraryView() {
   const projects = state.projects || [];
   const cards = projects.map(project => {
     const name = project.title || '未命名小说';
-    const subtitle = [project.genre || '小说', account?.is_admin ? projectOwner(project) : '',
+    const subtitle = [project.genre || '小说', project.imported_from ? '导入' : '',
       project.is_public ? '已公开' : ''].filter(Boolean).join(' · ');
     return element('button', {type: 'button', class: 'library-card', title: `${name} · ${subtitle}`,
       disabled: state.busy, click: () => openProject(project.id)},
@@ -2418,17 +2416,20 @@ function hero(project, compact = false) {
   const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
-    mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
+    importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
       state.busy || state.projectLoading || Boolean(state.projectError)),
     project.is_public ? element('a', {class: 'button secondary', href: `/public.html?book=${project.id}`}, '公开阅读 ↗') : null,
-    mutationButton('移入回收站', moveProjectToTrash, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)));
+    // 删除/回收站属于项目管理，导入作品也允许；用普通 button 避免被写操作门禁隐藏。
+    button('移入回收站', moveProjectToTrash, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)));
   return element('section', {class: `hero project-hero${compact ? ' compact' : ' overview-hero'}`},
     element('p', {class: 'eyebrow'}, compact ? `作品工作区 · ${pageNames[state.tab] || '作品'}` : '小说项目'),
     element('h1', {}, project.title || '未命名小说'), !compact && project.premise ? element('p', {}, project.premise) : null,
     element('div', {class: 'hero-meta'}, pill(project.genre || '小说'), pill(statusNames[project.status] ?? '未知状态'),
+      project.imported_from ? pill(`导入 · ${project.imported_from}`, true) : null,
       pill(project.is_public ? '已发布到公共书架' : '未发布'),
       project.tone ? pill(project.tone) : null,
       account?.is_admin ? pill(`所属账号：${projectOwner(project)}`) : null),
+    importedBook() ? muted('导入的作品只支持「拆解分析」：可阅读正文、按章节区间拆解写作技法与人物刻画；续写、润色、生成、一致性核对等功能已禁用。') : null,
     readOnlyProject() ? muted('管理员只读查看：可阅读和导出，编辑与生成由所属账号操作。') : null,
     heroActions);
 }
@@ -2460,7 +2461,7 @@ function renderProjectNavigation() {
     `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`))));
   nav.replaceChildren(element('p', {class: 'project-navigation-label'}, '当前作品'),
     switcher,
-    ...projectPages.filter(([page]) => page !== 'consistency' || !readOnlyProject()).map(([page, title, description]) =>
+    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (page !== 'consistency' || !importedBook())).map(([page, title, description]) =>
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
@@ -2612,14 +2613,33 @@ function renderToplineAction() {
     ? mutationButton(hasStyleBaseline() ? '文风基准 ✓' : '生成文风基准', styleBaselineDialog, 'secondary',
       state.busy || state.worlds.length !== 1)
     : null;
-  const health = onChapters ? mutationButton('全书体检', loadHealthReport, 'secondary', state.busy) : null;
-  slot.hidden = !batch;
-  slot.replaceChildren(...(batch ? [health, style, batch] : []));
+  const health = onChapters && !importedBook() ? mutationButton('全书体检', loadHealthReport, 'secondary', state.busy) : null;
+  // 小说拆解并入作品：这是导入作品唯一开放的功能，用普通 button 保证始终可见。
+  const digest = onChapters ? button('拆解所选章节', rangeAnalysisDialog, 'secondary', state.busy) : null;
+  slot.hidden = !batch && !digest;
+  slot.replaceChildren(...[health, digest, style, batch].filter(Boolean));
 }
 
 function hasStyleBaseline() {
   const baseline = state.project?.style_baseline;
   return Boolean(baseline && (baseline.fingerprint || (baseline.samples || []).length));
+}
+
+function rangeAnalysisDialog() {
+  const items = state.page?.items || [];
+  const numbers = items.map(row => Number(row.chapter_number)).filter(Number.isFinite);
+  const first = numbers.length ? Math.min(...numbers) : 1;
+  const last = numbers.length ? Math.max(...numbers) : first;
+  openAction({
+    title: '拆解所选章节',
+    description: '选中一段已写正文，按剧情构造、人物构造、情节构造、情绪刻画、人物描述五个维度提取可复用技法与人物刻画，并归类总结；结果会存进技法库与拆解历史。单次最多约 5.5 万字，超过请缩小范围。',
+    submit: '后台拆解',
+    fields: [numberField('start_chapter', '起始章号', first, 1, 4294967295),
+      numberField('end_chapter', '结束章号', last, 1, 4294967295),
+      {...noteField, label: '拆解侧重（可选）', placeholder: '例如：重点看伏笔回收和反派塑造'}],
+    useModel: true,
+    taskPath: `/writing/projects/${state.project.id}/analysis-range/tasks`,
+  });
 }
 
 function styleBaselineDialog() {
@@ -4467,7 +4487,15 @@ async function planDialog(volume) {
     ? Math.max(minChapters, Math.min(maxChapters, Math.round(((minWords || maxWords) + (maxWords || minWords)) / 6000)))
     : 8;
   openAction({title: '规划整卷章节', description: `把《${volume.title}》的整卷剧情节点一次性拆成预定章节。根据本卷目标字数，预计 ${minChapters}—${maxChapters} 章（优先约 ${targetChapters} 章），每章约 2500—3500 字；章号在全书内唯一，已有章节不会被覆盖；本项目当前建议从第 ${start} 章开始。${foreshadowRequirement}`,
-    submit: '规划整卷并保存', fields: [numberField('start_chapter', '起始章号', start, 1, 4294967295), noteField],
+    submit: '规划整卷并保存', fields: [numberField('start_chapter', '起始章号', start, 1, 4294967295),
+      {name: 'chapter_count', label: '本次规划章数（留空按字数预算）', type: 'number', min: 1, max: 80, value: ''},
+      noteField],
+    payload: data => {
+      const body = {...data};
+      const count = Number(body.chapter_count);
+      if (count > 0) body.chapter_count = Math.min(80, Math.max(1, count)); else delete body.chapter_count;
+      return body;
+    },
     useModel: true,
     taskPath: `/writing/volumes/${volume.id}/chapter-plan/tasks`,
   });
@@ -4491,7 +4519,8 @@ async function ensureChapterCharacters(chapter) {
 }
 
 async function draftDialog(chapter, mode = 'draft') {
-  if (!await ensureChapterCharacters(chapter)) return;
+  // 导入的书可能没有角色档案：润色/重写只改已有正文，不强制先建角色。
+  if (mode === 'draft' && !await ensureChapterCharacters(chapter)) return;
   const picker = mode === 'draft' ? null : await techniquePicker(['prose']);
   if (mode === 'rewrite') {
     openAction({title: '重写正文', description: `基于第 ${chapter.chapter_number} 章原文、角色和剧情资料重写。成功后替换当前正文并设为草稿，原审读建议清除；失败或期间章节被修改时保留原文。`,
@@ -4522,9 +4551,9 @@ async function draftDialog(chapter, mode = 'draft') {
     taskPath: `/writing/chapters/${chapter.id}/draft/tasks`,
   });
 }
-
 async function continueChapterDialog(chapter) {
-  if (!await ensureChapterCharacters(chapter)) return;
+  const hasCharacters = (state.characters || []).length > 0;
+  if (!hasCharacters && !await ensureChapterCharacters(chapter)) return;
   const available = Math.max(300, 30000 - chapter.content.length);
   const picker = await techniquePicker(['prose']);
   openAction({title: '续写本章', description: `从第 ${chapter.chapter_number} 章正文结尾接着写，只生成新增内容并追加到原文。续写会沿用当前视角与场景，遵守章节规划和人物设定；章节原文发生变化时会取消追加。`,
@@ -5327,7 +5356,7 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 });
 $('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
-$('open-analysis').onclick = openAnalysis;
+// 小说拆解入口已并入作品页（拆分区间拆解），顶部导航不再挂载。
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

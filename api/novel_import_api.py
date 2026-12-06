@@ -14,7 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from api.account_api import CurrentAccount
 from api.database import Database, transaction
-from api.novel_schemas import ChapterCreate, OutlineCreate, OutlineVolumeCreate, ProjectCreate
+from api.novel_schemas import (ChapterCreate, OutlineCreate, OutlineVolumeCreate, ProjectCreate, WorldCreate)
 from api.novel_tables import tables
 from api.txt_import import parse_novel, sanitize_text, summarize, text_length
 
@@ -81,10 +81,12 @@ def create_project_from_text(engine, account_id: int, payload: ImportRequest) ->
     outline_table = tables["novel_outline"]
     volume_table = tables["novel_outline_volume"]
     chapter_table = tables["novel_chapter"]
+    world_table = tables["novel_world"]
     project_values = ProjectCreate(
         title=title, author=author, genre=payload.genre, setting=payload.setting, tone=payload.tone,
         target_length=payload.target_length, target_word_count=parsed["total_chars"],
         premise=intro or None, protagonist_goal=payload.protagonist_goal, status="writing",
+        imported_from=payload.filename[:260],
     ).model_dump()
     with transaction(engine) as connection:
         project_id = connection.execute(insert(project_table).values(
@@ -94,6 +96,12 @@ def create_project_from_text(engine, account_id: int, payload: ImportRequest) ->
             summary=(intro[:1000] or "由 TXT 导入的正文"), central_conflict="待补充",
         ).model_dump()
         outline_id = connection.execute(insert(outline_table).values(**outline_values)).lastrowid
+        # 没有世界观时，续写/润色/规划都会被前端锁住；先建一个占位世界观，简介用原书简介。
+        world_values = WorldCreate(
+            project_id=project_id, version_no=1, title=f"{title} · 导入",
+            summary=(intro[:1000] or "由 TXT 导入的正文"), era=payload.setting[:500], is_current=True,
+        ).model_dump()
+        world_id = connection.execute(insert(world_table).values(**world_values)).lastrowid
         for volume in parsed["volumes"]:
             numbers = [row["chapter_number"] for row in volume["chapters"]]
             volume_values = OutlineVolumeCreate(

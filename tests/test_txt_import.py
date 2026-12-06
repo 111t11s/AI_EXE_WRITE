@@ -133,6 +133,12 @@ def test_import_creates_project_with_chapters(client_account):
                                         headers=client_account.headers)
     assert project.status_code == 200, project.text
     assert project.json()["author"] == "某乙"
+    assert project.json()["imported_from"] == "测试书名.txt"
+    # 导入时补一个占位世界观，否则续写/润色会被前端锁住。
+    worlds = client_account.client.get("/api/v1/worlds", params={
+        "project_id": receipt["project_id"]}, headers=client_account.headers)
+    assert worlds.status_code == 200
+    assert len(worlds.json()["items"]) == 1 and worlds.json()["items"][0]["is_current"] is True
 
     chapters = client_account.client.get("/api/v1/chapters", params={
         "project_id": receipt["project_id"], "limit": 20}, headers=client_account.headers)

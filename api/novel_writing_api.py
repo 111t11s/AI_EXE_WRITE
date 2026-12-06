@@ -24,7 +24,7 @@ from api.account_api import CurrentAccount
 from api.ownership import require_resource
 from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_session
 from api.novel_crud_api import Database, get_row, response_row
-from api.novel_schemas import RowId
+from api.novel_schemas import RowId, Sequence
 from api.novel_writing_store import (character_name_key, clean_chapter_summary, next_volume_number,
                                      outline_volume_number, require_empty_plan, save_chapter_conflicts, save_chapter_plan, save_chapter_summary, save_draft,
                                      save_outline, save_planned_chapter, save_style_baseline, set_planned_range,
@@ -890,6 +890,10 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
     context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
     allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80, "target": None}
     total = int(allowed.get("target") or 0)
+    if payload.chapter_count:
+        # 续写指定章数：以用户指定为准，不受分卷字数预算限制（导入的书通常没有预算）。
+        allowed = {**allowed, "min": 1, "max": 80, "target": payload.chapter_count}
+        total = payload.chapter_count
     if not total:
         # 没有字数预算的分卷：沿用整卷一次生成，保持旧行为。
         artifact = await generate(agents.PLAN, context, payload)
@@ -1957,3 +1961,49 @@ async def start_character_progress(chapter_id: RowId, payload: WritingInput, use
     return generation_jobs.store.start(account_id=user.id, key=f"character-progress:{chapter_id}", kind="character_progress",
         title="分析本章人物进展", project_id=project_id, resource_id=chapter_id,
         operation=lambda: analyze_character_progress(chapter_id, payload, user, engine)).summary()
+
+
+MAX_RANGE_ANALYSIS_CHARS = 55_000
+
+
+def load_range_chapters(engine, project_id, start, end):
+    """读取指定章号区间内已保存正文的章节，按章号排序。"""
+    chapter = tables["novel_chapter"]
+    statement = select(chapter.c.chapter_number, chapter.c.title, chapter.c.content).where(
+        chapter.c.project_id == project_id, chapter.c.chapter_number >= start,
+        chapter.c.chapter_number <= end, chapter.c.content != "").order_by(chapter.c.chapter_number)
+    with engine.connect() as connection:
+        return [dict(row) for row in connection.execute(statement).mappings()]
+
+
+class RangeAnalysisRequest(WritingInput):
+    start_chapter: Sequence = 1
+    end_chapter: Sequence | None = None
+
+
+@router.post("/projects/{project_id}/analysis-range/tasks", status_code=202,
+             summary="按章节区间拆解写作技法与人物刻画（沿用小说拆解的五维报告）")
+async def start_range_analysis(project_id: RowId, payload: RangeAnalysisRequest, user: CurrentAccount,
+                               engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    end = payload.end_chapter or payload.start_chapter
+    if end < payload.start_chapter:
+        raise HTTPException(422, "结束章号不能小于起始章号")
+    rows = await run_in_threadpool(load_range_chapters, engine, project_id, payload.start_chapter, end)
+    if not rows:
+        raise HTTPException(422, "所选区间没有已保存正文，先选有正文的章节")
+    text = "\n\n".join(f"第 {row['chapter_number']} 章 {row['title'] or ''}"
+                           f"\n{row['content']}" for row in rows)
+    if len(text) > MAX_RANGE_ANALYSIS_CHARS:
+        raise HTTPException(422, f"所选区间正文 {len(text):,} 字，超过单次拆解上限 {MAX_RANGE_ANALYSIS_CHARS:,} 字；请缩小章节范围")
+    from api.novel_analysis_api import DEFAULT_INSTRUCTION, analyze_documents
+    documents = [{"name": f"第 {rows[0]['chapter_number']}–{rows[-1]['chapter_number']} 章 · {len(rows)} 章",
+                  "chars": len(text), "text": text}]
+    instruction = (payload.instruction or "").strip() or (
+        DEFAULT_INSTRUCTION + " 这是本书已写正文的一段区间，请重点拆解写作技法与人物刻画，"
+        "按剧情构造、人物构造、情节构造、情绪刻画、人物描述五个维度归类总结。")
+    first, last = rows[0]["chapter_number"], rows[-1]["chapter_number"]
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"range-analysis:{project_id}:{first}:{last}:{uuid4().hex}",
+        kind="analysis", title=f"拆解 · 第 {first}–{last} 章", project_id=project_id,
+        operation=lambda: analyze_documents(documents, instruction, payload.model, user.id, engine)).summary()

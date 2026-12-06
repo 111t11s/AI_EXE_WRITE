@@ -1,4 +1,4 @@
-﻿"""Transactional saves for artifacts produced by the writing agents."""
+"""Transactional saves for artifacts produced by the writing agents."""
 
 import re
 from fastapi import HTTPException
@@ -6,6 +6,7 @@ from sqlalchemy import func, insert, select, update
 from collections import Counter
 from unicodedata import normalize
 
+from api import import_guard
 from api.novel_crud_api import get_row, response_row, storage_values, tables, transaction
 from api.writing_schemas import (ChapterPlanDraft, DraftReceipt, OutlineDraft, OutlineReceipt, ChapterPlanReceipt,
                                  WorldDraft, CharacterProgressReceipt)
@@ -369,6 +370,7 @@ def save_draft(engine, chapter_id: int, content: str, original: dict, character_
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
+        import_guard.ensure_writable(engine, current["project_id"], "改写正文", connection=connection)
         require_empty_plan(current)
         if any(current[key] != original[key] for key in ("project_id", "volume_id", "chapter_number", "title", "summary")):
             raise HTTPException(409, "生成期间章节计划发生变化，请重新生成")
@@ -419,6 +421,7 @@ def save_rewritten_draft(engine, chapter_id: int, content: str, original: dict, 
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
+        import_guard.ensure_writable(engine, current["project_id"], "改写正文", connection=connection)
         if any(current[key] != original[key] for key in (
                 "project_id", "volume_id", "chapter_number", "title", "summary", "content", "status")):
             raise HTTPException(409, "重写期间章节发生变化，未覆盖原文，请刷新后重新重写")
@@ -443,6 +446,7 @@ def save_continued_draft(engine, chapter_id: int, continuation: str, original: d
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
+        import_guard.ensure_writable(engine, current["project_id"], "改写正文", connection=connection)
         if any(current[key] != original[key] for key in (
                 "project_id", "volume_id", "chapter_number", "title", "summary", "content", "status")):
             raise HTTPException(409, "续写期间章节发生变化，未追加正文，请刷新后重新续写")
