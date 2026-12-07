@@ -422,6 +422,36 @@ def attach_cast_to_volume(engine, project_id: int, volume_id: int, must_cast) ->
     return attached
 
 
+def unbound_cast_characters(engine, project_id: int) -> list[dict]:
+    """列出项目里尚未接入任何分卷的配角（预生成失败/中断后的残留）。"""
+    character = tables["novel_character"]
+    cast = tables["novel_volume_character"]
+    with transaction(engine) as connection:
+        rows = connection.execute(
+            select(character.c.id, character.c.name, character.c.role)
+            .outerjoin(cast, cast.c.character_id == character.c.id)
+            .where(character.c.project_id == project_id, cast.c.id.is_(None),
+                   character.c.role.like("配角%"))
+            .order_by(character.c.id)).mappings().all()
+    return [{"character_id": row["id"], "name": row["name"], "role": row["role"]} for row in rows]
+
+
+def match_unbound_cast(unbound: list[dict], slots: list[dict]) -> list[dict] | None:
+    """把未接入角色按槽位职能匹配；只有全部槽位都能匹配上时才复用。"""
+    unused = list(unbound)
+    matched = []
+    for slot in slots:
+        name = str(slot.get("slot") or "").strip()
+        found = next((row for row in unused if name and name in str(row.get("role") or "")), None)
+        if found is None:
+            return None
+        unused.remove(found)
+        matched.append({"character_id": int(found["character_id"]), "name": found.get("name", ""),
+                        "role": name, "stages": slot.get("stages") or [],
+                        "scenes": f"{name}：{slot.get('function') or '本卷出场'}"})
+    return matched
+
+
 def cast_context(engine, project_id: int) -> dict:
     """生成势力/角色时需要的项目、当前世界观与已有势力名单。"""
     with transaction(engine) as connection:

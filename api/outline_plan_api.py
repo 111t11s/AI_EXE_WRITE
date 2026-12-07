@@ -19,8 +19,9 @@ from api.novel_tables import tables
 from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
 from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, compose_brief,
-                              expand_cast_slots, load_ledger_snapshot, load_plan_brief, merge_must_cast,
-                              save_cast_factions, save_ledger_snapshot, update_plan_brief)
+                              expand_cast_slots, load_ledger_snapshot, load_plan_brief, match_unbound_cast,
+                              merge_must_cast, save_cast_factions, save_ledger_snapshot, unbound_cast_characters,
+                              update_plan_brief)
 from api.ownership import require_resource
 from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
@@ -242,6 +243,13 @@ async def start_precast_characters(project_id: int, payload: PrecastCharactersRe
         slots = expand_cast_slots(payload.cast_requirements)
         if not slots:
             return {"must_cast": [], "characters": [], "message": "本卷没有角色需求"}
+        unbound = await run_in_threadpool(unbound_cast_characters, engine, project_id)
+        reused = match_unbound_cast(unbound, slots)
+        if reused is not None:
+            characters = [{"character_id": item["character_id"], "name": item["name"],
+                           "role": item["role"]} for item in reused]
+            return {"reused": True, "characters": characters, "must_cast": reused,
+                    "message": f"已复用 {len(reused)} 位未接入本卷的预生成角色"}
         context = await run_in_threadpool(cast_context, engine, project_id)
         allowed = [item.get("name") for item in context.get("existing_factions") or []]
         allowed += [name for name in payload.faction_names if name]

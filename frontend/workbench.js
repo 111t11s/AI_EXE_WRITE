@@ -5079,6 +5079,9 @@ function outlineRequirementsDialog() {
           const detail = await waitForJob(castJob.id);
           mustCast = detail.result?.must_cast || [];
           precast = detail.result?.characters || [];
+          if (detail.result?.reused) {
+            notify(detail.result.message || `已复用 ${mustCast.length} 位未接入的预生成角色。`);
+          }
         }
       }
       setBusy('正在生成规划简报…');
