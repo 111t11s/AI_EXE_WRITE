@@ -700,15 +700,12 @@ description: <中文一句话>
 | # | 问题 | 证据 | 影响 |
 |---|---|---|---|
 | 1 | **测试套件非全绿**（细节见 §14.3）：13 例 `test_trends.py` 仍测已移除的百度热搜解析、`test_html_gateway.py` 断言过期文案 `PROXY_URL`、6 例 `test_model_profiles.py` 期望受 `.env` 影响；另有 `test_llm_streaming` 的原生 provider 用例挂起 | `tests/test_trends.py`；`tests/test_html_gateway.py:16`；`tests/test_llm_streaming.py` | 全量跑会卡住或大量标红，容易误判为新引入的回归 |
-| 2 | `数据架构新.md` 与代码严重不符（10 表 vs 35 表、根表 `novel_book` vs `novel_project`、`novel_story_memory` 等表不存在）；`db/README.md` 的表别名清单也缺 15 张表 | `数据架构新.md:7-24`；`db/README.md:57-75`；`db/schema.sql` | 误导新任务；以 `schema.sql` 为准，旧文档应标注废弃或重写 |
-| 3 | `.env.bak` 被 git 跟踪（`.gitignore` 里有 `!/.env.bak` 反向放行），内含 DB/模型凭据 | `git ls-files`；`.env.bak` | 密钥泄露风险，建议移除跟踪并轮换 |
-| 4 | 6 个 `pip-*` 临时目录（install/unpack/build-tracker/build-env，共 30 个文件）被误提交 | `git ls-files`；`.gitignore` 无对应规则 | 仓库噪音，增大克隆体积 |
-| 5 | README 写"登录默认 7 天"，实际 `AUTH_SESSION_HOURS` 默认 720 小时（30 天） | `core/config.py:35`；`README.md:69` | 文档与行为不一致 |
-| 6 | 前端残留热点选题 UI（死代码）：`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 无任何调用点，`$('trend-analysis-button')` 对应元素也不存在（有 null 保护所以不报错） | `frontend/workbench.js`；`frontend/index.html` | `/trends` 接口虽已挂载，界面却调不到；容易误以为页面有热点榜单。要么重建入口，要么删除这段死代码 |
-| 7 | `mobile/www/` 落后 `frontend/` | 目录修改时间；`.gitignore:120` | 直接打包 Android 会打出旧界面，需先 `sync:android` |
-| 8 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
-| 9 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
-| 10 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（13 KB / 133 KB），前端 `workbench.js` 5734 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
+| 2 | `.env.bak` 已取消跟踪，但历史提交仍包含 DB/模型凭据 | `git log -- .env.bak`；`.env.bak` | 密钥仍可能被历史检出，需轮换密钥；彻底清除需重写历史 |
+| 3 | 前端残留热点选题 UI（死代码）：`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 无任何调用点，`$('trend-analysis-button')` 对应元素也不存在（有 null 保护所以不报错） | `frontend/workbench.js`；`frontend/index.html` | `/trends` 接口虽已挂载，界面却调不到；容易误以为页面有热点榜单。要么重建入口，要么删除这段死代码 |
+| 4 | `mobile/www/` 落后 `frontend/` | 目录修改时间；`.gitignore:120` | 直接打包 Android 会打出旧界面，需先 `sync:android` |
+| 5 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
+| 6 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
+| 7 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（13 KB / 133 KB），前端 `workbench.js` 5734 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
 
 ---
 

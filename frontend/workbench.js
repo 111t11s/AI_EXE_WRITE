@@ -4622,16 +4622,6 @@ const action = $('action-dialog');
 let task = null;
 const noteField = {name: 'instruction', label: '补充要求（可选）', type: 'textarea', maxlength: 2000,
   placeholder: '例如：加强主角与世界规则的冲突'};
-const outlineThemeField = {name: 'outline_theme', label: '本版大纲主题', type: 'select', value: 'development', choices: [
-  {value: 'development', label: '发育（成长推进）'},
-  {value: 'comeback', label: '逆袭'},
-  {value: 'ending', label: '结尾收束'},
-  {value: 'survival', label: '逃杀（生存竞逐）'},
-  {value: 'revenge', label: '复仇'},
-  {value: 'mystery', label: '揭秘'},
-  {value: 'relationship', label: '关系推进'},
-  {value: 'custom', label: '自定义主题（请在补充要求中说明）'},
-]};
 const volumeThemeField = {name: 'volume_theme', label: '本卷大纲主题', type: 'textarea', required: true,
   maxlength: 500, rows: 3, placeholder: '例如：主角第一次进入旧港地下拍卖会，夺回线索却暴露身份'};
 const plotProgressionField = {name: 'plot_progression', label: '剧情进展规划', type: 'textarea', required: true,

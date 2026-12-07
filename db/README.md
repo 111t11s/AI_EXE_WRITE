@@ -1,5 +1,7 @@
 # Novel data model v1.1
 
+> ⚠️ 部分清单已过时（表别名列表缺表）。以 `db/schema.sql` 与 `PROJECT.md` §6 为准。
+
 This is the new canonical structure for the novel-design workflow. The legacy XML mapper and `DataBaseManager` have been removed from the project.
 
 ## Files
