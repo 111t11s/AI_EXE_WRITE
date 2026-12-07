@@ -968,10 +968,17 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         except (TypeError, ValueError):
             continue
     consume_ids = consume_ids[:20]
-    if consume_ids:
-        by_id = {row["id"]: row for row in context["foreshadows"]}
-        context["foreshadow_intent"] = {"consume": [
-            {"id": value, "title": (by_id.get(value) or {}).get("title", "")} for value in consume_ids]}
+    plant = [item for item in ((brief.get("foreshadow_intent") or {}).get("plant") or [])
+             if isinstance(item, dict) and item.get("title")]
+    if consume_ids or plant:
+        intent = {}
+        if consume_ids:
+            by_id = {row["id"]: row for row in context["foreshadows"]}
+            intent["consume"] = [{"id": value, "title": (by_id.get(value) or {}).get("title", "")}
+                                 for value in consume_ids]
+        if plant:
+            intent["plant"] = plant[:10]
+        context["foreshadow_intent"] = intent
     allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80, "target": None}
     total = int(allowed.get("target") or 0)
     if payload.chapter_count:

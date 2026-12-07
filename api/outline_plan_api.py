@@ -38,6 +38,7 @@ class OutlinePlanRequest(WritingInput):
     requirements: dict[str, object] | None = None
     must_events: list[str] | None = None
     must_not: list[str] | None = None
+    plant: list[dict[str, object]] | None = None
     consume_foreshadow_ids: list[int] = Field(default_factory=list, max_length=20)
 
 
@@ -177,6 +178,7 @@ async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
         must_events=payload.must_events, must_not=payload.must_not,
         consume_foreshadow_ids=payload.consume_foreshadow_ids,
         requirements=payload.requirements,
+        plant=payload.plant,
     )
     return {"volume_number": number, "brief": brief, "plot_progression": brief_plot_progression(brief)}
 

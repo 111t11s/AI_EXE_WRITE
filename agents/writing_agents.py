@@ -807,17 +807,25 @@ def opening_strategy_prompt(strategy: str | None) -> str:
 
 
 def foreshadow_intent_prompt(intent: dict | None) -> str:
-    """把本卷简报里的伏笔意向拼进章节规划 prompt。"""
+    """把本卷简报里的伏笔意向（回收 + 新埋）拼进章节规划 prompt。"""
     if not isinstance(intent, dict):
         return ""
     consume = [item for item in (intent.get("consume") or []) if isinstance(item, dict) and item.get("id")]
-    if not consume:
+    plant = [item for item in (intent.get("plant") or []) if isinstance(item, dict) and item.get("title")]
+    if not consume and not plant:
         return ""
-    lines = ["\n\n【本卷伏笔意向】按已确认的规划简报，本卷需要回收以下伏笔，"
-             "请在对应章节的 consume_foreshadow_ids 中安排，尽量在本卷内收束，不要遗漏："]
-    for item in consume[:20]:
-        title = str(item.get("title") or "").strip()
-        lines.append(f"- 伏笔 ID {item['id']}" + (f"《{title}》" if title else ""))
+    lines = ["\n\n【本卷伏笔意向】按已确认的规划简报："]
+    if consume:
+        lines.append("需要回收以下伏笔，请在对应章节的 consume_foreshadow_ids 中安排，尽量在本卷内收束，不要遗漏：")
+        for item in consume[:20]:
+            title = str(item.get("title") or "").strip()
+            lines.append(f"- 伏笔 ID {item['id']}" + (f"《{title}》" if title else ""))
+    if plant:
+        lines.append("计划新埋以下伏笔，请在合适章节写入 new_foreshadows，标题与简介按此：")
+        for item in plant[:10]:
+            title = str(item.get("title") or "").strip()
+            summary = str(item.get("summary") or "").strip()
+            lines.append(f"- {title}" + (f"：{summary}" if summary else ""))
     return "\n".join(lines)
 
 

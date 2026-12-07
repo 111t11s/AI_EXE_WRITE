@@ -172,7 +172,8 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
                   must_events: list[str] | None = None,
                   must_not: list[str] | None = None,
                   consume_foreshadow_ids: list[int] | None = None,
-                  requirements: dict | None = None) -> dict:
+                  requirements: dict | None = None,
+                  plant: list[dict] | None = None) -> dict:
     """把用户确认的方向与骨架固化成简报；纯函数，不调模型。"""
     stages = []
     for index, stage in enumerate(skeleton.get("stages") or [], 1):
@@ -186,6 +187,14 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
     events = must_events if must_events is not None else (direction.get("key_events") or [])
     cleaned_events = [str(item).strip()[:300] for item in events if str(item).strip()][:8]
     cleaned_forbidden = [str(item).strip()[:300] for item in (must_not or []) if str(item).strip()][:8]
+    cleaned_plant = []
+    for item in (plant or []):
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        cleaned_plant.append({"title": title[:200], "summary": _clip(item.get("summary"), 1000)})
     cast_requirements, faction_requirements = [], []
     if isinstance(requirements, dict):
         for slot in requirements.get("characters") or []:
@@ -223,7 +232,7 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
         "faction_requirements": faction_requirements,
         "foreshadow_intent": {
             "consume": [int(item) for item in (consume_foreshadow_ids or [])][:20],
-            "plant": [],
+            "plant": cleaned_plant[:10],
         },
         "ending_hook": _clip(direction.get("ending_hook") or skeleton.get("ending_state"), 1000),
         "word_range": [int(word_range[0] or 0), int(word_range[1] or 0)],

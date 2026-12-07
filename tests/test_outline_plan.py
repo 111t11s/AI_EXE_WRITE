@@ -297,6 +297,23 @@ def test_outline_prompt_names_must_cast_characters():
     assert "必须出现在本卷的角色（按姓名写进节点）：沈青（反派）" in prompt
 
 
+def test_compose_brief_keeps_plant_intent():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON,
+                          plant=[{"title": "旧船票的日期", "summary": "日期指向事故"}])
+    assert brief["foreshadow_intent"]["plant"] == [{"title": "旧船票的日期", "summary": "日期指向事故"}]
+
+
+def test_chapter_plan_prompt_includes_plant_intent():
+    from agents import writing_agents as agents
+
+    prompt, _ = agents.build_prompt(agents.PLAN_CHAPTER, {
+        "project": {"genre": "玄幻"}, "request": {},
+        "foreshadow_intent": {"plant": [{"title": "旧船票的日期", "summary": "日期指向事故"}]},
+    })
+    assert "计划新埋以下伏笔" in prompt
+    assert "旧船票的日期：日期指向事故" in prompt
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

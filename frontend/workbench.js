@@ -1058,10 +1058,16 @@ function renderTaskResult(job, result) {
     content.push(panel('世界观已保存', stack(
       prose(`已生成世界观 v${result.version_no}：${result.title || ''}`),
       result.summary ? prose(result.summary) : null,
-      actions(button('打开作品概览', () => {
-        stopProgress();
-        void openProject(job.project_id, {preserveView: true, tab: 'overview'});
-      }, 'primary')))));
+      muted('世界观已更新。如果第一卷大纲基于旧世界观生成，建议重写第一卷大纲，或重新规划后续卷。'),
+      actions(
+        button('打开作品概览', () => {
+          stopProgress();
+          void openProject(job.project_id, {preserveView: true, tab: 'overview'});
+        }, 'primary'),
+        button('去重写大纲', () => {
+          stopProgress();
+          void openProject(job.project_id, {preserveView: true, tab: 'outline'});
+        }, 'secondary')))));
   }
   else if (job.kind === 'characters' && result.character_id) {
     content.push(panel('角色档案已保存', stack(
@@ -3893,6 +3899,8 @@ function outlineVolumePane() {
     ...(brief?.must_events?.length ? [['必含事件', brief.must_events.join('；')]] : []),
     ...((brief?.foreshadow_intent?.consume || []).length
       ? [['计划回收伏笔', `ID ${(brief.foreshadow_intent.consume || []).join('、')}`]] : []),
+    ...((brief?.foreshadow_intent?.plant || []).length
+      ? [['计划新埋伏笔', brief.foreshadow_intent.plant.map(item => item.title).join('、')]] : []),
     ...(brief?.brief_check ? [['简报对照', briefCheckText(brief.brief_check)]] : []),
   ];
   const hasCastPlan = Boolean(brief && !(brief.must_cast || []).length && ((brief.cast_requirements || []).length ||
@@ -5105,6 +5113,9 @@ function outlineBriefDialog() {
     fields: [
       {name: 'must_events', label: '必含事件（每行一条）', type: 'textarea', value: (brief.must_events || []).join('\n'), rows: 4},
       {name: 'must_not', label: '禁止项（每行一条，可空）', type: 'textarea', value: (brief.must_not || []).join('\n'), rows: 2},
+      {name: 'plant_foreshadows', label: '本卷计划新埋的伏笔（每行一条：标题｜简介，可空）', type: 'textarea',
+        value: (brief.foreshadow_intent?.plant || []).map(item => item.summary ? `${item.title}｜${item.summary}` : item.title).join('\n'),
+        rows: 3},
       ...(plan.ledger?.open_items || []).filter(item => item.id).slice(0, 10).map(item => ({
         name: `foreshadow_${item.id}`, type: 'checkbox', value: false,
         label: `本卷回收：${item.title}${item.category ? `（${item.category}）` : ''}`,
@@ -5126,6 +5137,11 @@ function outlineBriefDialog() {
       const consume = (plan.ledger?.open_items || [])
         .filter(item => item.id && data[`foreshadow_${item.id}`])
         .map(item => Number(item.id));
+      const plant = String(data.plant_foreshadows || '').split('\n').map(line => line.trim()).filter(Boolean)
+        .map(line => {
+          const [title, ...rest] = line.split(/[｜|]/);
+          return {title: title.trim(), summary: rest.join('｜').trim()};
+        }).filter(item => item.title);
       return {
         volume_number: plan.volumeNumber,
         target_word_min: plan.min,
@@ -5138,7 +5154,7 @@ function outlineBriefDialog() {
           must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
           must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
           auto_profiles: Boolean(data.auto_profiles),
-          foreshadow_intent: {...(brief.foreshadow_intent || {}), consume},
+          foreshadow_intent: {...(brief.foreshadow_intent || {}), consume, plant},
         },
         ...(state.modelChoice ? {model: state.modelChoice} : {}),
       };
