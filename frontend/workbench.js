@@ -1046,8 +1046,8 @@ function renderTaskResult(job, result) {
   else {
     let message = '生成结果已保存，可打开小说查看。';
     if (job.kind === 'worldbuilding') message = result.persistence?.error ? `生成完成但保存未完整：${result.persistence.error}` :
-      result.persistence?.outline_id && result.persistence?.character_ids?.length >= 2 ?
-        '世界观、初始大纲、男女主及第一卷阶段档案已保存。' : '生成已完成，请核对世界观、大纲和角色的保存状态。';
+      result.persistence?.character_ids?.length >= 2 ?
+        '世界观、势力与男女主已保存。下一步：生成第一卷大纲。' : '生成已完成，请核对项目与角色的保存状态。';
     if (job.kind === 'outline') message = `大纲 v${result.version_no} 已保存，共 ${result.volume_ids.length} 卷。`;
     if (job.kind === 'plan') {
       message = result.chapters.length ? `已保存 ${result.chapters.length} 个计划章节。` : '本次没有新增章节。';
@@ -1095,7 +1095,9 @@ function renderTaskResult(job, result) {
   const projectId = job.project_id || result.project_id || result.persistence?.project_id;
   if (job.kind === 'consistency_stage') {
     content.push(muted('这是父任务的分阶段子任务，不单独生成最终报告；请返回父任务查看汇总结果。'));
-  } else if (projectId) content.push(actions(button('打开小说查看结果', async () => {
+  } else if (projectId) {
+    const worldReady = job.kind === 'worldbuilding' && result.persistence?.character_ids?.length >= 2;
+    content.push(actions(button('打开小说查看结果', async () => {
     const requestingAccount = account;
     stopProgress();
     state.screen = 'project';
@@ -1133,7 +1135,15 @@ function renderTaskResult(job, result) {
       await loadChapters(0, result.chapters?.[0]?.chapter_id || job.resource_id);
     }
     render();
-  }, 'primary')));
+  }, 'primary'),
+  worldReady ? button('生成第一卷大纲', () => {
+    stopProgress();
+    void openProject(projectId, {preserveView: true, tab: 'outline'}).then(() => {
+      if (state.project?.id === projectId && !state.projectError) return outlineDialog();
+      return null;
+    });
+  }, 'secondary') : null));
+  }
   // 结构化任务正文不展示，但思考过程值得回看：有就折叠展示，没有就说明原因并给重试入口。
   const thinkingText = String(job?.thinking || '').trim();
   if (thinkingText) {
@@ -4649,11 +4659,15 @@ async function outlineDialog() {
   catch (error) { if (account === requestingAccount) notify(`大纲技能加载失败：${error.message}`, 'error'); return; }
   if (account !== requestingAccount || state.project?.id !== id) return;
   const nextVolumeNumber = Math.max(0, ...(state.volumes || []).map(row => Number(row.volume_number) || 0)) + 1;
+  // 第一卷按全书预期的 15%—20% 预填，与世界观阶段的规划口径一致；其余卷沿用常用区间。
+  const totalWords = Number(state.project?.target_word_count) || 0;
+  const defaultMin = totalWords ? Math.max(1000, Math.round(totalWords * 0.15)) : 20000;
+  const defaultMax = totalWords ? Math.max(defaultMin, Math.round(totalWords * 0.20)) : 30000;
   openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。请先规划本卷主题、字数区间和剧情进展；AI 会根据这些规划自动选择参考技法。本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
     submit: '生成并保存本卷',
     fields: [numberField('volume_number', '卷号', nextVolumeNumber, 1, 1000),
-      numberField('target_word_min', '总体字数下限', 20000, 1000, 10000000),
-      numberField('target_word_max', '总体字数上限', 30000, 1000, 10000000),
+      numberField('target_word_min', '总体字数下限', defaultMin, 1000, 10000000),
+      numberField('target_word_max', '总体字数上限', defaultMax, 1000, 10000000),
       volumeThemeField, plotProgressionField, noteField],
     useModel: true,
     extra: element('p', {class: 'notice'}, '大纲只规划本卷剧情结构，不设置伏笔数量；伏笔由章节规划根据剧情写入伏笔表。'),
@@ -5663,7 +5677,7 @@ async function submitCreateWork(event) {
     createWorkDialog.close();
     state.novelPlan = null;
     recordJob(job);
-    notify('已创建作品任务，AI 正在生成世界观、第一卷大纲和男女主。');
+    notify('已创建作品任务，AI 正在生成世界观、势力与男女主；完成后可继续生成第一卷大纲。');
   } catch (error) {
     createWorkError(`创建失败：${error.message}`);
   } finally {
@@ -5761,7 +5775,7 @@ async function saveWorldTemplate() {
     worldTemplateDialog.close();
     state.novelPlan = null;
     recordJob(job);
-    notify('已按世界观模板开始生成小说、初始大纲和男女主。');
+    notify('已按世界观模板开始生成小说、世界观与男女主。');
   } catch (error) {
     showWorldTemplateError(`生成失败：${error.message}`);
   } finally {

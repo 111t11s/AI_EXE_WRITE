@@ -143,8 +143,12 @@ class NovelOutline(NovelModel):
     volumes: list[OutlineVolume] = Field(default_factory=list)
 
 
-class NovelBlueprint(NovelModel):
-    """生成器、API 和后续数据库写入共同使用的完整小说蓝图。"""
+class WorldBlueprint(NovelModel):
+    """世界观蓝图：项目、世界、力量体系、金手指与势力。
+
+    第一卷大纲已从世界观生成中拆出，由独立的大纲任务按规划简报生成，
+    所以这里不再包含 outline 字段；模型若返回大纲会因 extra=forbid 被拒绝。
+    """
 
     schema_version: Literal["1.0"] = "1.0"
     project: NovelProject
@@ -152,7 +156,11 @@ class NovelBlueprint(NovelModel):
     power_system: PowerSystem | None = None
     cheat: CheatSystem | None = None
     factions: list[Faction] = Field(default_factory=list)
-    characters: list[Character] = Field(default_factory=list)
+
+
+class NovelBlueprint(WorldBlueprint):
+    """兼容旧调用：世界观 + 第一卷大纲。生成流程已改用 WorldBlueprint。"""
+
     outline: NovelOutline
 
 

@@ -99,6 +99,7 @@ FastAPI app (main.py)
 |---|---|
 | `main.py` | 应用入口：19 个 router 装配、lifespan（迁移补列、任务恢复、回收站清理）、`uvicorn.run` |
 | `README.md` | **功能变更日志**，120 条左右按时间追加的功能说明，也含部分部署指引 |
+| `docs/outline-plan.md` | 大纲生成改造设计：开书拆分、方向/骨架/需求单/分配、分期与验收（P0 已落地） |
 | `数据架构新.md` | ⚠️ **已严重过时**的历史设计稿（说 10 张表、根表 `novel_book`），与代码不符，只作溯源参考，见 §16 |
 | `test_deployment.py` | 独立冒烟：旧访问口令/CORS、前端缓存头、版本号 |
 | `test_writing_workflow.py` | **共享测试基建**：`create_test_db()` 把 schema.sql 翻译成 sqlite，被 9 个测试文件 import；含一条 MCP 端到端冒烟 |
@@ -130,7 +131,7 @@ FastAPI app (main.py)
 | 文件 | 职责 |
 |---|---|
 | `writing_agents.py` | **业务主体**：`WritingRole` 声明 36 个角色 → `create_agent()` 转 CrewAI Agent（挂 MCP 工具）→ `generate()` 装配 prompt、调模型、解析校验。是技能正文**唯一拼接点** |
-| `worldbuilding_agent.py` | 8 槽位问答收集 → 生成/校验 `NovelBlueprint`（世界观 + 首卷大纲）；另含"粘贴文本 → 模板字段"拆解 |
+| `worldbuilding_agent.py` | 设定收集 → 生成/校验 `WorldBlueprint`（项目 + 世界观 + 力量体系 + 金手指 + 势力，**不含大纲**）；另含"粘贴文本 → 模板字段"拆解 |
 | `prose_skills.py` | 通用技能读取器 `_skill_text()`（被 4 个模块复用）+ 正文技能 + 黄金三章 |
 | `outline_skills.py` | 题材 → 大纲技能注册表（12 专项 + 通用）与匹配 |
 | `webnovel_skills.py` | 网文基础技能，按 blueprint/outline/characters/plan/draft/rewrite/continue/polish 8 种模式选文件 |
@@ -162,7 +163,7 @@ FastAPI app (main.py)
 | `/auth` | `account_api` | 注册/登录/登出/改密/`me`（`/api/v1/access` 为旧客户端兼容别名） |
 | `/models` | `model_api` | 可用模型清单（不下发密钥） |
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
-| `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板）、世界观文本拆解、选题预填 |
+| `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events` |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）（4 个 router 共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
@@ -359,13 +360,15 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 ## 8. 创作流水线
 
+> 大纲生成改造（开书拆分 + 方向/骨架/需求单流水线）的设计与分期见 [`docs/outline-plan.md`](docs/outline-plan.md)；当前已落地 P0：世界观与第一卷大纲拆成两个产物。
+
 ### 8.1 顺序与产物
 
 | # | 步骤 | 入口 | 产物（落库） | 关键技术约束 |
 |---|---|---|---|---|
-| 1 | 设定问答 / 新建作品 | `POST /novel-assistant/sessions/*/messages`、`/from-form/tasks`、`/from-template/tasks` | `novel_design_session/message`、`novel_project`、`novel_world`、首卷 `novel_outline`+`volume`+`plot_beat`、男主女主及阶段档案 | 8 槽位问答；世界观模板 14 字段；模板优先于模型自由发挥 |
+| 1 | 设定问答 / 新建作品 | `POST /novel-assistant/sessions/*/messages`、`/from-form/tasks`、`/from-template/tasks` | `novel_design_session/message`、`novel_project`、`novel_world`、`novel_faction`、男主女主 `novel_character`（**不写大纲**） | 8 槽位问答；世界观模板 14 字段；模板优先于模型自由发挥；第一卷大纲由第 3 步独立生成 |
 | 2 | 生成/重写世界观 | `POST /writing/projects/{id}/world/generate/tasks` | `novel_world`（新版本，旧版保留） | 结构化模板 5 板块；`is_current` 互斥 |
-| 3 | 生成一卷大纲 | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
+| 3 | 生成一卷大纲（第一卷也从这里生成） | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错 |
 | 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks` | `novel_character`、`novel_volume_character` | 数量由 AI 定；同名/人数/复用 ID 校验失败整批不保存 |
 | 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数由分卷字数预算预规划（`chapter_plan_range.target`），**逐章生成 → 校验 → 保存**，每章一个 `plan_chapter` 子任务（任务中心单独一行、独立进度）；单章失败重试 2 次后跳过，不影响整卷；`fill_gaps=true` 时只补本卷缺号（已有章节保留，区间取自 `planned_chapter_start/end`，含末尾没规划成功的章）；每章同时产出 `opening_type`（七式）/`hook_type`（十三式）/`hook_strength`（1–5），写作与核对按它执行；无预算的分卷仍整卷一次生成；章号全书唯一，默认取 `max+1` |
 | 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成每章一个 `draft_chapter` 子任务（任务中心单独一行、独立进度），**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；正文 100–30000 字符；参考技法按题材/信心/落地率排序取前 2 条注入（`rank_prose_techniques`，不再调用模型选择，可用 `use_techniques` 关闭，回执记 `technique_count`）；注入的技法 ID 存 `novel_chapter.technique_ids`，审读逐条判断落地（`technique_usage`）并累加 `app_analysis_technique.injected_count/adopted_count`，长期 0 落地的技法在排序里降权；大纲仍用模型选技法；生成后按分卷预算校验字数，超出区间自动修复（§8.2） |
@@ -639,7 +642,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 72 个 `test_*.py`，约 744 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 73 个 `test_*.py`，约 748 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -653,11 +656,11 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 744 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 748 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。
-  3. **代码漂移型（真需要修）**：`tests/test_character_generation.py` 大量用例仍按旧策略断言（例如核心批次 1 位主角 + 3 位重要角色、不校验性别）；在 HEAD 上就是 32 failed / 6 passed，改角色策略后为 25 failed / 13 passed——失败是存量断言过期，不是新回归。`tests/test_accounts.py` 的两个 `test_worldbuilding_generation_retains_account_through_background_stream_and_mcp[*]` 也属此类（2026-12-07 复跑该文件为 3 failed / 21 passed）：用例把 `_generate_with_crewai` 猴补成只接收 `values` 的 lambda，而实现已改为 `(values, profile)`（`agents/worldbuilding_agent.py:285`），必抛 `TypeError`。
+  3. **代码漂移型（真需要修）**：`tests/test_character_generation.py` 大量用例仍按旧策略断言（例如核心批次 1 位主角 + 3 位重要角色、不校验性别）；在 HEAD 上就是 32 failed / 6 passed，改角色策略后为 25 failed / 13 passed——失败是存量断言过期，不是新回归。`tests/test_accounts.py` 的两个 MCP 世界观用例已随 P0 拆分修正：`_generate_with_crewai` 猴补签名改为 `(values, profile=None)` 并改用 `WorldBlueprint`（2026-12-07 复跑该文件为 1 failed / 23 passed，只剩下面那条 migration 存量用例）。
    - `tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响；`tests/test_accounts.py::test_migration_upgrades_tables_that_do_not_yet_have_account_columns` 在 HEAD 上就红（`migrate_accounts` 的 `metadata.create_all()` 缺 `novel_outline_volume`/`novel_chapter` 占位表，报 `NoReferencedTableError`，与后续改动无关）。
 - 跑单文件最稳：`.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q`；跑全量前先排除第 2 类，否则会一直卡住。
 - 无 `pytest.ini`/`pyproject.toml`/`conftest.py`，也没有 CI 跑测试；唯一的 workflow 是手动触发的 Android 打包。

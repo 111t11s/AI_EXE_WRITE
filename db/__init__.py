@@ -9,6 +9,7 @@ from db.models import (
     NovelOutline,
     NovelProject,
     PowerSystem,
+    WorldBlueprint,
     WorldSetting,
 )
 
@@ -21,5 +22,6 @@ __all__ = [
     "NovelOutline",
     "NovelProject",
     "PowerSystem",
+    "WorldBlueprint",
     "WorldSetting",
 ]

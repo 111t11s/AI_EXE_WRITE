@@ -31,9 +31,6 @@ BLUEPRINT = {
     "factions": [{"name": "潮汐议会", "summary": "控制潮汐码头"}, {"name": "旧图师", "summary": "保存旧地图"}],
     "power_system": {"name": "Tidal magic", "source": "The tides"},
     "cheat": {"name": "Living atlas", "cheat_type": "Map"},
-    "outline": {"summary": "A cartographer maps the drowned roads", "central_conflict": "The fading shore",
-                "volumes": [{"volume_number": 1, "title": "Low Tide", "summary": "Find the first landmark",
-                             "key_events": [{"order": 1, "title": "低潮出发", "summary": "寻找第一座地标"}]}]},
 }
 
 
@@ -53,7 +50,9 @@ def generation(monkeypatch):
     async def worldbuilding_session():
         yield None
 
-    writes = AsyncMock(side_effect=[{"id": 10}, {"id": 20}])
+    # 项目 → 世界 → 两个势力 → 男女主；世界观阶段不再写大纲。
+    writes = AsyncMock(side_effect=[{"id": 10}, {"id": 20}, {"id": 30}, {"id": 31},
+                                    {"character_ids": [1, 2], "counts": {"protagonist": 2}}])
     monkeypatch.setattr(agent, "worldbuilding_session", worldbuilding_session)
     monkeypatch.setattr(agent, "call_world_tool", writes)
 
@@ -96,10 +95,10 @@ def test_context_mode_generates_once_and_still_persists_via_mcp(generation, monk
         repeated = confirm(client)
     create.assert_not_called()
     assert result.status_code == 200 and repeated.json() == result.json()
-    assert result.json()["persistence"] == {"project_id": 10, "world_id": 20, "error": None}
+    assert result.json()["persistence"] == {"project_id": 10, "world_id": 20, "outline_id": None, "first_volume_id": None, "character_ids": [1, 2], "error": None}
     assert len(requests) == 1 and requests[0]["stream"] is True and "tools" not in requests[0]
     assert VALUES["setting"] in requests[0]["messages"][-1]["content"]
-    assert writes.await_count == 2
+    assert writes.await_count == 5
 
 
 def confirm(client, theme=None):
@@ -109,7 +108,7 @@ def confirm(client, theme=None):
     return client.post("/api/v1/novel-assistant/sessions/draft/messages", json=payload)
 
 
-def test_confirmation_passes_selected_outline_theme_to_model(generation, monkeypatch):
+def test_world_generation_prompt_is_world_only(generation, monkeypatch):
     writes, mock_gateway = generation
     monkeypatch.setattr(agent, "get_settings", lambda: SimpleNamespace(
         API_KEY="test-key", PROXY_URL="https://model.test/v1", REQUEST_TIMEOUT=5,
@@ -120,7 +119,8 @@ def test_confirmation_passes_selected_outline_theme_to_model(generation, monkeyp
         response = confirm(client, "comeback")
     assert response.status_code == 200
     prompt = requests[0]["messages"][-1]["content"]
-    assert "本次大纲主题：逆袭" in prompt
+    # 世界观阶段只生成世界；大纲由独立任务生成，主题参数仅为旧客户端保留回显。
+    assert "只生成世界观" in prompt and "WorldBlueprint" in prompt
     assert response.json()["outline_theme"] == "comeback"
 
 
@@ -146,7 +146,7 @@ def test_browser_stream_delivers_deltas_and_saves_only_valid_complete_output(gen
     else:
         assert decoded[-1][0] == "result" and decoded[-1][1]["persistence"]["world_id"] == 20
         assert "".join(data["text"] for name, data in decoded if name == "delta") == json.dumps(BLUEPRINT, ensure_ascii=False)
-        assert writes.await_count == 2
+        assert writes.await_count == 5
 
 
 def test_gateway_500_retries_without_tools_and_saves_once(generation):
@@ -158,18 +158,18 @@ def test_gateway_500_retries_without_tools_and_saves_once(generation):
         repeated = confirm(client)
 
     assert result.status_code == 200
-    assert result.json()["persistence"] == {"project_id": 10, "world_id": 20, "error": None}
+    assert result.json()["persistence"] == {"project_id": 10, "world_id": 20, "outline_id": None, "first_volume_id": None, "character_ids": [1, 2], "error": None}
     assert result.json()["result"]["world"]["summary"] == BLUEPRINT["world"]["summary"]
     assert repeated.json() == result.json()
     assert len(requests) == 1 and requests[0]["model"] == "test-model" and "tools" not in requests[0]
     assert requests[0]["stream"] is True
-    assert [entry.args[1] for entry in writes.await_args_list] == ["create_novel_project", "create_novel_world"]
+    assert [entry.args[1] for entry in writes.await_args_list] == ["create_novel_project", "create_novel_world", "create_novel_faction", "create_novel_faction", "generate_novel_core_characters"]
     assert writes.await_args_list[-1].args[2]["payload"]["project_id"] == 10
 
 
 @pytest.mark.parametrize(("first_response", "expected_detail"), [
     ((500, {"error": {"message": "private upstream text"}}), "模型服务暂时不可用"),
-    ((200, completion({**BLUEPRINT, "world": {**BLUEPRINT["world"], "rules": ""}})), "世界观或大纲不完整"),
+    ((200, completion({**BLUEPRINT, "world": {**BLUEPRINT["world"], "rules": ""}})), "世界观仍缺少"),
 ])
 def test_failed_generation_preserves_answers_and_allows_retry(generation, first_response, expected_detail):
     writes, mock_gateway = generation
@@ -187,7 +187,7 @@ def test_failed_generation_preserves_answers_and_allows_retry(generation, first_
         succeeded = confirm(client)
         assert succeeded.status_code == 200
         assert succeeded.json()["done"] and succeeded.json()["warning"] is None
-        assert writes.await_count == 2
+        assert writes.await_count == 5
 
 
 class EventStream(httpx.SyncByteStream):
@@ -236,4 +236,4 @@ def test_streamed_generation_saves_only_complete_output(generation, monkeypatch,
             response = confirm(client)
             assert response.status_code == 200
         assert response.json()["result"]["world"]["summary"] == BLUEPRINT["world"]["summary"]
-        assert writes.await_count == 2
+        assert writes.await_count == 5

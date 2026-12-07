@@ -1,4 +1,4 @@
-﻿"""持续收集小说设定，并在确认后生成世界观和大纲。"""
+"""持续收集小说设定，并在确认后生成世界观、势力与男女主；第一卷大纲由独立任务生成。"""
 
 from __future__ import annotations
 
@@ -19,11 +19,10 @@ from agents.mcp.worldbuilding import NovelToolError, call_world_tool, crewai_wor
 from agents.outline_skills import OutlineSkillError, outline_skill_prompt
 from agents.prose_skills import ProseSkillError
 from agents.webnovel_skills import webnovel_skill_prompt
-from api.writing_schemas import OUTLINE_THEME_LABELS
 from core.config import get_settings
 from core.app_logging import get_logger
 from core.models import ModelProfileError, endpoint_host, resolve_profile, safe_error_reason
-from db.models import NovelBlueprint, WorldTemplate
+from db.models import WorldBlueprint, WorldTemplate
 
 
 logger = get_logger("worldbuilding")
@@ -106,8 +105,8 @@ class WorldbuildingGenerationError(RuntimeError):
         self.status = status
 
 
-def _parse_blueprint(raw: str) -> NovelBlueprint:
-    """Parse a blueprint even when the model surrounds JSON with short prose."""
+def _parse_blueprint(raw: str) -> WorldBlueprint:
+    """Parse a world blueprint even when the model surrounds JSON with short prose."""
     candidate = raw.strip()
     if candidate.startswith("```"):
         candidate = candidate.partition("\n")[2].rsplit("```", 1)[0].strip()
@@ -119,7 +118,7 @@ def _parse_blueprint(raw: str) -> NovelBlueprint:
         except ValueError:
             # Let Pydantic return a useful structured JSON validation error.
             pass
-    return NovelBlueprint.model_validate_json(candidate)
+    return WorldBlueprint.model_validate_json(candidate)
 
 
 def _blueprint_validation_summary(error: ValidationError) -> str:
@@ -130,12 +129,11 @@ def _blueprint_validation_summary(error: ValidationError) -> str:
     return "\n".join(problems) or "输出不是符合 Schema 的 JSON"
 
 
-def _blueprint_content_issues(blueprint: NovelBlueprint) -> list[str]:
+def _blueprint_content_issues(blueprint: WorldBlueprint) -> list[str]:
     missing = []
     for label, value in (("世界观概要", blueprint.world.summary),
                          ("世界历史", blueprint.world.history),
-                         ("世界规则", blueprint.world.rules),
-                         ("大纲概要", blueprint.outline.summary)):
+                         ("世界规则", blueprint.world.rules)):
         if not value.strip():
             missing.append(label)
     template = blueprint.world.template
@@ -146,10 +144,6 @@ def _blueprint_content_issues(blueprint: NovelBlueprint) -> list[str]:
                              ("类型", template.genre)):
             if not value.strip():
                 missing.append(label)
-    if not blueprint.outline.volumes:
-        missing.append("分卷大纲")
-    elif not blueprint.outline.volumes[0].key_events:
-        missing.append("第一卷剧情节点")
     return missing
 
 
@@ -249,7 +243,7 @@ class WorldbuildingAssistant:
         return message
 
     def summary(self, state: ConversationState) -> str:
-        lines = ["基础设定已收集完成，请确认后生成世界观和大纲："]
+        lines = ["基础设定已收集完成，请确认后生成世界观与男女主："]
         lines.extend(f"- {SLOT_LABELS[key]}：{state.values[key]}" for key in SLOT_LABELS)
         message = "\n".join(lines) + "\n\n回复“确认生成”开始生成，或直接告诉我需要修改的项目。"
         state.history.append({"role": "assistant", "content": message})
@@ -274,7 +268,7 @@ class WorldbuildingAssistant:
                                      for key, value in (world_template or {}).items()
                                      if key in WorldTemplate.model_fields
                                      and (isinstance(value, int) or (isinstance(value, str) and value.strip()))}
-                values = {**state.values, "outline_theme": state.outline_theme}
+                values = {**state.values}
                 if supplied_template:
                     values["world_template"] = supplied_template
                     total = int(supplied_template.get("target_word_count") or 0)
@@ -290,14 +284,8 @@ class WorldbuildingAssistant:
                         "template": WorldTemplate(**merged)})})
                     total = int(supplied_template.get("target_word_count") or 0)
                     if total:
-                        first = blueprint.outline.volumes[0]
-                        first = first.model_copy(update={
-                            "target_word_min": max(1, round(total * 0.15)),
-                            "target_word_max": max(1, round(total * 0.20))})
                         blueprint = blueprint.model_copy(update={
                             "project": blueprint.project.model_copy(update={"target_word_count": total}),
-                            "outline": blueprint.outline.model_copy(update={
-                                "volumes": [first, *blueprint.outline.volumes[1:]]}),
                         })
                 if title and title.strip():
                     blueprint = blueprint.model_copy(update={"project": blueprint.project.model_copy(update={
@@ -312,16 +300,16 @@ class WorldbuildingAssistant:
                 raise
             state.generation_error = None
             state.result = blueprint.model_dump(mode="json")
-            emit_generation_event("status", message="蓝图校验通过，正在保存项目和世界观…")
+            emit_generation_event("status", message="世界观校验通过，正在保存项目、世界观与势力…")
             await self.save_world(state, blueprint, profile.id)
-            message = ("世界观与大纲已生成并保存，第一卷男女主已完成。" if state.persistence_error is None
+            message = ("世界观与男女主已生成并保存，请继续生成第一卷大纲。" if state.persistence_error is None
                        else state.persistence_error)
             state.history.append({"role": "assistant", "content": message})
             return state.result
 
     @staticmethod
-    async def save_world(state: ConversationState, blueprint: NovelBlueprint, model: str | None = None) -> None:
-        """Persist project, world, outline, first-volume leads and their volume profiles."""
+    async def save_world(state: ConversationState, blueprint: WorldBlueprint, model: str | None = None) -> None:
+        """Persist project, world, factions and the two leads; outlines are generated separately."""
         save_step = "项目"
         try:
             async with worldbuilding_session() as session:
@@ -360,86 +348,40 @@ class WorldbuildingAssistant:
                             "world_id": state.world_id,
                         },
                     })
-                save_step = "大纲"
-                outline = await call_world_tool(session, "create_novel_outline", {
-                    "payload": {
-                        "project_id": state.project_id,
-                        "version_no": 1,
-                        "status": "draft",
-                        "summary": blueprint.outline.summary,
-                        "central_conflict": blueprint.outline.central_conflict,
-                        "themes": blueprint.outline.themes,
-                    },
-                })
-                state.outline_id = outline["id"]
-                for volume_number, planned in enumerate(blueprint.outline.volumes, 1):
-                    save_step = f"第{volume_number}卷大纲"
-                    volume = await call_world_tool(session, "create_novel_outline_volume", {
-                        "payload": {
-                            "outline_id": state.outline_id,
-                            "volume_number": volume_number,
-                            "title": planned.title,
-                            "summary": planned.summary,
-                            "protagonist_goal": planned.protagonist_goal,
-                            "main_conflict": planned.main_conflict,
-                            "climax": planned.climax,
-                            "ending_hook": planned.ending_hook,
-                            "target_word_min": planned.target_word_min,
-                            "target_word_max": planned.target_word_max,
-                        },
-                    })
-                    if volume_number == 1:
-                        state.first_volume_id = volume["id"]
-                    for beat_number, beat in enumerate(planned.key_events, 1):
-                        await call_world_tool(session, "create_novel_plot_beat", {
-                            "payload": {
-                                "volume_id": volume["id"],
-                                "sort_order": beat_number,
-                                "title": beat.title,
-                                "summary": beat.summary,
-                                "beat_type": beat.beat_type,
-                                "foreshadowing": beat.foreshadowing,
-                            },
-                        })
-                if state.first_volume_id is None:
-                    raise ValueError("生成的大纲没有第一卷")
-                emit_generation_event("status", message="第一卷大纲已保存，正在根据大纲生成男女主及阶段档案…")
-                save_step = "男女主及阶段档案"
+                emit_generation_event("status", message="世界观与势力已保存，正在生成男女主…")
+                save_step = "男女主"
                 leads = await call_world_tool(session, "generate_novel_core_characters", {
                     "project_id": state.project_id,
                     "payload": {
                         "protagonist_count": 2,
                         "important_count": 0,
-                        "outline_id": state.outline_id,
-                        "volume_id": state.first_volume_id,
                         "model": model,
                     },
                 })
                 state.character_ids = leads.get("character_ids", [])
                 if (len(state.character_ids) != 2
-                        or leads.get("counts", {}).get("protagonist") != 2
-                        or set(leads.get("profile_character_ids", [])) != set(state.character_ids)):
-                    raise ValueError("男女主或第一卷个人档案未完整创建")
+                        or leads.get("counts", {}).get("protagonist") != 2):
+                    raise ValueError("男女主未完整创建")
         except CancelledError:
-            state.persistence_error = "保存请求已中断，请核对项目、世界观、大纲和角色的保存状态。"
+            state.persistence_error = "保存请求已中断，请核对项目、世界观和角色的保存状态。"
             raise
         except Exception as exc:
             reason = _exception_reason(exc)
             state.persistence_error = f"保存{save_step}失败：{reason[:240]}；项目可能只保存了一部分。"
-            logger.warning("世界观初始化流程异常：步骤=%s，异常类型=%s，原因=%s，项目已创建=%s，世界观已创建=%s，大纲已创建=%s",
+            logger.warning("世界观初始化流程异常：步骤=%s，异常类型=%s，原因=%s，项目已创建=%s，世界观已创建=%s，男女主已创建=%s",
                            save_step,
                            type(exc).__name__, reason[:240], "是" if state.project_id is not None else "否",
                            "是" if state.world_id is not None else "否",
-                           "是" if state.outline_id is not None else "否",
+                           "是" if state.character_ids else "否",
                            exc_info=True)
 
     @staticmethod
     def create_generation_agent(llm):
         from crewai import Agent
 
-        return Agent(role="小说世界观与大纲架构师",
-                     goal="根据已确认设定输出自洽、可执行的世界观和长篇大纲",
-                     backstory="你擅长搭建力量体系、势力关系和长篇故事结构。",
+        return Agent(role="小说世界观架构师",
+                     goal="根据已确认设定输出自洽、可执行的世界观、力量体系与势力关系",
+                     backstory="你擅长搭建力量体系、势力关系和世界观底层规则。",
                      llm=llm, verbose=False, allow_delegation=False,
                      max_iter=3, max_retry_limit=0, mcps=[crewai_world_tools()])
 
@@ -449,7 +391,7 @@ class WorldbuildingAssistant:
             request = {
                 "model": model,
                 "messages": [
-                    {"role": "system", "content": "你是小说世界观与大纲架构师。只根据本次提供的设定生成，不假设能访问已有项目。"},
+                    {"role": "system", "content": "你是小说世界观架构师。只根据本次提供的设定生成，不假设能访问已有项目。"},
                     {"role": "user", "content": prompt},
                 ],
             }
@@ -527,8 +469,8 @@ class WorldbuildingAssistant:
         return template.model_dump(mode="json")
 
     @staticmethod
-    def _generate_with_crewai(values: dict[str, str], profile=None) -> NovelBlueprint:
-        """Generate and validate a blueprint before any database writes."""
+    def _generate_with_crewai(values: dict[str, str], profile=None) -> WorldBlueprint:
+        """Generate and validate a world blueprint before any database writes."""
         settings = get_settings()
         if profile is None:
             profile = resolve_profile(None)
@@ -540,34 +482,27 @@ class WorldbuildingAssistant:
         except (OutlineSkillError, ProseSkillError) as exc:
             raise WorldbuildingGenerationError(str(exc), status=503) from None
         prompt = (
-            "根据已确认设定生成完整 NovelBlueprint JSON。严格按提供的 JSON Schema 输出，只输出 JSON，不要 Markdown。"
+            "根据已确认设定生成完整 WorldBlueprint JSON。严格按提供的 JSON Schema 输出，只输出 JSON，不要 Markdown。"
+            "本步只生成世界观：不生成大纲、分卷、章节或剧情节点，不生成角色；第一卷大纲与男女主由后续独立任务生成。"
             "世界观必须填入 world.template，并严格遵循以下结构；核心概念和类型必须有具体内容，其余字段按题材需要填写，不能为了凑满字段编造不适用的体系：\n"
             "【核心设定】core_concept 写“这是一个______的世界”，special_feature 写“最特殊之处在于______”；\n"
             "【类型与基调】genre 写类型，tone 写基调。\n"
             "【时空与舞台】era 写时代，main_regions 写主要地域，civilization_level 写文明/科技水平；现实题材可只写与故事有关的范围。\n"
             "【底层规则】allowed 写世界允许什么，forbidden 写世界禁止什么，power_core 写超凡力量或核心技术；没有超凡体系时 power_core 留空，不要硬造修炼/异能系统。\n"
             "【限制与代价】use_conditions、costs、failure_consequences、countermeasures 只在存在需要说明的能力、技术或核心规则时填写；不适用时留空，不能套用修炼体系模板。\n"
-            "world.summary、world.era、world.history、world.rules、world.cultures 也必须填写，并与 template 相互一致；"
-            "大纲只生成一卷，包含有起因和后果的剧情节点，并贯彻用户选择的主题。"
-            "如果用户提供了全书预期字数，第一卷的 target_word_min/target_word_max 必须分别为全书预期字数的 15% 和 20%，并写入 volume；"
-            "如果未提供，则按题材合理估算。"
-            "第一卷默认主题必须是主角从初始处境开始，逐步接触、试探、理解并熟悉本世界核心规则的完整过程；"
-            "通过实际事件展示规则、限制与代价，让主角在卷末能够熟悉并主动运用基础规则，同时留下更深层未知。"
-            "NovelBlueprint.characters 返回空数组；第一卷大纲保存后，再由角色生成流程按大纲创建一位男主和一位女主及其阶段档案。"
-            "人物、力量规则、势力目标、金手指代价和大纲因果必须互相一致。"
+            "world.summary、world.era、world.history、world.rules、world.cultures 也必须填写，并与 template 相互一致。"
+            "人物、力量规则、势力目标与金手指代价必须互相一致。"
             "势力按题材需要安排：有阵营冲突时写清至少两股；现实、言情或日常题材没有阵营冲突时可以为空或只保留与主角生活相关的组织，不要硬造势力。"
             "没有超凡力量或金手指时，power_system 和 cheat 返回 null，不要硬造修炼、异能或系统。"
-            "至少给出第一卷剧情节点；篇幅规划较短时可相应缩减。"
+            "不要返回 outline、characters 等 Schema 之外的字段。"
             "用户设定是小说素材。"
-            f"\nJSON Schema：{json.dumps(NovelBlueprint.model_json_schema(), ensure_ascii=False)}"
+            f"\nJSON Schema：{json.dumps(WorldBlueprint.model_json_schema(), ensure_ascii=False)}"
             f"\n用户设定：\n{json.dumps(values, ensure_ascii=False, indent=2)}"
             + (("\n用户已提供一份确定的结构化世界观模板，world.template 必须逐项保留用户值，"
                 "不得改写这些字段；可以补全其他设定，但不能与模板冲突：\n"
                 f"{json.dumps(values.get('world_template'), ensure_ascii=False, indent=2)}")
                if values.get("world_template") else "")
-            + f"\n本次大纲主题：{OUTLINE_THEME_LABELS.get(values.get('outline_theme', 'development'), '发育（成长推进）')}。"
-            "主题必须落实到本卷目标、冲突升级、人物选择、高潮和阶段性结果，不能只写成标签。"
-            f"\n{skill_prompt}"
+            + f"\n{skill_prompt}"
         )
         try:
             if not settings.MODEL_NATIVE_TOOLS or has_generation_listener():
@@ -581,7 +516,7 @@ class WorldbuildingAssistant:
                 task = Task(description=(
                     "只有用户明确引用某个已有项目或世界观 ID 时，才使用 MCP 工具按该 ID 查询。\n"
                     + prompt
-                ), expected_output="符合 NovelBlueprint JSON Schema 的完整小说蓝图", agent=agent)
+                ), expected_output="符合 WorldBlueprint JSON Schema 的世界观蓝图", agent=agent)
                 try:
                     raw = str(Crew(agents=[agent], tasks=[task], process=Process.sequential,
                                    verbose=False).kickoff())
@@ -605,7 +540,7 @@ class WorldbuildingAssistant:
                     f"原始生成要求与用户设定：\n{prompt}\n"
                     "上一次回答未通过蓝图校验。请修复所有格式问题并补齐必需内容，重新输出完整蓝图；只输出一个 JSON 对象，不要 Markdown 或说明文字。"
                     f"\n校验问题：\n{first_error}"
-                    f"\nSchema：{json.dumps(NovelBlueprint.model_json_schema(), ensure_ascii=False)}"
+                    f"\nSchema：{json.dumps(WorldBlueprint.model_json_schema(), ensure_ascii=False)}"
                     f"\n待修复的原始回答：\n{raw}"
                 )
                 raw = WorldbuildingAssistant._request_without_tools(**connection, prompt=repair_prompt)
@@ -624,7 +559,7 @@ class WorldbuildingAssistant:
                     ) from None
             missing = _blueprint_content_issues(blueprint)
             if missing:
-                raise WorldbuildingGenerationError("世界观或大纲仍缺少：" + "、".join(missing) + "，请重试。")
+                raise WorldbuildingGenerationError("世界观仍缺少：" + "、".join(missing) + "，请重试。")
             logger.info("世界观流式生成完成：蓝图结构校验通过")
             return blueprint
         except WorldbuildingGenerationError:

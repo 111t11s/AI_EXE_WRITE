@@ -132,12 +132,18 @@ async def start_novel_from_form(form: NovelCreationForm, user: CurrentAccount):
     state = ConversationState(account_id=user.id, values=values)
     _sessions[session_id] = state
     payload = template.model_dump(mode="json")
+
+    async def operation():
+        result = await _assistant.confirm(state, "development", form.model, payload, form.title)
+        # 任务结果带上 persistence，前端才能从任务页直接打开作品并继续生成第一卷大纲。
+        return {"result": result, "persistence": state.persistence, "warning": state.generation_error}
+
     return generation_jobs.store.start(
         account_id=user.id, key=f"worldbuilding:form:{session_id}", kind="worldbuilding",
         title="按创建表单生成小说", resource_id=session_id,
         request={"creation_form": form.model_dump(mode="json"), "world_template": payload,
                  "title": form.title, "model": form.model},
-        operation=lambda: _assistant.confirm(state, "development", form.model, payload, form.title)).summary()
+        operation=operation).summary()
 
 
 @router.post("/from-template/tasks", status_code=202, summary="按结构化世界观模板新建小说")
@@ -167,11 +173,16 @@ async def start_novel_from_template(request: NovelFromTemplateRequest, user: Cur
     state = ConversationState(account_id=user.id, values=values)
     _sessions[session_id] = state
     payload = template.model_dump(mode="json")
+
+    async def operation():
+        result = await _assistant.confirm(state, "development", request.model, payload, request.title)
+        return {"result": result, "persistence": state.persistence, "warning": state.generation_error}
+
     return generation_jobs.store.start(
         account_id=user.id, key=f"worldbuilding:template:{session_id}", kind="worldbuilding",
         title="按世界观模板生成小说", resource_id=session_id,
         request={"world_template": request.world_template, "title": request.title, "model": request.model},
-        operation=lambda: _assistant.confirm(state, "development", request.model, payload, request.title)).summary()
+        operation=operation).summary()
 
 
 @router.post("/world-template/parse/tasks", status_code=202, summary="后台 AI 拆解世界观文本")
@@ -223,7 +234,7 @@ async def send_message(session_id: str, request: MessageRequest, user: CurrentAc
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {
-            "message": "世界观、第一卷大纲和男女主已生成完成。",
+            "message": "世界观与男女主已生成完成，请继续生成第一卷大纲。",
             "values": state.values,
             "result": result,
             "warning": state.generation_error,

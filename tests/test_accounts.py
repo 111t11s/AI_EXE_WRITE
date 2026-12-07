@@ -489,9 +489,9 @@ def test_mcp_admin_can_read_foreign_novel_but_cannot_change_it(setup_accounts):
 def test_worldbuilding_generation_retains_account_through_background_stream_and_mcp(setup_accounts, monkeypatch, background):
     _, client, users = setup_accounts
     from test_worldbuilding_generation import BLUEPRINT, VALUES
-    from db.models import NovelBlueprint
+    from db.models import WorldBlueprint
     monkeypatch.setattr(worldbuilding_agent.WorldbuildingAssistant, '_generate_with_crewai',
-                        staticmethod(lambda values: NovelBlueprint.model_validate(BLUEPRINT)))
+                        staticmethod(lambda values, profile=None: WorldBlueprint.model_validate(BLUEPRINT)))
 
     @asynccontextmanager
     async def mcp_session():

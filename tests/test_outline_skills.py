@@ -155,13 +155,11 @@ def test_new_blueprint_sends_current_genre_skill_to_streaming_model(monkeypatch,
                                "countermeasures": "锚点"}},
         "factions": [{"name": "归乡盟", "summary": "护送归乡者"},
                      {"name": "旧港商会", "summary": "控制渡口"}],
-        "power_system": {"name": "力量", "source": "来源"}, "cheat": {"name": "天赋", "cheat_type": "天赋"},
-        "outline": {"summary": "故事", "central_conflict": "归途受阻",
-                    "volumes": [{"volume_number": 1, "title": "一卷", "summary": "转折",
-                                 "key_events": [{"order": 1, "title": "启程", "summary": "离开旧港"}]}]}}
+        "power_system": {"name": "力量", "source": "来源"}, "cheat": {"name": "天赋", "cheat_type": "天赋"}}
     requests = mock_model(monkeypatch, world, output)
     result = world.WorldbuildingAssistant._generate_with_crewai({"genre": genre, "length": "一卷短篇"})
-    assert result.outline.volumes[0].title == "一卷"
+    # 世界观阶段不再生成大纲；这里只校验本阶段的产物与题材技能注入。
+    assert result.project.title == "新书"
     prompt = requests[0]["messages"][-1]["content"]
     assert next(item for item in skills.SPECIALISTS if item.id == skill_id).read() in prompt
     assert all(item.read() not in prompt for item in skills.SPECIALISTS if item.id != skill_id)
