@@ -252,7 +252,7 @@ def normalize_text(value) -> str:
 
 
 def validate_outline_brief(artifact, brief: dict | None) -> dict | None:
-    """按简报做确定性对照：阶段覆盖、必含事件、违禁项。"""
+    """按简报做确定性对照：阶段覆盖、必含事件、违禁项与角色提及。"""
     if not isinstance(brief, dict):
         return None
     beats = [beat for volume in artifact.volumes for beat in volume.beats]
@@ -265,12 +265,19 @@ def validate_outline_brief(artifact, brief: dict | None) -> dict | None:
                       if normalize_text(event) and normalize_text(event) not in haystack]
     forbidden_hits = [str(item) for item in (brief.get("must_not") or [])
                       if normalize_text(item) and normalize_text(item) in haystack]
+    cast = [item for item in (brief.get("must_cast") or []) if isinstance(item, dict)]
+    cast_names = [str(item.get("name") or "").strip() for item in cast]
+    cast_names = [name for name in cast_names if name]
+    missing_cast = [name for name in cast_names if normalize_text(name) not in haystack]
     return {
         "stage_count": len(expected),
         "stage_covered": len([index for index in expected if index in covered]),
         "missing_stages": missing_stages,
         "missing_events": missing_events,
         "forbidden_hits": forbidden_hits,
+        "cast_expected": len(cast),
+        "missing_cast": missing_cast,
+        # 角色没在节点里点名只提示，不触发重试；真正是否接入本卷看 cast_attached。
         "failed": bool(missing_stages or missing_events or forbidden_hits),
     }
 

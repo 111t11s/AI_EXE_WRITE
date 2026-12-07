@@ -952,14 +952,27 @@ function briefCheckPanel(check) {
   const missingStages = (check.missing_stages || []).map(index => `阶段${index}`).join('、');
   const missingEvents = check.missing_events || [];
   const forbidden = check.forbidden_hits || [];
+  const missingCast = check.missing_cast || [];
   return panel('规划简报对照', stack(
     element('div', {class: 'hero-meta'},
       pill(`阶段覆盖 ${check.stage_covered ?? 0}/${check.stage_count ?? 0}`),
+      check.cast_expected ? pill(`角色接入 ${check.cast_attached ?? 0}/${check.cast_expected}`) : null,
       check.failed ? pill('有未命中项', true) : pill('全部命中')),
     missingStages ? prose(`缺节点阶段：${missingStages}`) : null,
     missingEvents.length ? prose(`未出现的必含事件：${missingEvents.join('；')}`) : null,
     forbidden.length ? prose(`出现禁止内容：${forbidden.join('；')}`) : null,
+    missingCast.length ? prose(`节点未点名的必出场角色：${missingCast.join('、')}`) : null,
     check.failed ? muted('可重写本卷，或按提示手动调整大纲；本次结果仍已保存。') : null));
+}
+
+function briefCheckText(check) {
+  const parts = [`阶段覆盖 ${check.stage_covered ?? 0}/${check.stage_count ?? 0}`];
+  if (check.missing_stages?.length) parts.push(`缺阶段 ${check.missing_stages.map(index => `阶段${index}`).join('、')}`);
+  if (check.missing_events?.length) parts.push(`未出现必含事件 ${check.missing_events.join('；')}`);
+  if (check.forbidden_hits?.length) parts.push(`禁止内容 ${check.forbidden_hits.join('；')}`);
+  if (check.cast_expected) parts.push(`角色接入 ${check.cast_attached ?? 0}/${check.cast_expected}`);
+  if (check.missing_cast?.length) parts.push(`节点未点名 ${check.missing_cast.join('、')}`);
+  return parts.join('；');
 }
 
 function renderTaskResult(job, result) {
@@ -3880,6 +3893,7 @@ function outlineVolumePane() {
     ...(brief?.must_events?.length ? [['必含事件', brief.must_events.join('；')]] : []),
     ...((brief?.foreshadow_intent?.consume || []).length
       ? [['计划回收伏笔', `ID ${(brief.foreshadow_intent.consume || []).join('、')}`]] : []),
+    ...(brief?.brief_check ? [['简报对照', briefCheckText(brief.brief_check)]] : []),
   ];
   const hasCastPlan = Boolean(brief && !(brief.must_cast || []).length && ((brief.cast_requirements || []).length ||
     (brief.faction_requirements || []).some(item => item?.mode === 'new')));

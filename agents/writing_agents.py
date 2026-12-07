@@ -458,9 +458,16 @@ def plan_brief_prompt(brief: dict | None) -> str:
     forbidden = [str(item) for item in (brief.get("must_not") or []) if str(item).strip()]
     if forbidden:
         lines.append("禁止出现：" + "；".join(forbidden))
-    rows = [str(item) for item in (brief.get("must_cast") or []) if str(item).strip()]
-    if rows:
-        lines.append("必须出场/涉及的既有角色或势力：" + "；".join(rows))
+    cast_labels = []
+    for item in (brief.get("must_cast") or []):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        role = str(item.get("role") or "").strip()
+        if name:
+            cast_labels.append(name + (f"（{role}）" if role else ""))
+    if cast_labels:
+        lines.append("必须出现在本卷的角色（按姓名写进节点）：" + "、".join(cast_labels))
     cast = [row for row in (brief.get("cast_requirements") or []) if isinstance(row, dict)]
     if cast:
         lines.append("本卷需要安排的角色（按职能写进节点，具体人物由后续生成补齐）：")

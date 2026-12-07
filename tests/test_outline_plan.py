@@ -60,7 +60,8 @@ def test_validate_outline_brief_passes_when_all_items_covered():
     )
     check = validate_outline_brief(artifact, brief)
     assert check == {"stage_count": 2, "stage_covered": 2, "missing_stages": [],
-                     "missing_events": [], "forbidden_hits": [], "failed": False}
+                     "missing_events": [], "forbidden_hits": [],
+                     "cast_expected": 0, "missing_cast": [], "failed": False}
 
 
 def test_validate_outline_brief_skips_without_brief():
@@ -269,6 +270,31 @@ def test_opening_strategy_reaches_outline_and_plan_prompts():
         "chapter_plan": {"chapter_number": 5},
     })
     assert "本卷开篇策略" not in later_prompt
+
+
+def test_validate_outline_brief_reports_missing_cast_without_failing():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    brief["must_events"] = []
+    brief["must_cast"] = [{"character_id": 7, "name": "沈青", "role": "反派", "stages": [2]}]
+    artifact = _artifact(
+        BeatDraft(title="追查旧票", summary="主角独自查线索", stage_index=1),
+        BeatDraft(title="对上盐帮", summary="公开证据", stage_index=2),
+    )
+    check = validate_outline_brief(artifact, brief)
+    assert check["cast_expected"] == 1
+    assert check["missing_cast"] == ["沈青"]
+    assert check["failed"] is False
+
+
+def test_outline_prompt_names_must_cast_characters():
+    from agents import writing_agents as agents
+
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    brief["must_cast"] = [{"character_id": 7, "name": "沈青", "role": "反派", "stages": [2]}]
+    prompt, _ = agents.build_prompt(agents.OUTLINE, {
+        "project": {"genre": "玄幻"}, "request": {}, "plan_brief": brief,
+    })
+    assert "必须出现在本卷的角色（按姓名写进节点）：沈青（反派）" in prompt
 
 
 def test_normalize_text_ignores_spacing_and_punctuation():
