@@ -4847,6 +4847,7 @@ function outlineSkeletonDialog() {
     ]),
     {name: 'ending_state', label: '卷末状态', type: 'textarea', value: skeleton.ending_state || '', maxlength: 1000, rows: 2},
     {name: 'feedback', label: '重新生成要求（可选，配合下方按钮）', type: 'textarea', maxlength: 1000, rows: 2},
+    {name: 'precast', type: 'checkbox', value: true, label: '先生成本卷角色再写大纲（推荐，需要多等一会儿）'},
   ];
   const collect = data => ({
     ...skeleton,
@@ -4870,15 +4871,42 @@ function outlineSkeletonDialog() {
       actions(button('按补充要求重新生成骨架', regenerateOutlineSkeleton, 'secondary'))),
     send: async data => {
       const edited = collect(data);
+      const model = state.modelChoice ? {model: state.modelChoice} : {};
       const base = {volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
-        direction: plan.direction, skeleton: edited,
-        ...(state.modelChoice ? {model: state.modelChoice} : {})};
+        direction: plan.direction, skeleton: edited, ...model};
       const requirements = await post(`/writing/projects/${plan.projectId}/outline-plan/requirements`, base);
+      const requirementData = requirements.requirements || {};
+      let mustCast = [];
+      let precast = [];
+      if (data.precast) {
+        const factionNeeds = requirementData.factions || [];
+        if (factionNeeds.some(item => item.mode === 'new')) {
+          setBusy('正在按需求单生成势力…');
+          const factionJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/factions/tasks`,
+            {requirements: factionNeeds, ...model});
+          recordJob(factionJob);
+          await waitForJob(factionJob.id);
+        }
+        const castNeeds = requirementData.characters || [];
+        if (castNeeds.length) {
+          setBusy('正在按需求单生成角色…');
+          const castJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/characters/tasks`, {
+            cast_requirements: castNeeds,
+            faction_names: factionNeeds.map(item => item.name).filter(Boolean),
+            ...model,
+          });
+          recordJob(castJob);
+          const detail = await waitForJob(castJob.id);
+          mustCast = detail.result?.must_cast || [];
+          precast = detail.result?.characters || [];
+        }
+      }
+      setBusy('正在生成规划简报…');
       const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
-        ...base, requirements: requirements.requirements,
+        ...base, requirements: requirementData,
       });
-      return {skeleton: edited, brief: result.brief, plot_progression: result.plot_progression,
-        requirements: requirements.requirements};
+      return {skeleton: edited, brief: {...result.brief, must_cast: mustCast},
+        plot_progression: result.plot_progression, requirements: requirementData, precast};
     },
     success: () => '规划简报已生成，请确认。',
     after: receipt => {
@@ -4886,6 +4914,7 @@ function outlineSkeletonDialog() {
       plan.brief = receipt.brief;
       plan.plot_progression = receipt.plot_progression;
       plan.requirements = receipt.requirements;
+      plan.precast = receipt.precast || [];
       setBusy();
       outlineBriefDialog();
     },
@@ -4911,6 +4940,13 @@ async function regenerateOutlineSkeleton() {
     render();
   }
   outlineSkeletonDialog();
+}
+
+function outlinePlanPrecastPanel(rows) {
+  if (!rows?.length) return null;
+  return panel('已预生成的角色', stack(
+    ...rows.map(row => prose(`${row.name || '未命名'}（${row.role || '角色'}）`)),
+    muted('大纲生成后会自动接入本卷戏份；阶段档案可稍后生成。')));
 }
 
 function outlinePlanRequirementsPanel(requirements) {
@@ -4949,6 +4985,7 @@ function outlineBriefDialog() {
         ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
         brief.ending_hook ? prose(`卷末钩子：${brief.ending_hook}`) : null)),
       outlinePlanRequirementsPanel(plan.requirements),
+      outlinePlanPrecastPanel(plan.precast),
       muted(`字数区间：${plan.min}—${plan.max} 字`)),
     payload: data => {
       const consume = (plan.ledger?.open_items || [])
@@ -4992,7 +5029,7 @@ async function outlinePlanDialog() {
     outlinePlanDraft = {
       projectId, volumeNumber, min, max,
       ledger: ledger.ledger, snapshot: ledger.snapshot, digest: directions.digest, candidates: directions.candidates,
-      direction: null, skeleton: null, brief: null, plot_progression: '',
+      direction: null, skeleton: null, brief: null, plot_progression: '', precast: [],
     };
   } catch (error) {
     notify(`规划资料读取失败：${error.message}`, 'error');

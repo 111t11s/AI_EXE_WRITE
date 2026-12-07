@@ -214,6 +214,41 @@ def test_ledger_snapshot_round_trip_and_overwrite():
     assert load_ledger_snapshot(engine, 1, 3) is None
 
 
+def test_attach_cast_to_volume_creates_rows_and_ignores_foreign():
+    from sqlalchemy import select
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import attach_cast_to_volume
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        for project_id in (1, 2):
+            connection.execute(tables["novel_project"].insert().values(
+                id=project_id, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+                protagonist_goal="变强", title=f"测试书{project_id}"))
+        connection.execute(tables["novel_outline"].insert().values(
+            id=1, project_id=1, version_no=1, summary="主线", central_conflict="冲突", themes=""))
+        connection.execute(tables["novel_outline_volume"].insert().values(
+            id=1, outline_id=1, volume_number=2, title="第二卷", summary="卷摘要",
+            protagonist_goal="目标", main_conflict="冲突", climax="高潮", ending_hook="钩子"))
+        for character_id, project_id in ((1, 1), (2, 2)):
+            connection.execute(tables["novel_character"].insert().values(
+                id=character_id, project_id=project_id, name=f"角色{character_id}", role="配角",
+                summary="", personality="", background="", goal="", motivation="", weakness="",
+                character_arc="", abilities=""))
+    attached = attach_cast_to_volume(engine, 1, 1, [
+        {"character_id": 1, "role": "反派", "stages": [2, 3], "scenes": ""},
+        {"character_id": 2, "role": "外来角色", "scenes": "不应接入"},
+    ])
+    assert attached == 1
+    with engine.begin() as connection:
+        rows = connection.execute(select(tables["novel_volume_character"]).where(
+            tables["novel_volume_character"].c.volume_id == 1)).mappings().all()
+    assert len(rows) == 1 and rows[0]["character_id"] == 1
+    assert "反派" in rows[0]["scenes"] and "阶段 2、3" in rows[0]["scenes"]
+    assert attach_cast_to_volume(engine, 1, 1, [{"character_id": 1, "role": "反派"}]) == 0
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

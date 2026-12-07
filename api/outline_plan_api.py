@@ -185,6 +185,87 @@ class CastTaskRequest(WritingInput):
     """按分卷简报补全势力/角色；请求体只承载模型与思考开关。"""
 
 
+class PrecastFactionsRequest(WritingInput):
+    requirements: list[dict[str, object]] = Field(default_factory=list, max_length=6)
+
+
+class PrecastCharactersRequest(WritingInput):
+    cast_requirements: list[dict[str, object]] = Field(default_factory=list, max_length=8)
+    faction_names: list[str] = Field(default_factory=list, max_length=20)
+
+
+def _character_rows(engine, project_id: int, character_ids: list[int]) -> list[dict]:
+    if not character_ids:
+        return []
+    with transaction(engine) as connection:
+        rows = connection.execute(select(
+            tables["novel_character"].c.id, tables["novel_character"].c.name,
+            tables["novel_character"].c.role).where(
+            tables["novel_character"].c.project_id == project_id,
+            tables["novel_character"].c.id.in_(character_ids))).mappings().all()
+    return [{"character_id": row["id"], "name": row["name"], "role": row["role"]} for row in rows]
+
+
+@router.post("/projects/{project_id}/outline-plan/cast/factions/tasks", status_code=202,
+             summary="大纲生成前先补本卷新势力")
+async def start_precast_factions(project_id: int, payload: PrecastFactionsRequest,
+                                 user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+
+    async def operation():
+        needs = [item for item in payload.requirements
+                 if isinstance(item, dict) and item.get("mode") == "new"]
+        if not needs:
+            return {"created": [], "skipped": [], "message": "本卷没有新建势力需求"}
+        context = await run_in_threadpool(cast_context, engine, project_id)
+        if context.get("world_id") is None:
+            raise HTTPException(409, "请先为项目设置唯一的当前世界观")
+        context["requirements"] = needs
+        artifact = await generate(agents.FACTION_DESIGNER, context, payload)
+        return await run_in_threadpool(save_cast_factions, engine, context["world_id"], needs, artifact)
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"precast-factions:{project_id}", kind="cast_factions",
+        title="按简报生成本卷势力", project_id=project_id, resource_id=project_id,
+        operation=operation).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/cast/characters/tasks", status_code=202,
+             summary="大纲生成前先按需求单生成角色")
+async def start_precast_characters(project_id: int, payload: PrecastCharactersRequest,
+                                   user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+
+    async def operation():
+        slots = expand_cast_slots(payload.cast_requirements)
+        if not slots:
+            return {"must_cast": [], "characters": [], "message": "本卷没有角色需求"}
+        context = await run_in_threadpool(cast_context, engine, project_id)
+        allowed = [item.get("name") for item in context.get("existing_factions") or []]
+        allowed += [name for name in payload.faction_names if name]
+        request = SupportingCharacterRequest(
+            supporting_count=len(slots), requirements=slots,
+            faction_names=[name for name in allowed if name],
+            model=payload.model, thinking=payload.thinking)
+        receipt = await create_characters(project_id, None, request, user, engine)
+        characters = await run_in_threadpool(_character_rows, engine, project_id, receipt.character_ids)
+        by_id = {row["character_id"]: row for row in characters}
+        must_cast = []
+        for character_id, slot in zip(receipt.character_ids, slots):
+            row = by_id.get(character_id) or {}
+            must_cast.append({
+                "character_id": int(character_id), "name": row.get("name", ""),
+                "role": slot["slot"], "stages": slot.get("stages") or [],
+                "scenes": f"{slot['slot']}：{slot.get('function') or '本卷出场'}",
+            })
+        return {"receipt": receipt.model_dump(mode="json"), "characters": characters, "must_cast": must_cast}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"precast-characters:{project_id}", kind="cast_characters",
+        title="按简报预生成角色", project_id=project_id, resource_id=project_id,
+        operation=operation).summary()
+
+
 def _volume_row(engine, volume_id: int) -> dict:
     with transaction(engine) as connection:
         return dict(connection.execute(select(tables["novel_outline_volume"]).where(

@@ -165,7 +165,7 @@ FastAPI app (main.py)
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events` |
-| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief}`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`）（共用 `/writing` 前缀，靠各自子路径区分） |
+| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief}`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成））（共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
 | `/document-topics` | `document_topics_api` | 文件选题、设定补全、历史 |
@@ -370,7 +370,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 1 | 设定问答 / 新建作品 | `POST /novel-assistant/sessions/*/messages`、`/from-form/tasks`、`/from-template/tasks` | `novel_design_session/message`、`novel_project`、`novel_world`、`novel_faction`、男主女主 `novel_character`（**不写大纲**） | 8 槽位问答；世界观模板 14 字段；模板优先于模型自由发挥；第一卷大纲由第 3 步独立生成 |
 | 2 | 生成/重写世界观 | `POST /writing/projects/{id}/world/generate/tasks` | `novel_world`（新版本，旧版保留） | 结构化模板 5 板块；`is_current` 互斥 |
 | 3 | 生成一卷大纲（第一卷也从这里生成；可选「规划下一卷」向导） | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，多卷返回 502 不保存；`target_word_max < min` 直接报错；带 `brief` 时按阶段覆盖/必含事件/违禁项做确定性对照，不合规带提示重试一次，结果写入回执 `brief_check`，简报随分卷存入 `plan_brief` |
-| 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks`；按简报补全走 `POST /writing/volumes/{id}/cast/{factions,characters}/tasks` | `novel_faction`、`novel_character`、`novel_volume_character` | 数量由 AI 定（按简报补全时由需求单定额）；同名/人数/复用 ID/势力归属校验失败整批不保存 |
+| 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks`；按简报补全走 `POST /writing/volumes/{id}/cast/{factions,characters}/tasks` | `novel_faction`、`novel_character`、`novel_volume_character` | 数量由 AI 定（按简报补全时由需求单定额）；同名/人数/复用 ID/势力归属校验失败整批不保存；规划向导可勾选"先生成角色"，大纲保存后自动接入分卷戏份 |
 | 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数由分卷字数预算预规划（`chapter_plan_range.target`），**逐章生成 → 校验 → 保存**，每章一个 `plan_chapter` 子任务（任务中心单独一行、独立进度）；单章失败重试 2 次后跳过，不影响整卷；`fill_gaps=true` 时只补本卷缺号（已有章节保留，区间取自 `planned_chapter_start/end`，含末尾没规划成功的章）；每章同时产出 `opening_type`（七式）/`hook_type`（十三式）/`hook_strength`（1–5），写作与核对按它执行；无预算的分卷仍整卷一次生成；章号全书唯一，默认取 `max+1`；分卷 `plan_brief.foreshadow_intent` 有计划回收的伏笔时，会把 ID+标题注入 PLAN/PLAN_CHAPTER 的 prompt |
 | 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成每章一个 `draft_chapter` 子任务（任务中心单独一行、独立进度），**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；正文 100–30000 字符；参考技法按题材/信心/落地率排序取前 2 条注入（`rank_prose_techniques`，不再调用模型选择，可用 `use_techniques` 关闭，回执记 `technique_count`）；注入的技法 ID 存 `novel_chapter.technique_ids`，审读逐条判断落地（`technique_usage`）并累加 `app_analysis_technique.injected_count/adopted_count`，长期 0 落地的技法在排序里降权；大纲仍用模型选技法；生成后按分卷预算校验字数，超出区间自动修复（§8.2） |
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
@@ -571,7 +571,7 @@ description: <中文一句话>
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
 - 新建小说向导会按 `state.preferences` 预填题材/风格/章数（`openCreateWorkDialog()`）；概览页 `preferencesPanel()` 展示合并后的偏好。
-- 大纲页的「规划下一卷」（`outlinePlanDialog()`）是 3 步弹窗：方向候选（可自定义/按补充重生成，`outlineDirectionDialog`）→ 阶段骨架（可逐阶段改目标/阻力/结果，`outlineSkeletonDialog`）→ 简报确认（`outlineBriefDialog`，提交现有 `/outline/tasks` 并带 `brief`）。台账、方向、骨架、简报缓存在模块变量 `outlinePlanDraft`，不落库；简报弹窗可勾选本卷计划回收的伏笔，提交后写进 `plan_brief.foreshadow_intent`。
+- 大纲页的「规划下一卷」（`outlinePlanDialog()`）是 3 步弹窗：方向候选（可自定义/按补充重生成，`outlineDirectionDialog`）→ 阶段骨架（可逐阶段改目标/阻力/结果，`outlineSkeletonDialog`）→ 简报确认（`outlineBriefDialog`，提交现有 `/outline/tasks` 并带 `brief`）。台账、方向、骨架、简报缓存在模块变量 `outlinePlanDraft`，不落库；简报弹窗可勾选本卷计划回收的伏笔，提交后写进 `plan_brief.foreshadow_intent`；骨架弹窗可勾选"先生成角色"（默认开），会在大纲生成前预生成需求里的势力与配角，大纲保存后自动接入本卷戏份。
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件与禁止内容（`brief_check`）。
 - 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
 - 伏笔档案页下方新增「设定与事实词典」面板（`factsView()`）：列出 `novel_fact` 条目、首现章与状态，可删除；进入该页时 `loadFacts()` 拉取。
@@ -645,7 +645,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 74 个 `test_*.py`，约 766 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 74 个 `test_*.py`，约 767 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -659,7 +659,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 766 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 767 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

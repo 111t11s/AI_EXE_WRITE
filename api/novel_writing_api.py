@@ -37,8 +37,8 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
-from api.outline_plan import (brief_plot_progression, brief_violation_hint, expand_cast_slots,
-                              load_plan_brief, validate_outline_brief)
+from api.outline_plan import (attach_cast_to_volume, brief_plot_progression, brief_violation_hint,
+                              expand_cast_slots, load_plan_brief, validate_outline_brief)
 from api.database import transaction
 from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
@@ -842,6 +842,11 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     settings["plan_brief"] = payload.brief
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
                                       volume_number, settings)
+    if payload.brief and payload.brief.get("must_cast"):
+        attached = await run_in_threadpool(attach_cast_to_volume, engine, project_id,
+                                           receipt.volume_ids[0], payload.brief.get("must_cast"))
+        if attached:
+            emit_generation_event("status", message=f"已把 {attached} 位预生成角色接入本卷戏份。")
     if brief_check is not None:
         receipt = receipt.model_copy(update={"brief_check": brief_check})
     return receipt

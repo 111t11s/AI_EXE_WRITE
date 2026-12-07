@@ -116,6 +116,7 @@ SUPPORTING_CHARACTERS = WritingRole(
     "如果 request.requirements 提供了角色槽位：严格按槽位逐条生成，characters 总数必须等于槽位展开数量，"
     "role 写槽位职能并与 slot 对应，faction_name 只能从 request.faction_names 里选（没有合适归属就留空），"
     "不得生成槽位之外的角色，也不得在 new_factions 里新建势力；scenes 按槽位的 stages 安排戏份。"
+    "没有提供 outline 或 target_volume 时 volume_profiles 返回空数组，不要编造卷内戏份，戏份留待大纲生成后补充。"
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
