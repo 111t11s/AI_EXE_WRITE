@@ -61,6 +61,51 @@ def test_outline_generates_one_volume_with_user_theme(novel, monkeypatch):
     assert rows[0]["title"] == "第 1 卷"
 
 
+def test_outline_brief_check_retries_once_and_reports(novel, monkeypatch):
+    brief = {
+        "volume_number": 2, "function": "兑现", "theme": "验证旧票线索",
+        "stages": [
+            {"index": 1, "goal": "追查旧票", "obstacle": "盐帮拦截", "result": "拿到线索",
+             "payoff": [], "hook": "追兵出现"},
+            {"index": 2, "goal": "对上盐帮", "obstacle": "证据被毁", "result": "公开证据",
+             "payoff": [], "hook": "新敌人"},
+        ],
+        "must_events": ["旧票日期被确认"],
+        "must_not": ["主角死亡"],
+    }
+    contexts = []
+
+    def fake_generate(role, context, profile=None):
+        assert role is agents.OUTLINE
+        contexts.append(context)
+        if len(contexts) == 1:
+            return OutlineDraft(
+                summary="主线", central_conflict="冲突", themes="主题",
+                volumes=[VolumeDraft(title="第 2 卷", summary="摘要", protagonist_goal="目标",
+                                     main_conflict="冲突", climax="高潮", ending_hook="钩子",
+                                     beats=[BeatDraft(title="追查", summary="主角追查旧票", stage_index=1)])])
+        return OutlineDraft(
+            summary="主线", central_conflict="冲突", themes="主题",
+            volumes=[VolumeDraft(title="第 2 卷", summary="摘要", protagonist_goal="目标",
+                                 main_conflict="冲突", climax="高潮", ending_hook="钩子",
+                                 beats=[BeatDraft(title="确认日期", summary="旧票日期被确认", stage_index=1),
+                                        BeatDraft(title="对上盐帮", summary="公开证据", stage_index=2)])])
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = novel["client"].post(
+        f"/api/v1/writing/projects/{novel['project']}/outline",
+        json={"volume_number": 2, "volume_theme": "验证旧票", "brief": brief},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 201, response.text
+    assert len(contexts) == 2
+    assert contexts[0]["plan_brief"]["stages"][0]["goal"] == "追查旧票"
+    check = response.json()["brief_check"]
+    assert check["failed"] is False
+    assert check["stage_covered"] == 2 and check["missing_events"] == []
+    hint = contexts[1]["brief_violations"]
+    assert "阶段2" in hint and "旧票日期被确认" in hint
+
+
 def test_outline_rejects_multiple_volumes(novel, monkeypatch):
     monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: artifact(2))
 

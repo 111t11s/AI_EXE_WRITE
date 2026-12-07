@@ -1,0 +1,140 @@
+"""P1 大纲规划：简报组装、生成后对照与台账抽取。"""
+
+from api.outline_plan import (brief_plot_progression, build_ledger, compose_brief,
+                             normalize_text, validate_outline_brief)
+from api.writing_schemas import BeatDraft, OutlineDraft, VolumeDraft
+
+
+DIRECTION = {
+    "function": "兑现/验证", "headline": "用破障术解决旧港麻烦，却引来监察司",
+    "main_conflict": "主角想验证新能力，监察司要把他纳入管控",
+    "opponent": "监察司", "key_events": ["当众使用破障术", "被监察司记录"],
+    "ending_hook": "监察司背后另有更高层",
+}
+SKELETON = {
+    "function": "兑现/验证", "theme": "证明能力，付出代价",
+    "stages": [
+        {"index": 1, "goal": "小范围验证", "obstacle": "同行质疑", "result": "成功但留下把柄",
+         "payoff": ["破障术"], "hook": "监察司注意到他"},
+        {"index": 2, "goal": "对抗监察司", "obstacle": "能力被克制", "result": "失败并暴露身份",
+         "payoff": [], "hook": "更高层出现"},
+    ],
+    "ending_state": "赢下局部，暴露更大目标",
+}
+
+
+def _artifact(*beats):
+    return OutlineDraft(summary="主线", central_conflict="冲突", themes="主题", volumes=[
+        VolumeDraft(title="第一卷", summary="摘要", protagonist_goal="目标", main_conflict="冲突",
+                    climax="高潮", ending_hook="钩子", beats=list(beats))])
+
+
+def test_compose_brief_keeps_stages_events_and_word_range():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON, word_range=(20000, 30000))
+    assert brief["volume_number"] == 2
+    assert [stage["index"] for stage in brief["stages"]] == [1, 2]
+    assert brief["stages"][0]["payoff"] == ["破障术"]
+    assert brief["must_events"] == ["当众使用破障术", "被监察司记录"]
+    assert brief["word_range"] == [20000, 30000]
+    assert brief["ending_hook"] == "监察司背后另有更高层"
+
+
+def test_validate_outline_brief_reports_missing_stage_event_and_forbidden_item():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    brief["must_not"] = ["主角死亡"]
+    artifact = _artifact(
+        BeatDraft(title="当众使用破障术", summary="主角当众施术，主角死亡只是传言", stage_index=1),
+    )
+    check = validate_outline_brief(artifact, brief)
+    assert check["missing_stages"] == [2]
+    assert check["missing_events"] == ["被监察司记录"]
+    assert check["forbidden_hits"] == ["主角死亡"]
+    assert check["failed"] is True
+
+
+def test_validate_outline_brief_passes_when_all_items_covered():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    artifact = _artifact(
+        BeatDraft(title="当众使用破障术", summary="主角在旧港当众施术，被监察司记录", stage_index=1),
+        BeatDraft(title="能力被克制", summary="监察司压制他的破障术，身份暴露", stage_index=2),
+    )
+    check = validate_outline_brief(artifact, brief)
+    assert check == {"stage_count": 2, "stage_covered": 2, "missing_stages": [],
+                     "missing_events": [], "forbidden_hits": [], "failed": False}
+
+
+def test_validate_outline_brief_skips_without_brief():
+    assert validate_outline_brief(_artifact(BeatDraft(title="节点", summary="摘要")), None) is None
+
+
+def test_brief_plot_progression_renders_each_stage():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    text = brief_plot_progression(brief)
+    assert text.startswith("阶段1：目标 小范围验证")
+    assert "阶段2：目标 对抗监察司" in text
+    assert "需兑现 破障术" in text
+
+
+def test_normalize_text_ignores_spacing_and_punctuation():
+    assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
+
+
+def test_outline_prompt_includes_confirmed_brief():
+    from agents import writing_agents as agents
+
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    prompt, _ = agents.build_prompt(agents.OUTLINE, {
+        "project": {"genre": "玄幻"}, "request": {}, "plan_brief": brief,
+    })
+    assert "本卷规划简报" in prompt
+    assert "阶段1：目标=小范围验证" in prompt
+    assert "必含事件" in prompt and "当众使用破障术" in prompt
+    assert "stage_index" in prompt
+
+
+def test_build_ledger_extracts_previous_volume_state():
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from db.character_progress import character_progress
+    from db.foreshadows import foreshadow
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+        connection.execute(tables["novel_world"].insert().values(
+            id=1, project_id=1, title="世界", summary="世界概要", era="古代", rules="规则",
+            cultures="文化", is_current=True))
+        connection.execute(tables["novel_outline"].insert().values(
+            id=1, project_id=1, version_no=1, summary="主线", central_conflict="冲突", themes="主题"))
+        connection.execute(tables["novel_outline_volume"].insert().values(
+            id=1, outline_id=1, volume_number=1, title="第一卷", summary="卷摘要",
+            protagonist_goal="目标", main_conflict="冲突", climax="高潮", ending_hook="卷末钩子"))
+        connection.execute(tables["novel_plot_beat"].insert().values(
+            id=1, volume_id=1, sort_order=1, title="节点一", summary="节点摘要", foreshadowing=""))
+        connection.execute(tables["novel_chapter"].insert().values(
+            id=1, project_id=1, volume_id=1, chapter_number=1, title="第一章",
+            summary="计划摘要", content="正文", word_count=1200, status="draft"))
+        connection.execute(foreshadow.insert().values(
+            id=1, project_id=1, title="旧礼单", category="item", status="planted",
+            summary="伏笔摘要", details="", planted_chapter_id=1))
+        connection.execute(tables["novel_character"].insert().values(
+            id=1, project_id=1, name="沈青", role="主角", summary="", personality="",
+            background="", goal="", motivation="", weakness="", character_arc="", abilities=""))
+        connection.execute(character_progress.insert().values(
+            id=1, project_id=1, chapter_id=1, character_id=1, content_hash="x" * 64,
+            actions="夺回线索", current_state="受伤但握有证据", relationships="", evidence="[]"))
+        connection.execute(tables["novel_fact"].insert().values(
+            id=1, project_id=1, name="破障术", category="term", value="可在低潮时破障",
+            first_chapter=1))
+
+    ledger = build_ledger(engine, 1, 2)
+    assert ledger["volume_number"] == 2
+    assert ledger["previous_volume"]["title"] == "第一卷"
+    assert ledger["ending_hook"] == "卷末钩子"
+    assert ledger["rhythm"]["chapters"] == 1 and ledger["rhythm"]["words"] == 1200
+    assert ledger["character_states"][0]["current_state"] == "受伤但握有证据"
+    assert ledger["open_items"][0]["title"] == "旧礼单" and ledger["open_items"][0]["planted_chapter"] == 1
+    assert ledger["facts"][0]["name"] == "破障术"
+    assert ledger["beats"][0]["title"] == "节点一"

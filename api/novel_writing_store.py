@@ -179,7 +179,8 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
                 plot_progression=settings.get("plot_progression") or "")
             volume_ids.append(volume_id)
             for order, item in enumerate(planned.beats, 1):
-                insert_row(connection, beat, volume_id=volume_id, sort_order=order, **item.model_dump())
+                insert_row(connection, beat, volume_id=volume_id, sort_order=order,
+                           **item.model_dump(exclude={"stage_index"}))
                 beat_count += 1
             for item in planned.foreshadows:
                 details = item.details

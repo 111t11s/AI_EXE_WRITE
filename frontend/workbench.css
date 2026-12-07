@@ -630,3 +630,7 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 .task-filter-custom .task-date-input{flex:1;min-width:132px}
 @media(max-width:900px){.task-filter-row{grid-template-columns:1fr 1fr}.task-filter-row .task-filter-group.date{grid-column:1/-1}}
 @media(max-width:620px){.task-filter-row{grid-template-columns:1fr}.task-filter-row .task-filter-group.date{grid-column:auto}}
+/* 规划下一卷：台账与方向候选卡片 */
+.outline-plan-card{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:12px 14px;margin-top:10px}
+.outline-plan-card strong{font-size:.92rem;line-height:1.5}
+.outline-plan-card .hero-meta{margin:0}

@@ -19,7 +19,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterDraftList, ConsistencyReport, CharacterProfileList,
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
-                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft)
+                                 CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
+                                 DirectionCandidates, DirectionCandidate, SkeletonDraft)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -163,6 +164,35 @@ OUTLINE_SUGGESTER = WritingRole(
     "volume_theme 用 1—2 句写清本卷核心事件和主角目标；plot_progression 按阶段写出目标、阻碍、转折和结果，" 
     "不要写章节细纲，不要编造未提供的人物、设定或伏笔。输出 OutlineSuggestion JSON。",
     OutlineSuggestion, (),
+)
+OUTLINE_DIRECTOR = WritingRole(
+    "小说卷纲策划",
+    "读取 ledger（上一卷的成果、代价、未了事项、人物现状、节奏画像）与项目设定、类型、文风、世界观，"
+    "提出 2—3 个本卷方向候选。每个候选必须给出：function（本卷功能，如兑现/验证、揭秘、反噬、收束）、"
+    "headline（一句话主线，具体到人物和事件）、main_conflict、opponent（对手或阻力）、key_events（3—5 个关键事件）、"
+    "ending_hook、basis（依据，必须引用 ledger/类型/文风/世界观里的具体事实，写清是哪一条）和 risk（这种走向的代价）。"
+    "候选之间要有明显不同的走向，不要只换措辞；不得编造 ledger 里没有的成果、伏笔或人物。"
+    "用户给了 custom_text 时必须把它当作硬约束，在它的基础上给方案；rejected 里的方向不要重复。"
+    "输出 DirectionCandidates JSON。",
+    DirectionCandidates, (),
+)
+OUTLINE_DIRECTION_ADOPT = WritingRole(
+    "小说卷纲策划（采用自定义方向）",
+    "用户自己写了一段本卷方向，请把它整理成结构化 DirectionCandidate：保留用户原意，"
+    "只补全 function、headline、main_conflict、opponent、key_events、ending_hook、"
+    "basis（只能引用 ledger 中可支撑的事实）和 risk。不得改写用户的设定，也不得替换成别的走向。"
+    "输出单个 DirectionCandidate JSON。",
+    DirectionCandidate, (),
+)
+OUTLINE_SKELETON = WritingRole(
+    "小说卷纲策划（阶段骨架）",
+    "把已确认的本卷方向拆成 3—4 个阶段。每个阶段必须有 goal（阶段目标）、obstacle（阻力，要具体到人或势力）、"
+    "result（结果，写成功或失败及其代价）、payoff（兑现的上一卷成果，没有就空数组）、"
+    "hook（留给下一阶段或卷末的钩子）。阶段之间必须有升级或反转，不能是同一件事重复；"
+    "第一阶段要承接上一卷结尾，最后一阶段要落到方向候选的 ending_hook。"
+    "function 与 theme 沿用方向候选；opening_strategy 只在第一卷填写（如事件开场/悬念开场），其他卷留空。"
+    "不得编造 ledger 里没有的人物、势力或伏笔。输出 SkeletonDraft JSON。",
+    SkeletonDraft, (),
 )
 OUTLINE = WritingRole(
     "小说大纲架构师",
@@ -376,6 +406,36 @@ def outline_theme_prompt(theme: str | None) -> str:
         "不要只在 summary 或 themes 字段重复主题名称。"
         "若主题为自定义主题，以用户补充要求中的具体说明为准。\n"
     )
+
+def plan_brief_prompt(brief: dict | None) -> str:
+    """把用户确认过的规划简报拼进大纲 prompt；没有简报时返回空串。"""
+    if not isinstance(brief, dict):
+        return ""
+    stages = [stage for stage in (brief.get("stages") or []) if isinstance(stage, dict)]
+    lines = ["\n\n【本卷规划简报】用户已确认以下规划，必须逐条落实到 beats："]
+    if brief.get("function"):
+        lines.append(f"本卷功能：{brief['function']}")
+    if brief.get("theme"):
+        lines.append(f"本卷主题：{brief['theme']}")
+    for stage in stages:
+        payoff = "、".join(str(item) for item in (stage.get("payoff") or []))
+        line = (f"阶段{stage.get('index')}：目标={stage.get('goal', '')}；阻力={stage.get('obstacle', '')}；"
+                f"结果={stage.get('result', '')}")
+        if payoff:
+            line += f"；需兑现={payoff}"
+        lines.append(line)
+    events = [str(item) for item in (brief.get("must_events") or []) if str(item).strip()]
+    if events:
+        lines.append("必含事件（每一条都必须出现在某个 beat 的标题或摘要里）：" + "；".join(events))
+    forbidden = [str(item) for item in (brief.get("must_not") or []) if str(item).strip()]
+    if forbidden:
+        lines.append("禁止出现：" + "；".join(forbidden))
+    rows = [str(item) for item in (brief.get("must_cast") or []) if str(item).strip()]
+    if rows:
+        lines.append("必须出场/涉及的既有角色或势力：" + "；".join(rows))
+    lines.append("每个 beat 必须填写 stage_index（对应上面的阶段序号），同一阶段至少安排一个 beat。")
+    return "\n".join(lines)
+
 
 CONSISTENCY = WritingRole(
     "小说一致性核对智能体",
@@ -700,6 +760,7 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
             rewrite=role in (DRAFT_REWRITE, DRAFT_POLISH, DRAFT_LENGTH_FIX), continuation=role is DRAFT_CONTINUE)
     foundation_mode = {
         OUTLINE: "outline", OUTLINE_REWRITE: "outline", PLAN: "plan", PLAN_CHAPTER: "plan",
+        OUTLINE_DIRECTOR: "outline", OUTLINE_SKELETON: "outline",
         CORE_CHARACTERS: "characters", SUPPORTING_CHARACTERS: "characters", CHARACTER_PROFILES: "characters",
         DRAFT: "draft", DRAFT_REWRITE: "rewrite", DRAFT_POLISH: "polish", DRAFT_CONTINUE: "continue",
         DRAFT_LENGTH_FIX: "rewrite",
@@ -728,6 +789,7 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
         genre = (context.get("project") or {}).get("genre")
         prompt += outline_skill_prompt(genre)
         prompt += outline_theme_prompt((context.get("request") or {}).get("outline_theme"))
+        prompt += plan_brief_prompt(context.get("plan_brief"))
     return prompt, expected_output
 
 

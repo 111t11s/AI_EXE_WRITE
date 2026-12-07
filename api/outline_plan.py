@@ -1,0 +1,255 @@
+"""P1 大纲规划：上一卷台账、规划简报与生成后对照。
+
+台账只从已落库的数据里抽取，模型不参与；简报是用户确认过的结构，随大纲任务请求一起持久化。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+
+from sqlalchemy import select
+
+from agents.writing_agents import compact_style_baseline
+from api.database import transaction
+from api.novel_tables import tables
+from db.character_progress import character_progress
+from db.foreshadows import foreshadow
+
+TEXT_LIMIT = 600
+MAX_CHAPTERS = 15
+MAX_FACTS = 30
+MAX_PROGRESSION = 4000
+
+_PUNCTUATION = "“”\"'‘’、，。；：！？…—·（）()《》【】[]{}<>-—"
+
+
+def _clip(value, limit=TEXT_LIMIT) -> str:
+    return " ".join(str(value or "").split())[:limit]
+
+
+def _json_value(value):
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except ValueError:
+            return None
+    return value
+
+
+def _latest_outline(connection, project_id: int):
+    outline = tables["novel_outline"]
+    return connection.execute(
+        select(outline).where(outline.c.project_id == project_id)
+        .order_by(outline.c.version_no.desc(), outline.c.id.desc()).limit(1)
+    ).mappings().first()
+
+
+def build_ledger(engine, project_id: int, volume_number: int) -> dict:
+    """抽取"本卷起点"的状态：上一卷成果、代价、未了事项、人物现状与节奏。"""
+    volume_number = max(1, int(volume_number or 1))
+    with transaction(engine) as connection:
+        project = connection.execute(select(tables["novel_project"]).where(
+            tables["novel_project"].c.id == project_id)).mappings().one()
+        world = connection.execute(select(tables["novel_world"]).where(
+            tables["novel_world"].c.project_id == project_id,
+            tables["novel_world"].c.is_current.is_(True)).order_by(
+            tables["novel_world"].c.id.desc()).limit(1)).mappings().first()
+        outline = _latest_outline(connection, project_id)
+        volumes = []
+        if outline is not None:
+            volumes = connection.execute(select(tables["novel_outline_volume"]).where(
+                tables["novel_outline_volume"].c.outline_id == outline["id"],
+                tables["novel_outline_volume"].c.volume_number < volume_number).order_by(
+                tables["novel_outline_volume"].c.volume_number)).mappings().all()
+        previous = volumes[-1] if volumes else None
+        beats = []
+        chapters = []
+        if previous is not None:
+            beats = connection.execute(select(tables["novel_plot_beat"]).where(
+                tables["novel_plot_beat"].c.volume_id == previous["id"]).order_by(
+                tables["novel_plot_beat"].c.sort_order)).mappings().all()
+            chapters = connection.execute(select(tables["novel_chapter"]).where(
+                tables["novel_chapter"].c.volume_id == previous["id"]).order_by(
+                tables["novel_chapter"].c.chapter_number)).mappings().all()
+        foreshadows = connection.execute(select(foreshadow).where(
+            foreshadow.c.project_id == project_id,
+            foreshadow.c.status.notin_(("abandoned", "consumed"))).order_by(
+            foreshadow.c.id)).mappings().all()
+        characters = connection.execute(select(tables["novel_character"]).where(
+            tables["novel_character"].c.project_id == project_id).order_by(
+            tables["novel_character"].c.id)).mappings().all()
+        progress = connection.execute(select(character_progress).where(
+            character_progress.c.project_id == project_id).order_by(
+            character_progress.c.id.desc())).mappings().all()
+        facts = connection.execute(select(tables["novel_fact"]).where(
+            tables["novel_fact"].c.project_id == project_id,
+            tables["novel_fact"].c.status == "active").order_by(
+            tables["novel_fact"].c.id.desc()).limit(MAX_FACTS)).mappings().all()
+
+    chapter_numbers = {row["id"]: row["chapter_number"] for row in chapters}
+    latest_progress = {}
+    for row in progress:
+        latest_progress.setdefault(row["character_id"], row)
+    total_words = sum(int(row.get("word_count") or 0) for row in chapters)
+    template = _json_value(world.get("template")) if world is not None else None
+    style = compact_style_baseline(project.get("style_baseline"))
+
+    def volume_brief(row):
+        return {
+            "volume_number": row["volume_number"], "title": row["title"],
+            "summary": _clip(row.get("summary")), "protagonist_goal": _clip(row.get("protagonist_goal")),
+            "main_conflict": _clip(row.get("main_conflict")), "ending_hook": _clip(row.get("ending_hook")),
+            "target_word_min": int(row.get("target_word_min") or 0),
+            "target_word_max": int(row.get("target_word_max") or 0),
+        }
+
+    ledger = {
+        "volume_number": volume_number,
+        "project": {
+            "title": project.get("title"), "genre": project.get("genre"),
+            "setting": _clip(project.get("setting")), "tone": _clip(project.get("tone")),
+            "target_length": project.get("target_length"),
+            "target_word_count": int(project.get("target_word_count") or 0),
+            "premise": _clip(project.get("premise")),
+            "protagonist_goal": _clip(project.get("protagonist_goal")),
+        },
+        "style": style,
+        "world": None if world is None else {
+            "title": world.get("title"), "summary": _clip(world.get("summary")),
+            "era": _clip(world.get("era")), "rules": _clip(world.get("rules"), 1200),
+            "cultures": _clip(world.get("cultures")),
+            "template": None if not isinstance(template, dict) else {
+                key: template.get(key) for key in
+                ("core_concept", "special_feature", "allowed", "forbidden", "power_core")
+                if template.get(key)
+            },
+        },
+        "previous_volumes": [volume_brief(row) for row in volumes],
+        "previous_volume": None if previous is None else volume_brief(previous),
+        "beats": [{"title": beat["title"], "summary": _clip(beat.get("summary")),
+                   "hook": _clip(beat.get("foreshadowing"))} for beat in beats],
+        "chapters": [{
+            "chapter_number": row["chapter_number"], "title": row.get("title"),
+            "summary": _clip(row.get("actual_summary") or row.get("summary")),
+            "status": row.get("status"), "words": int(row.get("word_count") or 0),
+        } for row in list(chapters)[-MAX_CHAPTERS:]],
+        "rhythm": {
+            "chapters": len(chapters), "words": total_words,
+            "first_chapter": chapters[0]["chapter_number"] if chapters else None,
+            "last_chapter": chapters[-1]["chapter_number"] if chapters else None,
+        },
+        "facts": [{"name": row.get("name"), "category": row.get("category"),
+                   "value": _clip(row.get("value")), "first_chapter": row.get("first_chapter")}
+                  for row in facts],
+        "character_states": [],
+        "open_items": [{
+            "id": row["id"], "title": row["title"], "category": row.get("category"),
+            "status": row.get("status"), "summary": _clip(row.get("summary")),
+            "planted_chapter": chapter_numbers.get(row.get("planted_chapter_id")),
+        } for row in foreshadows],
+        "ending_hook": _clip(previous.get("ending_hook")) if previous is not None else "",
+    }
+    for row in characters:
+        extra = latest_progress.get(row["id"])
+        ledger["character_states"].append({
+            "id": row["id"], "name": row.get("name"), "role": row.get("role"),
+            "status": _clip(row.get("status")), "arc_stage": _clip(row.get("arc_stage")),
+            "current_state": _clip(extra.get("current_state")) if extra else "",
+            "actions": _clip(extra.get("actions")) if extra else "",
+            "chapter_number": chapter_numbers.get(extra.get("chapter_id")) if extra else None,
+        })
+    return ledger
+
+
+def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
+                  word_range: tuple[int, int] = (0, 0),
+                  must_events: list[str] | None = None,
+                  must_not: list[str] | None = None,
+                  consume_foreshadow_ids: list[int] | None = None) -> dict:
+    """把用户确认的方向与骨架固化成简报；纯函数，不调模型。"""
+    stages = []
+    for index, stage in enumerate(skeleton.get("stages") or [], 1):
+        stages.append({
+            "index": int(stage.get("index") or index),
+            "goal": _clip(stage.get("goal"), 1000), "obstacle": _clip(stage.get("obstacle"), 1000),
+            "result": _clip(stage.get("result"), 1000),
+            "payoff": [str(item)[:200] for item in (stage.get("payoff") or [])][:8],
+            "hook": _clip(stage.get("hook"), 1000),
+        })
+    events = must_events if must_events is not None else (direction.get("key_events") or [])
+    cleaned_events = [str(item).strip()[:300] for item in events if str(item).strip()][:8]
+    cleaned_forbidden = [str(item).strip()[:300] for item in (must_not or []) if str(item).strip()][:8]
+    return {
+        "volume_number": int(volume_number),
+        "function": _clip(skeleton.get("function") or direction.get("function"), 60),
+        "theme": _clip(skeleton.get("theme") or direction.get("headline"), 500),
+        "main_conflict": _clip(direction.get("main_conflict"), 1000),
+        "opening_strategy": _clip(skeleton.get("opening_strategy"), 300),
+        "stages": stages,
+        "must_events": cleaned_events,
+        "must_not": cleaned_forbidden,
+        "must_cast": [],
+        "foreshadow_intent": {
+            "consume": [int(item) for item in (consume_foreshadow_ids or [])][:20],
+            "plant": [],
+        },
+        "ending_hook": _clip(direction.get("ending_hook") or skeleton.get("ending_state"), 1000),
+        "word_range": [int(word_range[0] or 0), int(word_range[1] or 0)],
+    }
+
+
+def brief_plot_progression(brief: dict | None) -> str:
+    if not isinstance(brief, dict):
+        return ""
+    lines = []
+    for stage in brief.get("stages") or []:
+        if not isinstance(stage, dict):
+            continue
+        line = (f"阶段{stage.get('index')}：目标 {stage.get('goal', '')}；"
+                f"阻力 {stage.get('obstacle', '')}；结果 {stage.get('result', '')}")
+        payoff = "、".join(str(item) for item in (stage.get("payoff") or []))
+        if payoff:
+            line += f"；需兑现 {payoff}"
+        lines.append(line)
+    return "\n".join(lines)[:MAX_PROGRESSION]
+
+
+def normalize_text(value) -> str:
+    text = re.sub(r"\s+", "", str(value or ""))
+    return text.translate(str.maketrans("", "", _PUNCTUATION))
+
+
+def validate_outline_brief(artifact, brief: dict | None) -> dict | None:
+    """按简报做确定性对照：阶段覆盖、必含事件、违禁项。"""
+    if not isinstance(brief, dict):
+        return None
+    beats = [beat for volume in artifact.volumes for beat in volume.beats]
+    haystack = "".join(normalize_text(beat.title) + normalize_text(beat.summary) for beat in beats)
+    stages = [stage for stage in (brief.get("stages") or []) if isinstance(stage, dict)]
+    expected = [int(stage.get("index") or index) for index, stage in enumerate(stages, 1)]
+    covered = {int(beat.stage_index) for beat in beats if beat.stage_index}
+    missing_stages = [index for index in expected if index not in covered]
+    missing_events = [str(event) for event in (brief.get("must_events") or [])
+                      if normalize_text(event) and normalize_text(event) not in haystack]
+    forbidden_hits = [str(item) for item in (brief.get("must_not") or [])
+                      if normalize_text(item) and normalize_text(item) in haystack]
+    return {
+        "stage_count": len(expected),
+        "stage_covered": len([index for index in expected if index in covered]),
+        "missing_stages": missing_stages,
+        "missing_events": missing_events,
+        "forbidden_hits": forbidden_hits,
+        "failed": bool(missing_stages or missing_events or forbidden_hits),
+    }
+
+
+def brief_violation_hint(check: dict) -> str:
+    parts = []
+    if check.get("missing_stages"):
+        parts.append("以下阶段没有任何剧情节点：" + "、".join(f"阶段{index}" for index in check["missing_stages"]))
+    if check.get("missing_events"):
+        parts.append("以下必含事件没有出现在任何节点：" + "；".join(check["missing_events"]))
+    if check.get("forbidden_hits"):
+        parts.append("出现了明确禁止的内容：" + "；".join(check["forbidden_hits"]))
+    return "；".join(parts)

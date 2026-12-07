@@ -37,6 +37,7 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
+from api.outline_plan import brief_plot_progression, brief_violation_hint, validate_outline_brief
 from api.database import transaction
 from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
@@ -741,6 +742,22 @@ async def generate(role, context, payload):
         raise HTTPException(502, "模型生成失败或未返回有效的小说内容") from None
 
 
+async def generate_outline_with_brief(role, payload: OutlineRequest, context: dict):
+    """生成大纲并按规划简报做一次确定性对照；不合规就带违规项重试一次。"""
+    artifact = await generate(role, context, payload)
+    check = validate_outline_brief(artifact, payload.brief)
+    if check and check.get("failed"):
+        hint = brief_violation_hint(check)
+        emit_generation_event("status", message=f"大纲未满足规划简报（{hint}），正在按简报重试一次…")
+        logger.info("大纲未满足规划简报，按违规项重试一次：%s", hint[:300])
+        retry_payload = payload.model_copy(update={
+            "instruction": (f"{payload.instruction}\n上次输出未满足规划简报：{hint}。"
+                            "请保持其余内容不变，逐条修正后重新输出完整大纲。").strip()[:2000]})
+        artifact = await generate(role, {**context, "brief_violations": hint}, retry_payload)
+        check = validate_outline_brief(artifact, payload.brief)
+    return artifact, check
+
+
 async def apply_techniques(context: dict, payload: WritingInput, user: CurrentAccount, engine,
                            categories: set[str]) -> dict:
     """把用户选中的知识库技法注入生成上下文；只借鉴写法，不改既定事实。"""
@@ -793,12 +810,16 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
         "target_word_max": payload.target_word_max,
         "plot_progression": payload.plot_progression,
     }
+    if payload.brief:
+        context["plan_brief"] = payload.brief
+        if not payload.plot_progression:
+            context["outline_plan"]["plot_progression"] = brief_plot_progression(payload.brief)
     selected_techniques = await auto_select_techniques(
         engine, user, context, payload, OUTLINE_TECHNIQUE_CATEGORIES)
     technique_payload = payload.model_copy(update={
         "technique_ids": [row["id"] for row in selected_techniques]})
     context = await apply_techniques(context, technique_payload, user, engine, OUTLINE_TECHNIQUE_CATEGORIES)
-    artifact = await generate(agents.OUTLINE, context, payload)
+    artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只生成一卷大纲，模型返回了多个分卷，结果未保存")
     # 大纲只负责剧情结构；伏笔统一由章节规划写入伏笔表并更新状态。
@@ -808,6 +829,8 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
                                       volume_number, payload.model_dump(include={
                                           "target_word_min", "target_word_max", "plot_progression"}))
+    if brief_check is not None:
+        receipt = receipt.model_copy(update={"brief_check": brief_check})
     return receipt
 
 
@@ -1359,8 +1382,12 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
         "target_word_max": payload.target_word_max,
         "plot_progression": payload.plot_progression,
     }
+    if payload.brief:
+        context["plan_brief"] = payload.brief
+        if not payload.plot_progression:
+            context["outline_plan"]["plot_progression"] = brief_plot_progression(payload.brief)
     context = await apply_techniques(context, payload, user, engine, OUTLINE_TECHNIQUE_CATEGORIES)
-    artifact = await generate(agents.OUTLINE_REWRITE, context, payload)
+    artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE_REWRITE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只重写一卷大纲，模型返回了多个分卷，重写结果未保存")
     # 伏笔不再在大纲阶段规划，统一由章节规划写入伏笔表。
@@ -1370,6 +1397,8 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, sources, volume_number,
                                       payload.model_dump(include={
                                           "target_word_min", "target_word_max", "plot_progression"}))
+    if brief_check is not None:
+        receipt = receipt.model_copy(update={"brief_check": brief_check})
     return receipt
 
 

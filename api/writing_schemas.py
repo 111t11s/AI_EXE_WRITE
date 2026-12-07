@@ -1,5 +1,6 @@
 """Inputs, generated artifacts and receipts for the novel writing workflow."""
 
+import json
 import re
 from typing import Annotated, Literal
 
@@ -67,6 +68,17 @@ class OutlineRequest(WritingInput):
     plot_progression: str = Field(default="", max_length=4000)
     consume_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=30)
     plant_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=30)
+    # P1 规划简报：用户确认过的方向/骨架/必含事件；不落库，随任务请求持久化。
+    brief: dict[str, object] | None = None
+
+    @field_validator("brief")
+    @classmethod
+    def limited_brief(cls, value):
+        if value is None:
+            return value
+        if len(json.dumps(value, ensure_ascii=False)) > 30_000:
+            raise ValueError("规划简报过大，请精简后再提交")
+        return value
 
     @field_validator("foreshadow_categories")
     @classmethod
@@ -245,6 +257,8 @@ class BeatDraft(Generated):
     summary: Detail
     beat_type: str = Field(default="plot", min_length=1, max_length=80)
     foreshadowing: str = Field(default="", max_length=4000)
+    # 规划简报里第几阶段；有 brief 时用于校验"每阶段至少一个节点"。
+    stage_index: int | None = Field(default=None, ge=1, le=6)
 
 
 class OutlineSuggestion(Generated):
@@ -267,6 +281,47 @@ class OutlineForeshadow(Generated):
     details: str = Field(default="", max_length=4000)
     payoff: str = Field(min_length=1, max_length=2000)
     scope: str = Field(min_length=1, max_length=1000)
+
+
+class DirectionBasis(Generated):
+    """候选方向的依据：来自哪一维度的哪个事实。"""
+
+    dimension: str = Field(min_length=1, max_length=40)
+    detail: str = Field(min_length=1, max_length=500)
+
+
+class DirectionCandidate(Generated):
+    id: str = Field(min_length=1, max_length=8)
+    function: str = Field(min_length=1, max_length=60)
+    headline: str = Field(min_length=1, max_length=300)
+    main_conflict: str = Field(min_length=1, max_length=1000)
+    opponent: str = Field(default="", max_length=300)
+    key_events: list[str] = Field(default_factory=list, max_length=8)
+    ending_hook: str = Field(default="", max_length=1000)
+    basis: list[DirectionBasis] = Field(default_factory=list, max_length=8)
+    risk: str = Field(default="", max_length=500)
+
+
+class DirectionCandidates(Generated):
+    digest: str = Field(default="", max_length=2000)
+    candidates: list[DirectionCandidate] = Field(min_length=1, max_length=4)
+
+
+class SkeletonStage(Generated):
+    index: int = Field(ge=1, le=6)
+    goal: str = Field(min_length=1, max_length=1000)
+    obstacle: str = Field(min_length=1, max_length=1000)
+    result: str = Field(min_length=1, max_length=1000)
+    payoff: list[str] = Field(default_factory=list, max_length=8)
+    hook: str = Field(default="", max_length=1000)
+
+
+class SkeletonDraft(Generated):
+    function: str = Field(min_length=1, max_length=60)
+    theme: str = Field(min_length=1, max_length=500)
+    opening_strategy: str = Field(default="", max_length=300)
+    stages: list[SkeletonStage] = Field(min_length=1, max_length=6)
+    ending_state: str = Field(default="", max_length=1000)
 
 
 class VolumeDraft(Generated):
@@ -938,6 +993,8 @@ class OutlineReceipt(BaseModel):
     volume_ids: list[RowId]
     plot_beat_count: int
     foreshadow_count: int = 0
+    # 规划简报的对照结果：阶段覆盖、必含事件、违禁项；没有简报时为 None。
+    brief_check: dict[str, object] | None = None
 
 
 class ChapterPlanEntry(BaseModel):

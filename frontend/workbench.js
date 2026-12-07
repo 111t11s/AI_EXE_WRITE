@@ -178,6 +178,7 @@ const taskProjectOptions = () => {
     ...(ids.has('unassigned') ? [['unassigned', '新小说']] : [])];
 };
 let jobList = [];
+let outlinePlanDraft = null;
 let jobsTimer = null;
 let jobsLoading = false;
 let progressId = null;
@@ -3841,6 +3842,7 @@ function outlineVolumePane() {
 
 function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
+  const plan = mutationButton('规划下一卷', outlinePlanDialog, 'secondary', state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
     '先规划第一卷主题，再生成单卷大纲；剧情节点会一并保存。' : '需要先为项目设置唯一的当前世界观。', create);
   if (state.outlineError) return empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline?.id)));
@@ -3857,7 +3859,7 @@ function outlineView() {
   const side = element('section', {class: 'panel chapter-side'},
     element('header', {class: 'panel-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '分卷目录'), element('h2', {}, `${state.volumes.length} 卷`)),
-      actions(create)),
+      actions(plan, create)),
     list);
   return element('div', {class: 'chapter-layout'}, side, outlineVolumePane());
 }
@@ -4650,6 +4652,259 @@ $('action-form').addEventListener('submit', async (event) => {
     }
   }
 });
+
+// 规划下一卷：台账 → 方向候选（可自定义/重生成）→ 阶段骨架 → 简报 → 现有大纲任务。
+function outlinePlanRange() {
+  const totalWords = Number(state.project?.target_word_count) || 0;
+  const min = totalWords ? Math.max(1000, Math.round(totalWords * 0.15)) : 20000;
+  const max = totalWords ? Math.max(min, Math.round(totalWords * 0.20)) : 30000;
+  const volumeNumber = Math.max(0, ...(state.volumes || []).map(row => Number(row.volume_number) || 0)) + 1;
+  return {min, max, volumeNumber};
+}
+
+function outlinePlanLedgerPanel(plan) {
+  const ledger = plan.ledger || {};
+  const previous = ledger.previous_volume;
+  const open = (ledger.open_items || []).slice(0, 6).map(item => item.title).filter(Boolean).join('、');
+  return panel('本卷已知条件', stack(
+    previous ? prose(`上一卷《${previous.title || ''}》：${previous.summary || '暂无摘要'}`) : muted('还没有上一卷大纲，本次按开卷规划处理。'),
+    ledger.ending_hook ? prose(`上一卷结尾：${ledger.ending_hook}`) : null,
+    open ? prose(`未回收伏笔：${open}`) : null,
+    ledger.rhythm ? muted(`节奏画像：${ledger.rhythm.chapters} 章 / ${ledger.rhythm.words} 字`) : null,
+    (ledger.character_states || []).length ? muted(`已建档角色 ${ledger.character_states.length} 位`) : null));
+}
+
+function outlinePlanCandidatesExtra(plan) {
+  return stack(outlinePlanLedgerPanel(plan),
+    ...(plan.candidates || []).map(candidate => element('section', {class: 'outline-plan-card'},
+      element('div', {class: 'hero-meta'}, pill(candidate.function), pill(candidate.id)),
+      element('strong', {}, candidate.headline),
+      prose(candidate.main_conflict),
+      (candidate.basis || []).length
+        ? muted(candidate.basis.map(item => `${item.dimension}：${item.detail}`).join('；')) : null,
+      candidate.risk ? muted(`风险：${candidate.risk}`) : null)),
+    actions(button('按补充重新生成候选', regenerateOutlineDirections, 'secondary')));
+}
+
+function outlineDirectionDialog() {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  const candidates = plan.candidates || [];
+  const options = candidates.map(item => ({value: item.id, label: `${item.function}｜${item.headline}`.slice(0, 120)}));
+  options.push({value: 'custom', label: '自定义方向（写在下方）'});
+  openAction({
+    title: `规划第 ${plan.volumeNumber} 卷 · 方向`,
+    description: '依据上一卷台账、类型、文风与世界观给出候选；选一个，或写下你的方向让 AI 整理。',
+    submit: '采用并生成骨架',
+    wide: true,
+    fields: [
+      {name: 'direction_id', label: '候选方向', type: 'select', value: options[0]?.value || 'custom', choices: options},
+      {name: 'target_word_min', label: '本卷字数下限', type: 'number', value: plan.min, min: 1000, max: 10000000},
+      {name: 'target_word_max', label: '本卷字数上限', type: 'number', value: plan.max, min: 1000, max: 10000000},
+      {name: 'custom_text', label: '自定义补充（选「自定义方向」时生效）', type: 'textarea', maxlength: 3000, rows: 3,
+        placeholder: '例如：我想让主角这次先输一次，代价是失去一个盟友'},
+    ],
+    extra: outlinePlanCandidatesExtra(plan),
+    send: async data => {
+      plan.min = Number(data.target_word_min) || plan.min;
+      plan.max = Number(data.target_word_max) || plan.max;
+      const base = {volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+        ...(state.modelChoice ? {model: state.modelChoice} : {})};
+      let direction;
+      if (data.direction_id === 'custom') {
+        if (!data.custom_text.trim()) throw new Error('请选择候选方向，或写下你的方向');
+        direction = (await post(`/writing/projects/${plan.projectId}/outline-plan/directions/adopt`,
+          {...base, custom_text: data.custom_text.trim()})).direction;
+      } else {
+        direction = candidates.find(item => item.id === data.direction_id) || candidates[0];
+      }
+      const skeleton = (await post(`/writing/projects/${plan.projectId}/outline-plan/skeleton`,
+        {...base, direction})).skeleton;
+      return {direction, skeleton};
+    },
+    success: () => '方向已确认，骨架已生成。',
+    after: receipt => {
+      plan.direction = receipt.direction;
+      plan.skeleton = receipt.skeleton;
+      setBusy();
+      outlineSkeletonDialog();
+    },
+  });
+}
+
+async function regenerateOutlineDirections() {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  const custom = document.querySelector('#action-fields [name=custom_text]')?.value || '';
+  const min = Number(document.querySelector('#action-fields [name=target_word_min]')?.value) || plan.min;
+  const max = Number(document.querySelector('#action-fields [name=target_word_max]')?.value) || plan.max;
+  action.close();
+  setBusy('正在按你的补充重新生成方向…');
+  try {
+    const data = await post(`/writing/projects/${plan.projectId}/outline-plan/directions/regenerate`, {
+      volume_number: plan.volumeNumber, target_word_min: min, target_word_max: max,
+      custom_text: custom, rejected: (plan.candidates || []).map(item => item.headline),
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    plan.candidates = data.candidates;
+    plan.digest = data.digest;
+    plan.min = min;
+    plan.max = max;
+  } catch (error) {
+    notify(`方向生成失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+  if (plan.candidates?.length) outlineDirectionDialog();
+}
+
+function outlineSkeletonDialog() {
+  const plan = outlinePlanDraft;
+  if (!plan?.skeleton) return;
+  const skeleton = plan.skeleton;
+  const stages = skeleton.stages || [];
+  const fields = [
+    {name: 'theme', label: '本卷主题', type: 'textarea', value: skeleton.theme || '', maxlength: 500, rows: 2},
+    ...stages.flatMap(stage => [
+      {name: `stage_${stage.index}_goal`, label: `阶段 ${stage.index} · 目标`, type: 'textarea',
+        value: stage.goal || '', maxlength: 1000, rows: 2},
+      {name: `stage_${stage.index}_obstacle`, label: `阶段 ${stage.index} · 阻力`, type: 'textarea',
+        value: stage.obstacle || '', maxlength: 1000, rows: 2},
+      {name: `stage_${stage.index}_result`, label: `阶段 ${stage.index} · 结果`, type: 'textarea',
+        value: stage.result || '', maxlength: 1000, rows: 2},
+    ]),
+    {name: 'ending_state', label: '卷末状态', type: 'textarea', value: skeleton.ending_state || '', maxlength: 1000, rows: 2},
+    {name: 'feedback', label: '重新生成要求（可选，配合下方按钮）', type: 'textarea', maxlength: 1000, rows: 2},
+  ];
+  const collect = data => ({
+    ...skeleton,
+    theme: data.theme || skeleton.theme,
+    ending_state: data.ending_state || skeleton.ending_state,
+    stages: stages.map(stage => ({
+      ...stage,
+      goal: data[`stage_${stage.index}_goal`] || stage.goal,
+      obstacle: data[`stage_${stage.index}_obstacle`] || stage.obstacle,
+      result: data[`stage_${stage.index}_result`] || stage.result,
+    })),
+  });
+  openAction({
+    title: `规划第 ${plan.volumeNumber} 卷 · 骨架`,
+    description: '确认或修改每个阶段的目标、阻力与结果；提交后生成规划简报。',
+    submit: '确认骨架',
+    wide: true,
+    fields,
+    extra: stack(
+      ...stages.map(stage => muted(`阶段 ${stage.index}：需兑现 ${(stage.payoff || []).join('、') || '无'}；钩子 ${stage.hook || '无'}`)),
+      actions(button('按补充要求重新生成骨架', regenerateOutlineSkeleton, 'secondary'))),
+    send: async data => {
+      const edited = collect(data);
+      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
+        volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+        direction: plan.direction, skeleton: edited,
+        ...(state.modelChoice ? {model: state.modelChoice} : {}),
+      });
+      return {skeleton: edited, brief: result.brief, plot_progression: result.plot_progression};
+    },
+    success: () => '规划简报已生成，请确认。',
+    after: receipt => {
+      plan.skeleton = receipt.skeleton;
+      plan.brief = receipt.brief;
+      plan.plot_progression = receipt.plot_progression;
+      setBusy();
+      outlineBriefDialog();
+    },
+  });
+}
+
+async function regenerateOutlineSkeleton() {
+  const plan = outlinePlanDraft;
+  if (!plan?.direction) return;
+  const feedback = document.querySelector('#action-fields [name=feedback]')?.value || '';
+  action.close();
+  setBusy('正在重新生成骨架…');
+  try {
+    const result = await post(`/writing/projects/${plan.projectId}/outline-plan/skeleton`, {
+      volume_number: plan.volumeNumber, direction: plan.direction, custom_text: feedback,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    plan.skeleton = result.skeleton;
+  } catch (error) {
+    notify(`骨架生成失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+  outlineSkeletonDialog();
+}
+
+function outlineBriefDialog() {
+  const plan = outlinePlanDraft;
+  if (!plan?.brief) return;
+  const brief = plan.brief;
+  openAction({
+    title: `规划第 ${plan.volumeNumber} 卷 · 确认`,
+    description: '核对必含事件与禁止项，确认后作为后台任务生成大纲；生成后会按简报标出缺失项。',
+    submit: '生成大纲',
+    wide: true,
+    fields: [
+      {name: 'must_events', label: '必含事件（每行一条）', type: 'textarea', value: (brief.must_events || []).join('\n'), rows: 4},
+      {name: 'must_not', label: '禁止项（每行一条，可空）', type: 'textarea', value: (brief.must_not || []).join('\n'), rows: 2},
+      {name: 'instruction', label: '补充要求（可选）', type: 'textarea', maxlength: 2000, rows: 2},
+    ],
+    extra: stack(
+      panel('本卷简报', stack(
+        prose(`${brief.function}：${brief.theme}`),
+        ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
+        brief.ending_hook ? prose(`卷末钩子：${brief.ending_hook}`) : null)),
+      muted(`字数区间：${plan.min}—${plan.max} 字`)),
+    payload: data => ({
+      volume_number: plan.volumeNumber,
+      target_word_min: plan.min,
+      target_word_max: plan.max,
+      volume_theme: plan.skeleton?.theme || brief.theme,
+      plot_progression: plan.plot_progression || '',
+      instruction: data.instruction || '',
+      brief: {
+        ...brief,
+        must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
+        must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
+      },
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    }),
+    taskPath: `/writing/projects/${plan.projectId}/outline/tasks`,
+  });
+}
+
+async function outlinePlanDialog() {
+  if (state.busy || !state.project || state.worlds.length !== 1) return;
+  const projectId = state.project.id;
+  let {min, max, volumeNumber} = outlinePlanRange();
+  setBusy('正在读取上一卷台账…');
+  try {
+    const ledger = await api(`/writing/projects/${projectId}/outline-plan/ledger`, {filters: {volume_number: volumeNumber}});
+    const previous = ledger.ledger?.previous_volume;
+    if (previous?.target_word_min) min = previous.target_word_min;
+    if (previous?.target_word_max) max = previous.target_word_max;
+    const directions = await post(`/writing/projects/${projectId}/outline-plan/directions`, {
+      volume_number: volumeNumber, target_word_min: min, target_word_max: max,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    if (state.project?.id !== projectId) return;
+    outlinePlanDraft = {
+      projectId, volumeNumber, min, max,
+      ledger: ledger.ledger, digest: directions.digest, candidates: directions.candidates,
+      direction: null, skeleton: null, brief: null, plot_progression: '',
+    };
+  } catch (error) {
+    notify(`规划资料读取失败：${error.message}`, 'error');
+    return;
+  } finally {
+    setBusy();
+    render();
+  }
+  outlineDirectionDialog();
+}
 
 async function outlineDialog() {
   const id = state.project.id;

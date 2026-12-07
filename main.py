@@ -58,6 +58,7 @@ from api.project_trash_api import router as project_trash_router
 from api.novel_crud_api import router as crud_router
 from api.novel_import_api import router as import_router
 from api.novel_writing_api import router as writing_router
+from api.outline_plan_api import router as outline_plan_router
 from api.novel_consistency_api import router as consistency_router
 from api.novel_character_profile_api import router as character_profile_router
 from api.novel_character_progress_api import router as character_progress_router
@@ -121,6 +122,7 @@ app.include_router(project_trash_router, prefix=CRUD_PREFIX)
 app.include_router(crud_router, prefix=CRUD_PREFIX)
 app.include_router(import_router, prefix=CRUD_PREFIX)
 app.include_router(writing_router, prefix=CRUD_PREFIX)
+app.include_router(outline_plan_router, prefix=CRUD_PREFIX)
 app.include_router(consistency_router, prefix=CRUD_PREFIX)
 app.include_router(character_profile_router, prefix=CRUD_PREFIX)
 app.include_router(character_progress_router, prefix=CRUD_PREFIX)
