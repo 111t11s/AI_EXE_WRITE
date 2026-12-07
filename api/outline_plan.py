@@ -8,13 +8,14 @@ from __future__ import annotations
 import json
 import re
 
-from sqlalchemy import insert, inspect, select, update
+from sqlalchemy import delete, insert, inspect, select, update
 
 from agents.writing_agents import compact_style_baseline
 from api.database import transaction
 from api.novel_tables import tables
 from api.novel_writing_store import character_name_key
 from core.app_logging import get_logger
+from db.chapter_characters import chapter_character
 from db.character_progress import character_progress
 from db.foreshadows import foreshadow
 from db.outline_ledger import outline_ledger
@@ -423,33 +424,57 @@ def attach_cast_to_volume(engine, project_id: int, volume_id: int, must_cast) ->
 
 
 def unbound_cast_characters(engine, project_id: int) -> list[dict]:
-    """列出项目里尚未接入任何分卷的配角（预生成失败/中断后的残留）。"""
+    """列出项目里完全未使用的配角：没有分卷戏份、没有章节出场、没有正文进展。"""
     character = tables["novel_character"]
     cast = tables["novel_volume_character"]
     with transaction(engine) as connection:
         rows = connection.execute(
             select(character.c.id, character.c.name, character.c.role)
             .outerjoin(cast, cast.c.character_id == character.c.id)
-            .where(character.c.project_id == project_id, cast.c.id.is_(None),
+            .outerjoin(chapter_character, chapter_character.c.character_id == character.c.id)
+            .outerjoin(character_progress, character_progress.c.character_id == character.c.id)
+            .where(character.c.project_id == project_id,
+                   cast.c.id.is_(None), chapter_character.c.id.is_(None),
+                   character_progress.c.id.is_(None),
                    character.c.role.like("配角%"))
             .order_by(character.c.id)).mappings().all()
     return [{"character_id": row["id"], "name": row["name"], "role": row["role"]} for row in rows]
 
 
-def match_unbound_cast(unbound: list[dict], slots: list[dict]) -> list[dict] | None:
-    """把未接入角色按槽位职能匹配；只有全部槽位都能匹配上时才复用。"""
+def match_unbound_cast_slots(unbound: list[dict], slots: list[dict]) -> list[dict | None]:
+    """按槽位职能逐个匹配未使用角色；匹配不到的位置返回 None。"""
     unused = list(unbound)
     matched = []
     for slot in slots:
         name = str(slot.get("slot") or "").strip()
         found = next((row for row in unused if name and name in str(row.get("role") or "")), None)
         if found is None:
-            return None
+            matched.append(None)
+            continue
         unused.remove(found)
         matched.append({"character_id": int(found["character_id"]), "name": found.get("name", ""),
                         "role": name, "stages": slot.get("stages") or [],
                         "scenes": f"{name}：{slot.get('function') or '本卷出场'}"})
     return matched
+
+
+def match_unbound_cast(unbound: list[dict], slots: list[dict]) -> list[dict] | None:
+    """只有全部槽位都能匹配上时才返回完整复用列表。"""
+    matched = match_unbound_cast_slots(unbound, slots)
+    return None if any(entry is None for entry in matched) else matched
+
+
+def cleanup_unbound_cast(engine, project_id: int) -> list[int]:
+    """删除完全未使用的预生成配角；有分卷戏份/章节出场/正文进展的不会命中。"""
+    rows = unbound_cast_characters(engine, project_id)
+    ids = [row["character_id"] for row in rows]
+    if not ids:
+        return []
+    character = tables["novel_character"]
+    with transaction(engine) as connection:
+        connection.execute(delete(character).where(
+            character.c.project_id == project_id, character.c.id.in_(ids)))
+    return ids
 
 
 def outline_plan_metrics(engine, project_id: int) -> dict:

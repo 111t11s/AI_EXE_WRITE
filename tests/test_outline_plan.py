@@ -397,6 +397,44 @@ def test_outline_plan_metrics_counts_briefs_and_rewrites():
     assert metrics["cast_expected"] == 2 and metrics["cast_attached"] == 1
 
 
+def test_match_unbound_cast_slots_supports_partial_matches():
+    from api.outline_plan import match_unbound_cast_slots
+
+    unbound = [{"character_id": 1, "name": "甲", "role": "配角 · 反派"}]
+    matched = match_unbound_cast_slots(unbound, [{"slot": "反派"}, {"slot": "引路人"}])
+    assert matched[0]["character_id"] == 1
+    assert matched[1] is None
+
+
+def test_cleanup_unbound_cast_deletes_only_unused():
+    from sqlalchemy import select
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import cleanup_unbound_cast
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+        connection.execute(tables["novel_outline"].insert().values(
+            id=1, project_id=1, version_no=1, summary="主线", central_conflict="冲突", themes=""))
+        connection.execute(tables["novel_outline_volume"].insert().values(
+            id=1, outline_id=1, volume_number=2, title="第二卷", summary="卷摘要",
+            protagonist_goal="目标", main_conflict="冲突", climax="高潮", ending_hook="钩子"))
+        for character_id, name in ((1, "残留"), (2, "已接入")):
+            connection.execute(tables["novel_character"].insert().values(
+                id=character_id, project_id=1, name=name, role="配角 · 反派",
+                summary="", personality="", background="", goal="", motivation="", weakness="",
+                character_arc="", abilities=""))
+        connection.execute(tables["novel_volume_character"].insert().values(
+            id=1, volume_id=1, character_id=2, scenes="本卷出场"))
+    assert cleanup_unbound_cast(engine, 1) == [1]
+    with engine.begin() as connection:
+        left = connection.execute(select(tables["novel_character"].c.id)).scalars().all()
+    assert left == [2]
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

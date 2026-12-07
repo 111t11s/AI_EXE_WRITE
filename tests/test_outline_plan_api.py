@@ -74,6 +74,11 @@ def test_outline_plan_endpoints(novel, monkeypatch):
     assert metrics.status_code == 200, metrics.text
     assert metrics.json()["metrics"]["supported"] is True
 
+    unbound = client.get(f"{base}/cast/unbound", headers=headers)
+    assert unbound.status_code == 200 and isinstance(unbound.json()["characters"], list)
+    cleanup = client.post(f"{base}/cast/cleanup", headers=headers)
+    assert cleanup.status_code == 200 and isinstance(cleanup.json()["deleted"], list)
+
 
 def test_outline_plan_endpoints_require_owner(novel):
     headers = novel["headers"]["other"]

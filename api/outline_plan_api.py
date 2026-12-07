@@ -18,10 +18,11 @@ from api.novel_crud_api import Database
 from api.novel_tables import tables
 from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
-from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, compose_brief,
-                              expand_cast_slots, load_ledger_snapshot, load_plan_brief, match_unbound_cast,
-                              merge_must_cast, outline_plan_metrics, save_cast_factions, save_ledger_snapshot,
-                              unbound_cast_characters, update_plan_brief)
+from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, cleanup_unbound_cast,
+                              compose_brief, expand_cast_slots, load_ledger_snapshot, load_plan_brief,
+                              match_unbound_cast_slots, merge_must_cast, outline_plan_metrics,
+                              save_cast_factions, save_ledger_snapshot, unbound_cast_characters,
+                              update_plan_brief)
 from api.ownership import require_resource
 from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
@@ -216,6 +217,22 @@ def _character_rows(engine, project_id: int, character_ids: list[int]) -> list[d
     return [{"character_id": row["id"], "name": row["name"], "role": row["role"]} for row in rows]
 
 
+@router.get("/projects/{project_id}/outline-plan/cast/unbound",
+            summary="列出未接入任何分卷的预生成角色")
+async def list_unbound_cast(project_id: int, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    rows = await run_in_threadpool(unbound_cast_characters, engine, project_id)
+    return {"characters": rows}
+
+
+@router.post("/projects/{project_id}/outline-plan/cast/cleanup",
+             summary="清理未接入任何分卷的预生成角色")
+async def cleanup_cast(project_id: int, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    deleted = await run_in_threadpool(cleanup_unbound_cast, engine, project_id)
+    return {"deleted": deleted}
+
+
 @router.post("/projects/{project_id}/outline-plan/cast/factions/tasks", status_code=202,
              summary="大纲生成前先补本卷新势力")
 async def start_precast_factions(project_id: int, payload: PrecastFactionsRequest,
@@ -251,31 +268,39 @@ async def start_precast_characters(project_id: int, payload: PrecastCharactersRe
         if not slots:
             return {"must_cast": [], "characters": [], "message": "本卷没有角色需求"}
         unbound = await run_in_threadpool(unbound_cast_characters, engine, project_id)
-        reused = match_unbound_cast(unbound, slots)
-        if reused is not None:
+        matched = match_unbound_cast_slots(unbound, slots)
+        reused = [entry for entry in matched if entry]
+        remaining = [slot for slot, entry in zip(slots, matched) if entry is None]
+        if not remaining:
             characters = [{"character_id": item["character_id"], "name": item["name"],
                            "role": item["role"]} for item in reused]
-            return {"reused": True, "characters": characters, "must_cast": reused,
+            return {"reused": True, "reused_count": len(reused),
+                    "characters": characters, "must_cast": reused,
                     "message": f"已复用 {len(reused)} 位未接入本卷的预生成角色"}
         context = await run_in_threadpool(cast_context, engine, project_id)
         allowed = [item.get("name") for item in context.get("existing_factions") or []]
         allowed += [name for name in payload.faction_names if name]
         request = SupportingCharacterRequest(
-            supporting_count=len(slots), requirements=slots,
+            supporting_count=len(remaining), requirements=remaining,
             faction_names=[name for name in allowed if name],
             model=payload.model, thinking=payload.thinking)
         receipt = await create_characters(project_id, None, request, user, engine)
-        characters = await run_in_threadpool(_character_rows, engine, project_id, receipt.character_ids)
-        by_id = {row["character_id"]: row for row in characters}
-        must_cast = []
-        for character_id, slot in zip(receipt.character_ids, slots):
+        rows = await run_in_threadpool(_character_rows, engine, project_id, receipt.character_ids)
+        by_id = {row["character_id"]: row for row in rows}
+        generated = []
+        for character_id, slot in zip(receipt.character_ids, remaining):
             row = by_id.get(character_id) or {}
-            must_cast.append({
+            generated.append({
                 "character_id": int(character_id), "name": row.get("name", ""),
                 "role": slot["slot"], "stages": slot.get("stages") or [],
                 "scenes": f"{slot['slot']}：{slot.get('function') or '本卷出场'}",
             })
-        return {"receipt": receipt.model_dump(mode="json"), "characters": characters, "must_cast": must_cast}
+        queue = list(generated)
+        must_cast = [entry if entry else queue.pop(0) for entry in matched]
+        characters = await run_in_threadpool(_character_rows, engine, project_id,
+                                             [int(item["character_id"]) for item in must_cast])
+        return {"reused": bool(reused), "reused_count": len(reused),
+                "generated_count": len(generated), "characters": characters, "must_cast": must_cast}
 
     return generation_jobs.store.start(
         account_id=user.id, key=f"precast-characters:{project_id}", kind="cast_characters",

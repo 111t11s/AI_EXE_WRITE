@@ -5066,10 +5066,27 @@ function collectRequirements(data, requirements) {
   return {characters, factions};
 }
 
-function outlineRequirementsDialog() {
+async function cleanupUnboundCast(plan, unbound) {
+  if (!unbound?.length) return;
+  if (!window.confirm(`确定删除 ${unbound.length} 位未接入任何分卷的预生成角色吗？删除后不可恢复。`)) return;
+  try {
+    const result = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/cleanup`);
+    notify(`已清理 ${result.deleted?.length || 0} 位未接入角色。`);
+    await outlineRequirementsDialog();
+  } catch (error) {
+    notify(`清理失败：${error.message}`, 'error');
+  }
+}
+
+async function outlineRequirementsDialog() {
   const plan = outlinePlanDraft;
   if (!plan) return;
   const requirements = plan.requirements || {characters: [], factions: []};
+  let unbound = [];
+  try {
+    const data = await api(`/writing/projects/${plan.projectId}/outline-plan/cast/unbound`);
+    unbound = data.characters || [];
+  } catch (error) { unbound = []; }
   openAction({
     title: `规划第 ${plan.volumeNumber} 卷 · 需求单`,
     description: '确认本卷需要哪些角色槽位和势力；可改人数、职能、归属，清空职能即删除该槽位。'
@@ -5077,7 +5094,12 @@ function outlineRequirementsDialog() {
     submit: '确认需求单',
     wide: true,
     fields: requirementFields(requirements),
-    extra: muted('角色槽位只写职能与人数，具体人物由后续生成补齐；势力优先复用，新建最多 2 个。'),
+    extra: stack(
+      muted('角色槽位只写职能与人数，具体人物由后续生成补齐；势力优先复用，新建最多 2 个。'),
+      unbound.length ? stack(
+        muted(`检测到 ${unbound.length} 位未接入任何分卷的预生成角色：`
+          + `${unbound.slice(0, 6).map(item => item.name).join('、')}${unbound.length > 6 ? '…' : ''}。生成时会按职能优先复用。`),
+        actions(button('清理这些未接入角色', () => cleanupUnboundCast(plan, unbound), 'danger'))) : null),
     send: async data => {
       const edited = collectRequirements(data, requirements);
       const model = state.modelChoice ? {model: state.modelChoice} : {};
@@ -5104,8 +5126,10 @@ function outlineRequirementsDialog() {
           const detail = await waitForJob(castJob.id);
           mustCast = detail.result?.must_cast || [];
           precast = detail.result?.characters || [];
-          if (detail.result?.reused) {
-            notify(detail.result.message || `已复用 ${mustCast.length} 位未接入的预生成角色。`);
+          const reusedCount = detail.result?.reused_count || 0;
+          const generatedCount = detail.result?.generated_count || 0;
+          if (reusedCount) {
+            notify(`复用 ${reusedCount} 位未接入角色` + (generatedCount ? `，新生成 ${generatedCount} 位。` : '。'));
           }
         }
       }
