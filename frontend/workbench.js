@@ -3932,6 +3932,31 @@ function outlineVolumePane() {
           ['大纲摘要', state.outline.summary])) : null)));
 }
 
+async function openOutlineMetrics() {
+  if (!state.project) return;
+  try {
+    const data = await api(`/writing/projects/${state.project.id}/outline-plan/metrics`);
+    const metrics = data.metrics || {};
+    if (!metrics.supported) {
+      notify('当前数据库还没有规划简报字段，请先执行 deployment/outline-plan-brief.sql。', 'error');
+      return;
+    }
+    const percent = value => value == null ? '—' : `${Math.round(value * 100)}%`;
+    overviewParameterDialog('规划质量', stack(
+      element('div', {class: 'hero-meta'},
+        pill(`规划过的卷 ${metrics.volumes_with_brief}`),
+        pill(`已对照 ${metrics.checked}`),
+        metrics.check_fail ? pill(`未命中 ${metrics.check_fail}`, true) : pill('全部命中')),
+      prose(`阶段覆盖：${metrics.stage_covered}/${metrics.stage_expected}（${percent(metrics.stage_coverage)}）`),
+      prose(`必含事件缺失：${metrics.missing_events} 条`),
+      prose(`角色接入：${metrics.cast_attached}/${metrics.cast_expected}`),
+      prose(`重写率：${metrics.rewritten_volumes}/${metrics.distinct_volumes}（${percent(metrics.rewrite_rate)}）`),
+      muted('重写率按同一卷号出现在多个大纲版本里计算，是"事后补救"的近似指标；只统计带简报的分卷。')));
+  } catch (error) {
+    notify(`规划质量读取失败：${error.message}`, 'error');
+  }
+}
+
 function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
   const plan = mutationButton(state.outlines.length ? '规划下一卷' : '规划第一卷', outlinePlanDialog, 'secondary',
@@ -3953,7 +3978,7 @@ function outlineView() {
   const side = element('section', {class: 'panel chapter-side'},
     element('header', {class: 'panel-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '分卷目录'), element('h2', {}, `${state.volumes.length} 卷`)),
-      actions(plan, create)),
+      actions(plan, button('规划质量', openOutlineMetrics, 'secondary'), create)),
     list);
   return element('div', {class: 'chapter-layout'}, side, outlineVolumePane());
 }

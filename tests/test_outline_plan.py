@@ -354,6 +354,49 @@ def test_unbound_cast_characters_excludes_bound():
     assert [row["character_id"] for row in rows] == [1]
 
 
+def test_outline_plan_metrics_counts_briefs_and_rewrites():
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import outline_plan_metrics
+    import json
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+        for version in (1, 2):
+            connection.execute(tables["novel_outline"].insert().values(
+                id=version, project_id=1, version_no=version, summary="主线",
+                central_conflict="冲突", themes=""))
+        check = {"stage_count": 2, "stage_covered": 1, "missing_stages": [2],
+                 "missing_events": ["旧票日期被确认"], "forbidden_hits": [],
+                 "cast_expected": 1, "cast_attached": 0, "failed": True}
+        passed = {"stage_count": 2, "stage_covered": 2, "missing_stages": [],
+                  "missing_events": [], "forbidden_hits": [],
+                  "cast_expected": 1, "cast_attached": 1, "failed": False}
+        for outline_id, brief in ((1, {"theme": "旧", "brief_check": check}),
+                                  (2, {"theme": "新", "brief_check": passed})):
+            connection.execute(tables["novel_outline_volume"].insert().values(
+                id=outline_id, outline_id=outline_id, volume_number=2, title="第二卷",
+                summary="摘要", protagonist_goal="目标", main_conflict="冲突",
+                climax="高潮", ending_hook="钩子",
+                plan_brief=json.dumps(brief, ensure_ascii=False)))
+        connection.execute(tables["novel_outline_volume"].insert().values(
+            id=3, outline_id=2, volume_number=3, title="第三卷", summary="摘要",
+            protagonist_goal="目标", main_conflict="冲突", climax="高潮", ending_hook="钩子"))
+    metrics = outline_plan_metrics(engine, 1)
+    assert metrics["supported"] is True
+    assert metrics["volumes"] == 3 and metrics["distinct_volumes"] == 2
+    assert metrics["rewritten_volumes"] == 1 and metrics["rewrite_rate"] == 0.5
+    assert metrics["volumes_with_brief"] == 2
+    assert metrics["checked"] == 2 and metrics["check_pass"] == 1 and metrics["check_fail"] == 1
+    assert metrics["stage_expected"] == 4 and metrics["stage_covered"] == 3
+    assert metrics["stage_coverage"] == 0.75
+    assert metrics["missing_events"] == 1
+    assert metrics["cast_expected"] == 2 and metrics["cast_attached"] == 1
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

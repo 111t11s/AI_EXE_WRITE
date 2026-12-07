@@ -452,6 +452,51 @@ def match_unbound_cast(unbound: list[dict], slots: list[dict]) -> list[dict] | N
     return matched
 
 
+def outline_plan_metrics(engine, project_id: int) -> dict:
+    """规划质量统计：简报覆盖、对照命中、角色接入与重写率（近似）。"""
+    volume = tables["novel_outline_volume"]
+    outline = tables["novel_outline"]
+    with transaction(engine) as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns(volume.name)}
+        if "plan_brief" not in columns:
+            return {"supported": False}
+        rows = connection.execute(
+            select(volume.c.volume_number, volume.c.plan_brief, outline.c.version_no)
+            .select_from(volume.join(outline, volume.c.outline_id == outline.c.id))
+            .where(outline.c.project_id == project_id)).mappings().all()
+    versions = {}
+    metrics = {
+        "supported": True, "volumes": len(rows), "distinct_volumes": 0, "rewritten_volumes": 0,
+        "rewrite_rate": 0.0, "volumes_with_brief": 0, "checked": 0, "check_pass": 0, "check_fail": 0,
+        "stage_expected": 0, "stage_covered": 0, "stage_coverage": None, "missing_events": 0,
+        "cast_expected": 0, "cast_attached": 0,
+    }
+    for row in rows:
+        versions.setdefault(int(row["volume_number"]), set()).add(int(row["version_no"]))
+        brief = _json_value(row["plan_brief"]) if isinstance(row["plan_brief"], str) else row["plan_brief"]
+        if not isinstance(brief, dict) or not brief:
+            continue
+        metrics["volumes_with_brief"] += 1
+        check = brief.get("brief_check")
+        if not isinstance(check, dict):
+            continue
+        metrics["checked"] += 1
+        failed = bool(check.get("failed"))
+        metrics["check_fail" if failed else "check_pass"] += 1
+        metrics["stage_expected"] += int(check.get("stage_count") or 0)
+        metrics["stage_covered"] += int(check.get("stage_covered") or 0)
+        metrics["missing_events"] += len(check.get("missing_events") or [])
+        metrics["cast_expected"] += int(check.get("cast_expected") or 0)
+        metrics["cast_attached"] += int(check.get("cast_attached") or 0)
+    metrics["distinct_volumes"] = len(versions)
+    metrics["rewritten_volumes"] = len([key for key, value in versions.items() if len(value) > 1])
+    if metrics["distinct_volumes"]:
+        metrics["rewrite_rate"] = round(metrics["rewritten_volumes"] / metrics["distinct_volumes"], 3)
+    if metrics["stage_expected"]:
+        metrics["stage_coverage"] = round(metrics["stage_covered"] / metrics["stage_expected"], 3)
+    return metrics
+
+
 def cast_context(engine, project_id: int) -> dict:
     """生成势力/角色时需要的项目、当前世界观与已有势力名单。"""
     with transaction(engine) as connection:

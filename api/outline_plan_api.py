@@ -20,8 +20,8 @@ from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
 from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, compose_brief,
                               expand_cast_slots, load_ledger_snapshot, load_plan_brief, match_unbound_cast,
-                              merge_must_cast, save_cast_factions, save_ledger_snapshot, unbound_cast_characters,
-                              update_plan_brief)
+                              merge_must_cast, outline_plan_metrics, save_cast_factions, save_ledger_snapshot,
+                              unbound_cast_characters, update_plan_brief)
 from api.ownership import require_resource
 from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
@@ -75,6 +75,13 @@ async def outline_plan_ledger(project_id: int, user: CurrentAccount, engine: Dat
     ledger = await _ledger(engine, project_id, number)
     snapshot = await run_in_threadpool(load_ledger_snapshot, engine, project_id, number)
     return {"volume_number": number, "ledger": ledger, "snapshot": snapshot}
+
+
+@router.get("/projects/{project_id}/outline-plan/metrics", summary="大纲规划质量统计")
+async def outline_plan_metrics_api(project_id: int, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    metrics = await run_in_threadpool(outline_plan_metrics, engine, project_id)
+    return {"metrics": metrics}
 
 
 @router.post("/projects/{project_id}/outline-plan/directions", summary="生成本卷方向候选")
