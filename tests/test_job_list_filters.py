@@ -62,3 +62,28 @@ def test_counts_respect_date_window():
     page = store.page(1, category="all", since=start, until=end)
     assert page["counts"]["category"]["all"] == 1
     assert page["counts"]["status"]["all"] == 1
+
+
+def test_category_and_status_accept_multiple_values():
+    store = generation_jobs.JobStore()
+    now = datetime.now(timezone.utc)
+    make_job(store, "draft-ok", kind="draft", created_at=now)
+    make_job(store, "outline-ok", kind="outline", created_at=now)
+    make_job(store, "role-ok", kind="characters", created_at=now)
+    failed = make_job(store, "outline-failed", kind="outline", created_at=now)
+    failed.status = "failed"
+
+    page = store.page(1, category="draft,outline")
+    assert {row["id"] for row in page["items"]} == {"draft-ok", "outline-ok", "outline-failed"}
+    assert page["total"] == 3
+
+    page = store.page(1, category="draft,outline", status="failed")
+    assert [row["id"] for row in page["items"]] == ["outline-failed"]
+    assert page["total"] == 1
+
+    page = store.page(1, category="all", status="completed,failed")
+    assert {row["id"] for row in page["items"]} == {"draft-ok", "outline-ok", "role-ok", "outline-failed"}
+
+    # "all" 与空值仍然表示不过滤。
+    assert store.page(1, category="all", status="all")["total"] == 4
+    assert store.page(1, category="", status="")["total"] == 4

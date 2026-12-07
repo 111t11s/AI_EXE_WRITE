@@ -65,6 +65,18 @@ def project_key(project_id) -> str:
     return "unassigned" if project_id is None else str(project_id)
 
 
+def _filter_values(value) -> set[str]:
+    """把分类/状态筛选值统一成集合，支持逗号分隔的多个值与重复参数。
+
+    `all` 和空值都表示不过滤，所以返回空集合。
+    """
+    if isinstance(value, (list, tuple, set, frozenset)):
+        parts = [str(item) for item in value]
+    else:
+        parts = str(value or "").split(",")
+    return {part.strip() for part in parts if part.strip() and part.strip() != "all"}
+
+
 @dataclass
 class GenerationJob:
     id: str
@@ -221,7 +233,12 @@ class JobStore:
 
     def page(self, account_id, *, category="all", project_id="all", status="all", limit=50, offset=0,
              since=None, until=None):
-        """按分类/项目/状态筛选并分页，返回当前页与各层筛选计数。"""
+        """按分类/项目/状态筛选并分页，返回当前页与各层筛选计数。
+
+        分类与状态都支持多选：传 `"a,b"` 或集合，`"all"`/空表示不过滤。
+        """
+        categories = _filter_values(category)
+        statuses = _filter_values(status)
         # 一致性分片由父任务统一展示，不进入普通任务中心列表。
         def is_child(job):
             return isinstance(job.request, dict) and bool(job.request.get("parent_job_id"))
@@ -247,7 +264,10 @@ class JobStore:
             child_counts[job.request["parent_job_id"]] += 1
 
         def in_category(job):
-            return category == "all" or task_category(job.kind) == category
+            return not categories or task_category(job.kind) in categories
+
+        def in_status(job):
+            return not statuses or job.status in statuses
 
         def in_project(job, wanted=None):
             wanted = project_id if wanted is None else wanted
@@ -277,8 +297,7 @@ class JobStore:
             status_counts["all"] += 1
             status_counts[job.status] = status_counts.get(job.status, 0) + 1
 
-        filtered = [job for job in jobs if in_category(job) and in_project(job)
-                    and (status == "all" or job.status == status)]
+        filtered = [job for job in jobs if in_category(job) and in_project(job) and in_status(job)]
         # 与页面一致：生成中的任务优先，其余按发起时间倒序。
         filtered.sort(key=lambda job: (0 if job.status == "running" else 1, -job.created_at.timestamp(), job.id))
         total = len(filtered)
@@ -422,13 +441,16 @@ def _parse_window(value: str | None):
 @router.get("")
 
 
-async def list_jobs(user: CurrentAccount, category: str = "all", project_id: str = "all", status: str = "all",
+async def list_jobs(user: CurrentAccount,
+                    category: str = Query(default="all", description="任务分类，可用逗号分隔多个"),
+                    project_id: str = "all",
+                    status: str = Query(default="all", description="任务状态，可用逗号分隔多个"),
                     limit: int = Query(default=50, ge=1, le=100),
                     offset: int = Query(default=0, ge=0, le=2**31 - 1),
                     since: str | None = Query(default=None), until: str | None = Query(default=None)):
-    if category != "all" and category != "other" and category not in CATEGORY_KINDS:
+    if _filter_values(category) - CATEGORY_KINDS - {"other"}:
         raise HTTPException(422, "未知的任务分类")
-    if status not in STATUSES:
+    if _filter_values(status) - STATUSES:
         raise HTTPException(422, "未知的任务状态")
     if project_id not in {"all", "unassigned"} and not project_id.isdigit():
         raise HTTPException(422, "项目筛选参数无效")

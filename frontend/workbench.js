@@ -29,12 +29,28 @@ function localDateString(date) {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
+const taskDateChoices = [['today', '今天'], ['yesterday', '昨天'], ['7d', '近 7 天'], ['30d', '近 30 天'], ['all', '全部日期']];
+const taskStatusChoices = [['running', '生成中'], ['completed', '已完成'], ['failed', '未完成']];
+
 function taskDateWindow() {
-  if (state.taskDateAll || !state.taskDate) return {};
-  const [year, month, day] = state.taskDate.split('-').map(Number);
-  const start = new Date(year, (month || 1) - 1, day || 1, 0, 0, 0, 0);
-  const end = new Date(start.getTime() + 24 * 3600 * 1000);
-  return {since: start.toISOString(), until: end.toISOString()};
+  const preset = state.taskDatePreset;
+  if (preset === 'all') return {};
+  const now = new Date();
+  const dayMs = 24 * 3600 * 1000;
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const tomorrow = new Date(todayStart.getTime() + dayMs);
+  if (preset === 'yesterday') return {since: new Date(todayStart.getTime() - dayMs).toISOString(),
+    until: todayStart.toISOString()};
+  if (preset === '7d' || preset === '30d') {
+    const days = preset === '7d' ? 7 : 30;
+    return {since: new Date(todayStart.getTime() - (days - 1) * dayMs).toISOString(), until: tomorrow.toISOString()};
+  }
+  if (preset === 'custom') {
+    const [year, month, day] = (state.taskDate || localDateString(now)).split('-').map(Number);
+    const start = new Date(year, (month || 1) - 1, day || 1);
+    return {since: start.toISOString(), until: new Date(start.getTime() + dayMs).toISOString()};
+  }
+  return {since: todayStart.toISOString(), until: tomorrow.toISOString()};
 }
 const initialState = () => ({projects: [], project: null, libraryOwner: 'all', worlds: [], outlines: [], tab: 'overview',
   outline: null, volumes: null, volume: null, volumeChapters: null, beats: null, page: null, chapter: null, chapterId: null,
@@ -61,8 +77,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   analysisText: '', analysisCandidates: [], analysisCategory: 'all',
   trendSearchLoading: false, trendsGenre: '都市、玄幻、言情、悬疑等网文类型', trendsAudience: '关注热门网络小说的读者',
   trendsNote: '根据上传文本提炼可写题材；不得照搬原文、原有人物或情节。',
-  taskCategory: 'all', taskProjectId: 'all', taskStatus: 'all', taskPage: 1, taskPageSize: 5,
-  taskDate: localDateString(new Date()), taskDateAll: false,
+  taskCategoryFilter: new Set(), taskProjectId: 'all', taskStatusFilter: new Set(), taskPage: 1, taskPageSize: 5,
+  taskDatePreset: 'today', taskDate: localDateString(new Date()), openTaskFilter: null,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
@@ -305,7 +321,8 @@ function renderSectionMenu() {
   } else if (section === 'tasks') {
     const counts = state.taskMeta?.counts?.category || {};
     for (const [kind, title] of taskCategories.filter(([key]) => key !== 'other' || counts.other)) {
-      items.push(sectionMenuItem(title, state.taskCategory === kind, () => openTasks(kind), counts[kind] || 0));
+      const current = state.taskCategoryFilter.size ? state.taskCategoryFilter.has(kind) : kind === 'all';
+      items.push(sectionMenuItem(title, current, () => openTasks(kind), counts[kind] || 0));
     }
   } else {
     items.push(sectionMenuItem('待审批', true, openApprovals, state.approvals?.counts?.total ?? 0));
@@ -347,8 +364,9 @@ async function loadJobs(quiet = true) {
   const request = key('jobs');
   jobsLoading = true;
   const limit = state.taskPageSize;
-  const filters = {category: state.taskCategory, project_id: state.taskProjectId,
-    status: state.taskStatus, limit, offset: (state.taskPage - 1) * limit, ...taskDateWindow()};
+  const filters = {category: [...state.taskCategoryFilter].join(',') || 'all', project_id: state.taskProjectId,
+    status: [...state.taskStatusFilter].join(',') || 'all', limit, offset: (state.taskPage - 1) * limit,
+    ...taskDateWindow()};
   try {
     let page = await api('/generation-jobs', {filters});
     if (account !== requestingAccount || !current('jobs', request)) return;
@@ -400,11 +418,18 @@ function recordJob(job) {
   void loadJobs();
 }
 
-function openTasks(category = state.taskCategory, projectId = state.taskProjectId) {
+const sameSet = (left, right) => left.size === right.size && [...left].every(value => right.has(value));
+
+function openTasks(category = undefined, projectId = state.taskProjectId) {
   stopProgress();
-  if (category !== state.taskCategory || String(projectId) !== String(state.taskProjectId)) state.taskPage = 1;
-  state.taskCategory = category;
+  const categories = category === undefined ? state.taskCategoryFilter
+    : category === 'all' ? new Set() : new Set([category]);
+  if (!sameSet(categories, state.taskCategoryFilter) || String(projectId) !== String(state.taskProjectId)) {
+    state.taskPage = 1;
+  }
+  state.taskCategoryFilter = categories;
   state.taskProjectId = projectId;
+  state.openTaskFilter = null;
   state.screen = 'tasks';
   render();
   void loadJobs(false);
@@ -769,8 +794,86 @@ function approvalsView() {
       : muted('暂无待审批的技法维度。'))));
 }
 
+// 任务中心筛选下拉：一个触发器 + 一个浮层。种类/状态可多选，日期为预设单选。
+function taskFilterOption(label, checked, count, change) {
+  return element('label', {class: 'task-filter-option'},
+    element('input', {type: 'checkbox', checked: checked || null, change}),
+    element('span', {class: 'task-filter-option-text'}, label),
+    count == null ? null : element('span', {class: 'task-filter-option-count'}, String(count)));
+}
+
+function taskFilterDropdown(name, label, summary, options, footer = null) {
+  const open = state.openTaskFilter === name;
+  const trigger = element('button', {type: 'button', class: 'task-filter-trigger',
+    'aria-expanded': String(open), 'aria-controls': `task-filter-${name}`, title: summary,
+    click: event => {
+      event.stopPropagation();
+      state.openTaskFilter = open ? null : name;
+      render();
+    }},
+  element('span', {class: 'task-filter-trigger-text'}, summary),
+  element('span', {class: 'task-filter-caret', 'aria-hidden': 'true'}, '▾'));
+  return element('section', {class: `task-filter-group ${name}`},
+    element('strong', {class: 'task-filter-label'}, label),
+    element('div', {class: 'task-filter-dropdown'}, trigger,
+      element('div', {id: `task-filter-${name}`, class: 'task-filter-menu', 'aria-label': label, hidden: !open},
+        ...options, footer)));
+}
+
+function taskCategoryDropdown(categoryCounts) {
+  const selected = state.taskCategoryFilter;
+  const rows = taskCategories.filter(([key]) => key !== 'all' && (key !== 'other' || categoryCounts.other));
+  const changed = () => { state.taskPage = 1; render(); void loadJobs(false); };
+  const options = rows.map(([key, title]) => taskFilterOption(title, selected.has(key), categoryCounts[key] || 0, () => {
+    if (selected.has(key)) selected.delete(key); else selected.add(key);
+    changed();
+  }));
+  const footer = element('div', {class: 'task-filter-menu-actions'},
+    button('全选', () => { rows.forEach(([key]) => selected.add(key)); changed(); }, 'secondary', !rows.length),
+    button('清空', () => { selected.clear(); changed(); }, 'secondary', !selected.size));
+  const summary = selected.size ? rows.filter(([key]) => selected.has(key)).map(([, title]) => title).join('、')
+    : `全部任务（${categoryCounts.all || 0}）`;
+  return taskFilterDropdown('category', '种类', summary, options, footer);
+}
+
+function taskStatusDropdown(statusCounts) {
+  const selected = state.taskStatusFilter;
+  const changed = () => { state.taskPage = 1; render(); void loadJobs(false); };
+  const options = taskStatusChoices.map(([key, title]) => taskFilterOption(title, selected.has(key), statusCounts[key] || 0, () => {
+    if (selected.has(key)) selected.delete(key); else selected.add(key);
+    changed();
+  }));
+  const footer = element('div', {class: 'task-filter-menu-actions'},
+    button('全部状态', () => { selected.clear(); changed(); }, 'secondary', !selected.size));
+  const summary = selected.size ? taskStatusChoices.filter(([key]) => selected.has(key)).map(([, title]) => title).join('、')
+    : `全部状态（${statusCounts.all || 0}）`;
+  return taskFilterDropdown('status', '生成状态', summary, options, footer);
+}
+
+function taskDateDropdown() {
+  const choose = preset => {
+    state.taskDatePreset = preset;
+    state.taskPage = 1;
+    state.openTaskFilter = null;
+    render();
+    void loadJobs(false);
+  };
+  const options = taskDateChoices.map(([value, title]) => element('button', {type: 'button',
+    class: 'task-filter-choice', 'aria-pressed': String(state.taskDatePreset === value),
+    click: () => choose(value)}, title));
+  options.push(element('label', {class: 'task-filter-custom'}, element('span', {}, '自定义日期'),
+    element('input', {type: 'date', class: 'task-date-input', value: state.taskDate || localDateString(new Date()),
+      change: event => {
+        if (!event.target.value) return;
+        state.taskDate = event.target.value;
+        choose('custom');
+      }})));
+  const summary = state.taskDatePreset === 'custom' ? `自定义：${state.taskDate}`
+    : (taskDateChoices.find(([value]) => value === state.taskDatePreset)?.[1] || '今天');
+  return taskFilterDropdown('date', '日期', summary, options);
+}
+
 function taskCenterView() {
-  const category = state.taskCategory;
   const projectId = state.taskProjectId;
   const meta = state.taskMeta || {
     items: [], total: 0, offset: 0, has_more: false, running: 0,
@@ -783,58 +886,21 @@ function taskCenterView() {
   const totalPages = Math.max(1, Math.ceil(meta.total / state.taskPageSize));
   state.taskPage = Math.min(Math.max(1, state.taskPage), totalPages);
   const offset = meta.offset || 0;
-  const categoryFilters = element('nav', {class: 'task-category-filters', 'aria-label': '任务类型'},
-    taskCategories.filter(([kind]) => kind !== 'other' || categoryCounts.other).map(([kind, title]) => {
-      const count = categoryCounts[kind] || 0;
-      return element('button', {type: 'button', class: 'button secondary', 'data-task-category': kind,
-        'aria-pressed': String(category === kind), click: () => openTasks(kind)}, `${title}（${count}）`);
-    }));
   const projectFilters = element('nav', {class: 'task-project-filters', 'aria-label': '小说'},
     taskProjectOptions().map(([id, title]) => {
       const count = projectCounts[id] || 0;
       return element('button', {type: 'button', class: 'button secondary', 'data-task-project': id,
         'aria-pressed': String(String(projectId) === String(id)), title: `${title}（${count} 项任务）`,
-        click: () => openTasks(category, id)},
+        click: () => openTasks(undefined, id)},
       `${title}（${count}）`);
     }));
-  const statuses = [['running', '生成中'], ['all', '全部状态'], ['completed', '已完成'], ['failed', '未完成']];
-  const filters = element('nav', {class: 'task-status-filters', 'aria-label': '任务状态'}, statuses.map(([status, title]) =>
-    element('button', {type: 'button', class: 'button secondary', 'data-task-status': status,
-      'aria-pressed': String(state.taskStatus === status), click: () => {
-        if (state.taskStatus === status) return;
-        state.taskStatus = status;
-        state.taskPage = 1;
-        render();
-        void loadJobs(false);
-      }},
-    `${title}（${statusCounts[status] || 0}）`)));
-  const today = localDateString(new Date());
-  const dateFilters = element('nav', {class: 'task-date-filters', 'aria-label': '任务日期'},
-    element('input', {type: 'date', class: 'task-date-input', 'aria-label': '按日期筛选任务',
-      value: state.taskDateAll ? '' : (state.taskDate || today),
-      change: event => {
-        state.taskDateAll = !event.target.value;
-        state.taskDate = event.target.value || state.taskDate;
-        state.taskPage = 1;
-        render();
-        void loadJobs(false);
-      }}),
-    button('今天', () => {
-      state.taskDateAll = false;
-      state.taskDate = today;
-      state.taskPage = 1;
-      render();
-      void loadJobs(false);
-    }, 'secondary', !state.taskDateAll && state.taskDate === today),
-    button('全部日期', () => {
-      state.taskDateAll = true;
-      state.taskPage = 1;
-      render();
-      void loadJobs(false);
-    }, 'secondary', state.taskDateAll));
+  const categoryLabel = state.taskCategoryFilter.size
+    ? taskCategories.filter(([key]) => state.taskCategoryFilter.has(key)).map(([, title]) => title).join('、')
+    : '全部任务';
   const emptyMessage = !state.tasksLoaded && !state.tasksError ? '正在读取任务…' :
     state.tasksError ? '暂时无法读取任务，请点击刷新任务重试。' :
-    state.taskStatus === 'running' ? '此分类暂无正在生成的任务，可切换「全部状态」查看历史任务。' : '此分类暂无符合条件的任务。';
+    state.taskStatusFilter.size === 1 && state.taskStatusFilter.has('running')
+      ? '此分类暂无正在生成的任务，可切换「全部状态」查看历史任务。' : '此分类暂无符合条件的任务。';
   const filterGroup = (label, content, extraClass = '') => element('section', {class: `task-filter-group${extraClass ? ` ${extraClass}` : ''}`},
     element('strong', {class: 'task-filter-label'}, label), content);
   const taskList = element('div', {class: 'task-list', tabindex: '0', 'aria-label': '任务列表'},
@@ -863,7 +929,7 @@ function taskCenterView() {
       element('span', {'aria-current': 'page'}, `第 ${state.taskPage} / ${totalPages} 页`),
       button('下一页', () => { state.taskPage += 1; render(); void loadJobs(false); }, 'secondary',
         state.taskPage >= totalPages || !meta.has_more)));
-  const taskProgress = panel(`任务中心 · ${taskCategoryName(category)} · ${taskProjectName(projectId)}`, element('div', {class: 'task-panel-body'},
+  const taskProgress = panel(`任务中心 · ${categoryLabel} · ${taskProjectName(projectId)}`, element('div', {class: 'task-panel-body'},
     element('div', {class: 'task-list-description'},
       muted('汇总当前账号所有小说的后台任务，每 4 秒自动更新；点击查看进度后可查看实时内容和生成结果。'),
       state.tasksError ? prose(`任务刷新失败：${state.tasksError}。下方保留上次读取的任务。`) : null),
@@ -876,9 +942,8 @@ function taskCenterView() {
   return element('div', {class: 'task-center-layout'},
     filterGroup('小说目录', projectFilters, 'task-project-filter-group'),
     element('div', {class: 'task-center-main'},
-      filterGroup('种类', categoryFilters),
-      filterGroup('生成状态', filters),
-      filterGroup('日期', dateFilters),
+      element('div', {class: 'task-filter-row'},
+        taskCategoryDropdown(categoryCounts), taskStatusDropdown(statusCounts), taskDateDropdown()),
       taskProgress));
 }
 
@@ -1329,6 +1394,19 @@ async function resumeWorldbuilding(jobId) {
     notify(`恢复填写失败：${error.message}`, 'error');
   }
 }
+
+// 任务中心筛选浮层：点浮层外面或按 Esc 收起。
+document.addEventListener('click', event => {
+  if (!state.openTaskFilter) return;
+  if (event.target instanceof Element && event.target.closest('.task-filter-dropdown')) return;
+  state.openTaskFilter = null;
+  if (state.screen === 'tasks') render();
+});
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || !state.openTaskFilter) return;
+  state.openTaskFilter = null;
+  if (state.screen === 'tasks') render();
+});
 
 $('generation-tasks').onclick = () => openTasks('all');
 $('approval-center').onclick = openApprovals;
