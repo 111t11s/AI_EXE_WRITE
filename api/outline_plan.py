@@ -379,8 +379,8 @@ def save_ledger_snapshot(engine, project_id: int, volume_number: int, ledger: di
     return True
 
 
-def attach_cast_to_volume(engine, project_id: int, volume_id: int, must_cast) -> int:
-    """把预生成的角色接入分卷戏份；只接受当前项目的角色，重复不报错。"""
+def attach_cast_to_volume(engine, project_id: int, volume_id: int, must_cast) -> list[int]:
+    """把预生成的角色接入分卷戏份；只接受当前项目的角色，重复不报错。返回新接入的角色 ID。"""
     rows = []
     for item in must_cast or []:
         if not isinstance(item, dict):
@@ -396,21 +396,21 @@ def attach_cast_to_volume(engine, project_id: int, volume_id: int, must_cast) ->
             scenes = f"{role}：本卷出场" + (f"（阶段 {stages}）" if stages else "")
         rows.append((character_id, scenes[:4000]))
     if not rows:
-        return 0
+        return []
+    attached = []
     with transaction(engine) as connection:
         valid = set(connection.scalars(select(tables["novel_character"].c.id).where(
             tables["novel_character"].c.project_id == project_id)))
         existing = set(connection.scalars(select(tables["novel_volume_character"].c.character_id).where(
             tables["novel_volume_character"].c.volume_id == volume_id)))
-        inserted = 0
         for character_id, scenes in rows:
             if character_id not in valid or character_id in existing:
                 continue
             connection.execute(insert(tables["novel_volume_character"]).values(
                 volume_id=volume_id, character_id=character_id, scenes=scenes))
             existing.add(character_id)
-            inserted += 1
-    return inserted
+            attached.append(character_id)
+    return attached
 
 
 def cast_context(engine, project_id: int) -> dict:

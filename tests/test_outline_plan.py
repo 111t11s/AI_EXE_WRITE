@@ -241,13 +241,13 @@ def test_attach_cast_to_volume_creates_rows_and_ignores_foreign():
         {"character_id": 1, "role": "反派", "stages": [2, 3], "scenes": ""},
         {"character_id": 2, "role": "外来角色", "scenes": "不应接入"},
     ])
-    assert attached == 1
+    assert attached == [1]
     with engine.begin() as connection:
         rows = connection.execute(select(tables["novel_volume_character"]).where(
             tables["novel_volume_character"].c.volume_id == 1)).mappings().all()
     assert len(rows) == 1 and rows[0]["character_id"] == 1
     assert "反派" in rows[0]["scenes"] and "阶段 2、3" in rows[0]["scenes"]
-    assert attach_cast_to_volume(engine, 1, 1, [{"character_id": 1, "role": "反派"}]) == 0
+    assert attach_cast_to_volume(engine, 1, 1, [{"character_id": 1, "role": "反派"}]) == []
 
 
 def test_opening_strategy_reaches_outline_and_plan_prompts():

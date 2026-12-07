@@ -4867,7 +4867,6 @@ function outlineSkeletonDialog() {
     ]),
     {name: 'ending_state', label: '卷末状态', type: 'textarea', value: skeleton.ending_state || '', maxlength: 1000, rows: 2},
     {name: 'feedback', label: '重新生成要求（可选，配合下方按钮）', type: 'textarea', maxlength: 1000, rows: 2},
-    {name: 'precast', type: 'checkbox', value: true, label: '先生成本卷角色再写大纲（推荐，需要多等一会儿）'},
   ];
   const collect = data => ({
     ...skeleton,
@@ -4884,7 +4883,7 @@ function outlineSkeletonDialog() {
   });
   openAction({
     title: `规划第 ${plan.volumeNumber} 卷 · 骨架`,
-    description: '确认或修改每个阶段的目标、阻力与结果；提交后生成规划简报。',
+    description: '确认或修改每个阶段的目标、阻力与结果；提交后确认本卷需要的角色与势力。',
     submit: '确认骨架',
     wide: true,
     fields,
@@ -4894,51 +4893,18 @@ function outlineSkeletonDialog() {
     send: async data => {
       const edited = collect(data);
       const model = state.modelChoice ? {model: state.modelChoice} : {};
-      const base = {volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
-        direction: plan.direction, skeleton: edited, ...model};
-      const requirements = await post(`/writing/projects/${plan.projectId}/outline-plan/requirements`, base);
-      const requirementData = requirements.requirements || {};
-      let mustCast = [];
-      let precast = [];
-      if (data.precast) {
-        const factionNeeds = requirementData.factions || [];
-        if (factionNeeds.some(item => item.mode === 'new')) {
-          setBusy('正在按需求单生成势力…');
-          const factionJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/factions/tasks`,
-            {requirements: factionNeeds, ...model});
-          recordJob(factionJob);
-          await waitForJob(factionJob.id);
-        }
-        const castNeeds = requirementData.characters || [];
-        if (castNeeds.length) {
-          setBusy('正在按需求单生成角色…');
-          const castJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/characters/tasks`, {
-            cast_requirements: castNeeds,
-            faction_names: factionNeeds.map(item => item.name).filter(Boolean),
-            ...model,
-          });
-          recordJob(castJob);
-          const detail = await waitForJob(castJob.id);
-          mustCast = detail.result?.must_cast || [];
-          precast = detail.result?.characters || [];
-        }
-      }
-      setBusy('正在生成规划简报…');
-      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
-        ...base, requirements: requirementData,
+      const requirements = await post(`/writing/projects/${plan.projectId}/outline-plan/requirements`, {
+        volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+        direction: plan.direction, skeleton: edited, ...model,
       });
-      return {skeleton: edited, brief: {...result.brief, must_cast: mustCast},
-        plot_progression: result.plot_progression, requirements: requirementData, precast};
+      return {skeleton: edited, requirements: requirements.requirements || {}};
     },
-    success: () => '规划简报已生成，请确认。',
+    success: () => '骨架已确认。',
     after: receipt => {
       plan.skeleton = receipt.skeleton;
-      plan.brief = receipt.brief;
-      plan.plot_progression = receipt.plot_progression;
-      plan.requirements = receipt.requirements;
-      plan.precast = receipt.precast || [];
+      plan.requirements = receipt.requirements || {characters: [], factions: []};
       setBusy();
-      outlineBriefDialog();
+      outlineRequirementsDialog();
     },
   });
 }
@@ -4983,6 +4949,150 @@ function outlinePlanRequirementsPanel(requirements) {
       (item.goal ? ` —— ${item.goal}` : '')))));
 }
 
+function requirementStageText(stages) {
+  return (stages || []).join(',');
+}
+
+function parseRequirementStages(text) {
+  return String(text || '').split(/[,，、\s]+/).map(value => Number(value))
+    .filter(value => Number.isInteger(value) && value > 0).slice(0, 6);
+}
+
+function requirementFields(requirements) {
+  const slots = requirements.characters || [];
+  const factions = requirements.factions || [];
+  return [
+    ...slots.flatMap((slot, index) => [
+      {name: `cast_${index}_slot`, label: `角色 ${index + 1} · 职能（清空即删除）`, value: slot.slot || '', maxlength: 40},
+      {name: `cast_${index}_count`, label: `角色 ${index + 1} · 人数`, type: 'number', value: slot.count || 1, min: 1, max: 4},
+      {name: `cast_${index}_function`, label: `角色 ${index + 1} · 作用`, value: slot.function || '', maxlength: 300},
+      {name: `cast_${index}_faction`, label: `角色 ${index + 1} · 归属势力（可空）`, value: slot.faction || '', maxlength: 160},
+      {name: `cast_${index}_stages`, label: `角色 ${index + 1} · 出场阶段（逗号分隔）`, value: requirementStageText(slot.stages)},
+    ]),
+    {name: 'cast_new_slot', label: '新增角色 · 职能（可空）', value: '', maxlength: 40},
+    {name: 'cast_new_count', label: '新增角色 · 人数', type: 'number', value: 1, min: 1, max: 4},
+    {name: 'cast_new_function', label: '新增角色 · 作用', value: '', maxlength: 300},
+    {name: 'cast_new_faction', label: '新增角色 · 归属势力（可空）', value: '', maxlength: 160},
+    {name: 'cast_new_stages', label: '新增角色 · 出场阶段（逗号分隔）', value: ''},
+    ...factions.flatMap((item, index) => [
+      {name: `faction_${index}_mode`, label: `势力 ${index + 1} · 方式`, type: 'select', value: item.mode || 'new',
+        choices: [{value: 'new', label: '新建'}, {value: 'reuse', label: '复用'}]},
+      {name: `faction_${index}_name`, label: `势力 ${index + 1} · 名称`, value: item.name || '', maxlength: 160},
+      {name: `faction_${index}_goal`, label: `势力 ${index + 1} · 目标`, value: item.goal || '', maxlength: 500},
+    ]),
+    {name: 'faction_new_mode', label: '新增势力 · 方式', type: 'select', value: 'new',
+      choices: [{value: 'new', label: '新建'}, {value: 'reuse', label: '复用'}]},
+    {name: 'faction_new_name', label: '新增势力 · 名称（可空）', value: '', maxlength: 160},
+    {name: 'faction_new_goal', label: '新增势力 · 目标', value: '', maxlength: 500},
+    {name: 'precast', type: 'checkbox', value: true, label: '先生成本卷角色再写大纲（推荐，需要多等一会儿）'},
+  ];
+}
+
+function collectRequirements(data, requirements) {
+  const characters = [];
+  (requirements.characters || []).forEach((slot, index) => {
+    const name = String(data[`cast_${index}_slot`] || '').trim();
+    if (!name) return;
+    characters.push({
+      slot: name.slice(0, 40),
+      count: Math.max(1, Math.min(4, Number(data[`cast_${index}_count`]) || 1)),
+      function: String(data[`cast_${index}_function`] || '').trim().slice(0, 300),
+      faction: String(data[`cast_${index}_faction`] || '').trim().slice(0, 160),
+      stages: parseRequirementStages(data[`cast_${index}_stages`]),
+      traits: slot.traits || [],
+    });
+  });
+  const newSlot = String(data.cast_new_slot || '').trim();
+  if (newSlot) {
+    characters.push({
+      slot: newSlot.slice(0, 40),
+      count: Math.max(1, Math.min(4, Number(data.cast_new_count) || 1)),
+      function: String(data.cast_new_function || '').trim().slice(0, 300),
+      faction: String(data.cast_new_faction || '').trim().slice(0, 160),
+      stages: parseRequirementStages(data.cast_new_stages),
+    });
+  }
+  const factions = [];
+  (requirements.factions || []).forEach((item, index) => {
+    const name = String(data[`faction_${index}_name`] || '').trim();
+    if (!name) return;
+    factions.push({
+      mode: data[`faction_${index}_mode`] === 'reuse' ? 'reuse' : 'new',
+      name: name.slice(0, 160),
+      goal: String(data[`faction_${index}_goal`] || '').trim().slice(0, 500),
+    });
+  });
+  const newFaction = String(data.faction_new_name || '').trim();
+  if (newFaction) {
+    factions.push({
+      mode: data.faction_new_mode === 'reuse' ? 'reuse' : 'new',
+      name: newFaction.slice(0, 160),
+      goal: String(data.faction_new_goal || '').trim().slice(0, 500),
+    });
+  }
+  return {characters, factions};
+}
+
+function outlineRequirementsDialog() {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  const requirements = plan.requirements || {characters: [], factions: []};
+  openAction({
+    title: `规划第 ${plan.volumeNumber} 卷 · 需求单`,
+    description: '确认本卷需要哪些角色槽位和势力；可改人数、职能、归属，清空职能即删除该槽位。'
+      + '勾选「先生成角色」会按这张清单预生成势力与配角。',
+    submit: '确认需求单',
+    wide: true,
+    fields: requirementFields(requirements),
+    extra: muted('角色槽位只写职能与人数，具体人物由后续生成补齐；势力优先复用，新建最多 2 个。'),
+    send: async data => {
+      const edited = collectRequirements(data, requirements);
+      const model = state.modelChoice ? {model: state.modelChoice} : {};
+      let mustCast = [];
+      let precast = [];
+      if (data.precast) {
+        const factionNeeds = edited.factions || [];
+        if (factionNeeds.some(item => item.mode === 'new')) {
+          setBusy('正在按需求单生成势力…');
+          const factionJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/factions/tasks`,
+            {requirements: factionNeeds, ...model});
+          recordJob(factionJob);
+          await waitForJob(factionJob.id);
+        }
+        const castNeeds = edited.characters || [];
+        if (castNeeds.length) {
+          setBusy('正在按需求单生成角色…');
+          const castJob = await post(`/writing/projects/${plan.projectId}/outline-plan/cast/characters/tasks`, {
+            cast_requirements: castNeeds,
+            faction_names: factionNeeds.map(item => item.name).filter(Boolean),
+            ...model,
+          });
+          recordJob(castJob);
+          const detail = await waitForJob(castJob.id);
+          mustCast = detail.result?.must_cast || [];
+          precast = detail.result?.characters || [];
+        }
+      }
+      setBusy('正在生成规划简报…');
+      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
+        volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+        direction: plan.direction, skeleton: plan.skeleton, requirements: edited, ...model,
+      });
+      return {requirements: edited, brief: {...result.brief, must_cast: mustCast},
+        plot_progression: result.plot_progression, precast};
+    },
+    success: () => '需求单已确认，简报已生成。',
+    after: receipt => {
+      plan.requirements = receipt.requirements;
+      plan.brief = receipt.brief;
+      plan.plot_progression = receipt.plot_progression;
+      plan.precast = receipt.precast || [];
+      setBusy();
+      outlineBriefDialog();
+    },
+  });
+}
+
 function outlineBriefDialog() {
   const plan = outlinePlanDraft;
   if (!plan?.brief) return;
@@ -4999,6 +5109,8 @@ function outlineBriefDialog() {
         name: `foreshadow_${item.id}`, type: 'checkbox', value: false,
         label: `本卷回收：${item.title}${item.category ? `（${item.category}）` : ''}`,
       })),
+      {name: 'auto_profiles', type: 'checkbox', value: true,
+        label: '自动生成预生成角色的阶段档案（推荐）'},
       {name: 'instruction', label: '补充要求（可选）', type: 'textarea', maxlength: 2000, rows: 2},
     ],
     extra: stack(
@@ -5025,6 +5137,7 @@ function outlineBriefDialog() {
           ...brief,
           must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
           must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
+          auto_profiles: Boolean(data.auto_profiles),
           foreshadow_intent: {...(brief.foreshadow_intent || {}), consume},
         },
         ...(state.modelChoice ? {model: state.modelChoice} : {}),

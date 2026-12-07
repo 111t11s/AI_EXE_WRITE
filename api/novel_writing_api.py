@@ -843,17 +843,30 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     settings["plan_brief"] = payload.brief
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
                                       volume_number, settings)
-    attached = 0
+    attached_ids = []
     if payload.brief and payload.brief.get("must_cast"):
-        attached = await run_in_threadpool(attach_cast_to_volume, engine, project_id,
-                                           receipt.volume_ids[0], payload.brief.get("must_cast"))
-        if attached:
-            emit_generation_event("status", message=f"已把 {attached} 位预生成角色接入本卷戏份。")
+        attached_ids = await run_in_threadpool(attach_cast_to_volume, engine, project_id,
+                                               receipt.volume_ids[0], payload.brief.get("must_cast"))
+        if attached_ids:
+            emit_generation_event("status", message=f"已把 {len(attached_ids)} 位预生成角色接入本卷戏份。")
+    if attached_ids and payload.brief.get("auto_profiles", True):
+        try:
+            # 延迟导入：角色档案接口依赖本模块的 generate，放函数内避免模块级循环。
+            from api.novel_character_profile_api import start_profiles
+            from api.writing_schemas import CharacterProfileRequest
+            await start_profiles(
+                receipt.volume_ids[0],
+                CharacterProfileRequest(character_ids=attached_ids, model=payload.model,
+                                        thinking=payload.thinking),
+                user, engine)
+            emit_generation_event("status", message=f"已提交 {len(attached_ids)} 位角色的阶段档案任务。")
+        except Exception as exc:
+            logger.warning("自动生成角色阶段档案任务失败：异常类型=%s", type(exc).__name__)
     if brief_check is not None:
         if payload.brief and payload.brief.get("must_cast"):
             brief_check = {**brief_check,
                            "cast_expected": len(payload.brief.get("must_cast") or []),
-                           "cast_attached": attached}
+                           "cast_attached": len(attached_ids)}
         if receipt.volume_ids:
             await run_in_threadpool(update_plan_brief, engine, receipt.volume_ids[0], brief_check=brief_check)
         receipt = receipt.model_copy(update={"brief_check": brief_check})
