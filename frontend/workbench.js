@@ -4741,7 +4741,8 @@ function outlinePlanLedgerPanel(plan) {
     ledger.ending_hook ? prose(`上一卷结尾：${ledger.ending_hook}`) : null,
     open ? prose(`未回收伏笔：${open}`) : null,
     ledger.rhythm ? muted(`节奏画像：${ledger.rhythm.chapters} 章 / ${ledger.rhythm.words} 字`) : null,
-    (ledger.character_states || []).length ? muted(`已建档角色 ${ledger.character_states.length} 位`) : null));
+    (ledger.character_states || []).length ? muted(`已建档角色 ${ledger.character_states.length} 位`) : null,
+    plan.snapshot ? muted('本卷上一次规划已保存台账快照；本次以实时台账为准。') : null));
 }
 
 function outlinePlanCandidatesExtra(plan) {
@@ -4990,7 +4991,7 @@ async function outlinePlanDialog() {
     if (state.project?.id !== projectId) return;
     outlinePlanDraft = {
       projectId, volumeNumber, min, max,
-      ledger: ledger.ledger, digest: directions.digest, candidates: directions.candidates,
+      ledger: ledger.ledger, snapshot: ledger.snapshot, digest: directions.digest, candidates: directions.candidates,
       direction: null, skeleton: null, brief: null, plot_progression: '',
     };
   } catch (error) {

@@ -14,8 +14,12 @@ from agents.writing_agents import compact_style_baseline
 from api.database import transaction
 from api.novel_tables import tables
 from api.novel_writing_store import character_name_key
+from core.app_logging import get_logger
 from db.character_progress import character_progress
 from db.foreshadows import foreshadow
+from db.outline_ledger import outline_ledger
+
+logger = get_logger("outline_plan")
 
 TEXT_LIMIT = 600
 MAX_CHAPTERS = 15
@@ -332,6 +336,40 @@ def update_plan_brief(engine, volume_id: int, **updates) -> dict | None:
         value = brief if connection.dialect.name == "mysql" else json.dumps(brief, ensure_ascii=False)
         connection.execute(update(volume).where(volume.c.id == volume_id).values(plan_brief=value))
     return brief
+
+
+def load_ledger_snapshot(engine, project_id: int, volume_number: int) -> dict | None:
+    """读取某卷上一次规划时保存的台账快照；没有或表不存在时返回 None。"""
+    try:
+        with transaction(engine) as connection:
+            raw = connection.scalar(select(outline_ledger.c.ledger).where(
+                outline_ledger.c.project_id == project_id,
+                outline_ledger.c.volume_number == int(volume_number)))
+    except Exception as exc:
+        logger.warning("读取台账快照失败：异常类型=%s", type(exc).__name__)
+        return None
+    value = _json_value(raw) if isinstance(raw, str) else raw
+    return value if isinstance(value, dict) else None
+
+
+def save_ledger_snapshot(engine, project_id: int, volume_number: int, ledger: dict) -> bool:
+    """按 (项目, 卷号) 覆盖保存台账快照；表不存在时静默跳过。"""
+    volume_number = int(volume_number)
+    try:
+        with transaction(engine) as connection:
+            existing = connection.scalar(select(outline_ledger.c.id).where(
+                outline_ledger.c.project_id == project_id,
+                outline_ledger.c.volume_number == volume_number))
+            if existing is None:
+                connection.execute(insert(outline_ledger).values(
+                    project_id=project_id, volume_number=volume_number, ledger=ledger))
+            else:
+                connection.execute(update(outline_ledger).where(
+                    outline_ledger.c.id == existing).values(ledger=ledger))
+    except Exception as exc:
+        logger.warning("保存台账快照失败：异常类型=%s", type(exc).__name__)
+        return False
+    return True
 
 
 def cast_context(engine, project_id: int) -> dict:

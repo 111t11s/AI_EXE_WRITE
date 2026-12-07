@@ -185,3 +185,4 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 大纲规划 P2a：规划简报随分卷落库（novel_outline_volume.plan_brief），新增角色/势力需求单（本卷需要 N 个反派、N 个引路人；势力复用优先、新建不超过 2 个）并写进简报与大纲提示词；部署需执行 db/migrate_outline_plan_brief.py 或 deployment/outline-plan-brief.sql。
 大纲规划 P2b：分卷可按简报一键补全势力与角色——按需求单新建≤2个势力、按槽位定额生成配角并写入本卷戏份，结果回写 plan_brief.must_cast；大纲页出现「按简报补全角色与势力」入口。
 大纲规划 P3：简报里可勾选本卷计划回收的伏笔，章节规划会带着这些伏笔安排回收；大纲任务结果新增「规划简报对照」，逐条列出阶段覆盖、未出现的必含事件与禁止内容。
+大纲规划台账快照：生成方向候选时按项目+卷号保存一份台账 JSON（app_outline_ledger），GET ledger 会同时返回上次快照；部署需执行 db/migrate_outline_ledger.py 或 deployment/outline-ledger.sql。

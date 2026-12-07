@@ -197,6 +197,23 @@ def test_chapter_plan_prompt_includes_foreshadow_intent():
     assert "伏笔 ID 5《旧礼单》" in prompt
 
 
+def test_ledger_snapshot_round_trip_and_overwrite():
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import load_ledger_snapshot, save_ledger_snapshot
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+    assert save_ledger_snapshot(engine, 1, 2, {"volume_number": 2, "ending_hook": "钩子"})
+    assert load_ledger_snapshot(engine, 1, 2)["ending_hook"] == "钩子"
+    assert save_ledger_snapshot(engine, 1, 2, {"volume_number": 2, "ending_hook": "新钩子"})
+    assert load_ledger_snapshot(engine, 1, 2)["ending_hook"] == "新钩子"
+    assert load_ledger_snapshot(engine, 1, 3) is None
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

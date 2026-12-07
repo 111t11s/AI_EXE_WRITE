@@ -19,8 +19,8 @@ from api.novel_tables import tables
 from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
 from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, compose_brief,
-                              expand_cast_slots, load_plan_brief, merge_must_cast, save_cast_factions,
-                              update_plan_brief)
+                              expand_cast_slots, load_ledger_snapshot, load_plan_brief, merge_must_cast,
+                              save_cast_factions, save_ledger_snapshot, update_plan_brief)
 from api.ownership import require_resource
 from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
@@ -51,6 +51,10 @@ async def _ledger(engine, project_id: int, volume_number: int) -> dict:
     return await run_in_threadpool(build_ledger, engine, project_id, volume_number)
 
 
+async def _remember_ledger(engine, project_id: int, volume_number: int, ledger: dict) -> None:
+    await run_in_threadpool(save_ledger_snapshot, engine, project_id, volume_number, ledger)
+
+
 def _plan_request(payload: OutlinePlanRequest, volume_number: int) -> dict:
     return {
         "volume_number": volume_number,
@@ -67,7 +71,8 @@ async def outline_plan_ledger(project_id: int, user: CurrentAccount, engine: Dat
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     number = await _target_volume(engine, project_id, volume_number)
     ledger = await _ledger(engine, project_id, number)
-    return {"volume_number": number, "ledger": ledger}
+    snapshot = await run_in_threadpool(load_ledger_snapshot, engine, project_id, number)
+    return {"volume_number": number, "ledger": ledger, "snapshot": snapshot}
 
 
 @router.post("/projects/{project_id}/outline-plan/directions", summary="生成本卷方向候选")
@@ -76,6 +81,7 @@ async def outline_plan_directions(project_id: int, payload: OutlinePlanRequest,
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     number = await _target_volume(engine, project_id, payload.volume_number)
     ledger = await _ledger(engine, project_id, number)
+    await _remember_ledger(engine, project_id, number, ledger)
     context = {
         "ledger": ledger, "project": ledger["project"], "style": ledger["style"],
         "world": ledger["world"], "request": _plan_request(payload, number),
@@ -94,6 +100,7 @@ async def outline_plan_regenerate(project_id: int, payload: OutlinePlanRequest,
         raise HTTPException(422, "请填写自定义补充，或标记不满意的候选")
     number = await _target_volume(engine, project_id, payload.volume_number)
     ledger = await _ledger(engine, project_id, number)
+    await _remember_ledger(engine, project_id, number, ledger)
     context = {
         "ledger": ledger, "project": ledger["project"], "style": ledger["style"],
         "world": ledger["world"], "request": _plan_request(payload, number),
