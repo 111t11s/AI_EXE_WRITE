@@ -38,7 +38,7 @@ from api.novel_writing_store import (save_characters, save_rewritten_draft, save
                                      save_continued_draft)
 from api.novel_tables import tables
 from api.outline_plan import (brief_plot_progression, brief_violation_hint, expand_cast_slots,
-                              validate_outline_brief)
+                              load_plan_brief, validate_outline_brief)
 from api.database import transaction
 from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
@@ -930,6 +930,19 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         next_number = None
     context = await load_context(plan_context, volume_id, payload.start_chapter, next_number)
     context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
+    # P3：把本卷简报里"计划回收的伏笔"带进章节规划，优先在本卷内收束。
+    brief = await run_in_threadpool(load_plan_brief, engine, volume_id)
+    consume_ids = []
+    for value in ((brief.get("foreshadow_intent") or {}).get("consume") or []):
+        try:
+            consume_ids.append(int(value))
+        except (TypeError, ValueError):
+            continue
+    consume_ids = consume_ids[:20]
+    if consume_ids:
+        by_id = {row["id"]: row for row in context["foreshadows"]}
+        context["foreshadow_intent"] = {"consume": [
+            {"id": value, "title": (by_id.get(value) or {}).get("title", "")} for value in consume_ids]}
     allowed = context.get("chapter_plan_range") or {"min": 1, "max": 80, "target": None}
     total = int(allowed.get("target") or 0)
     if payload.chapter_count:

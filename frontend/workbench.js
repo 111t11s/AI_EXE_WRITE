@@ -948,6 +948,20 @@ function taskCenterView() {
       taskProgress));
 }
 
+function briefCheckPanel(check) {
+  const missingStages = (check.missing_stages || []).map(index => `阶段${index}`).join('、');
+  const missingEvents = check.missing_events || [];
+  const forbidden = check.forbidden_hits || [];
+  return panel('规划简报对照', stack(
+    element('div', {class: 'hero-meta'},
+      pill(`阶段覆盖 ${check.stage_covered ?? 0}/${check.stage_count ?? 0}`),
+      check.failed ? pill('有未命中项', true) : pill('全部命中')),
+    missingStages ? prose(`缺节点阶段：${missingStages}`) : null,
+    missingEvents.length ? prose(`未出现的必含事件：${missingEvents.join('；')}`) : null,
+    forbidden.length ? prose(`出现禁止内容：${forbidden.join('；')}`) : null,
+    check.failed ? muted('可重写本卷，或按提示手动调整大纲；本次结果仍已保存。') : null));
+}
+
 function renderTaskResult(job, result) {
   consistencyProgress = job.kind === 'consistency' ? {job, result} : null;
   if (job.kind === 'draft') state.reviews.delete(job.resource_id);
@@ -1049,7 +1063,11 @@ function renderTaskResult(job, result) {
     if (job.kind === 'worldbuilding') message = result.persistence?.error ? `生成完成但保存未完整：${result.persistence.error}` :
       result.persistence?.character_ids?.length >= 2 ?
         '世界观、势力与男女主已保存。下一步：生成第一卷大纲。' : '生成已完成，请核对项目与角色的保存状态。';
-    if (job.kind === 'outline') message = `大纲 v${result.version_no} 已保存，共 ${result.volume_ids.length} 卷。`;
+    if (job.kind === 'outline') {
+      message = `大纲 v${result.version_no} 已保存，共 ${result.volume_ids.length} 卷。`;
+      if (result.brief_check?.failed) message += ' 有未满足规划简报的项，见下方对照。';
+      else if (result.brief_check) message += ' 规划简报全部命中。';
+    }
     if (job.kind === 'plan') {
       message = result.chapters.length ? `已保存 ${result.chapters.length} 个计划章节。` : '本次没有新增章节。';
       if (result.failed_count) {
@@ -1091,6 +1109,7 @@ function renderTaskResult(job, result) {
         `已新增 ${result.character_ids.length} 位角色${counts ? `（${counts}）` : ''}${result.reused_character_ids?.length ? `，复用 ${result.reused_character_ids.length} 位配角并保存本卷新戏份` : ''}${result.profile_character_ids?.length ? '，阶段档案已一并保存' : ''}。`;
     }
     content.push(panel('生成结果', prose(message)));
+    if (job.kind === 'outline' && result.brief_check) content.push(briefCheckPanel(result.brief_check));
   }
   if (result.warning || result.persistence?.error) content.push(prose(result.warning || result.persistence.error));
   const projectId = job.project_id || result.project_id || result.persistence?.project_id;
@@ -3855,10 +3874,13 @@ function outlineVolumePane() {
       ? `章节规划：第 ${planStart}–${planEnd} 章`
       : `章节规划：第 ${planStart}–${planEnd} 章（已有 ${planNumbers.length} 章）`)
     : pill('尚未规划章节', true);
+  const brief = planBriefOf(volume);
   const planningDetails = [
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
+    ...(brief?.must_events?.length ? [['必含事件', brief.must_events.join('；')]] : []),
+    ...((brief?.foreshadow_intent?.consume || []).length
+      ? [['计划回收伏笔', `ID ${(brief.foreshadow_intent.consume || []).join('、')}`]] : []),
   ];
-  const brief = planBriefOf(volume);
   const hasCastPlan = Boolean(brief && !(brief.must_cast || []).length && ((brief.cast_requirements || []).length ||
     (brief.faction_requirements || []).some(item => item?.mode === 'new')));
   return element('section', {class: 'panel chapter-main'},
@@ -4914,6 +4936,10 @@ function outlineBriefDialog() {
     fields: [
       {name: 'must_events', label: '必含事件（每行一条）', type: 'textarea', value: (brief.must_events || []).join('\n'), rows: 4},
       {name: 'must_not', label: '禁止项（每行一条，可空）', type: 'textarea', value: (brief.must_not || []).join('\n'), rows: 2},
+      ...(plan.ledger?.open_items || []).filter(item => item.id).slice(0, 10).map(item => ({
+        name: `foreshadow_${item.id}`, type: 'checkbox', value: false,
+        label: `本卷回收：${item.title}${item.category ? `（${item.category}）` : ''}`,
+      })),
       {name: 'instruction', label: '补充要求（可选）', type: 'textarea', maxlength: 2000, rows: 2},
     ],
     extra: stack(
@@ -4923,20 +4949,26 @@ function outlineBriefDialog() {
         brief.ending_hook ? prose(`卷末钩子：${brief.ending_hook}`) : null)),
       outlinePlanRequirementsPanel(plan.requirements),
       muted(`字数区间：${plan.min}—${plan.max} 字`)),
-    payload: data => ({
-      volume_number: plan.volumeNumber,
-      target_word_min: plan.min,
-      target_word_max: plan.max,
-      volume_theme: plan.skeleton?.theme || brief.theme,
-      plot_progression: plan.plot_progression || '',
-      instruction: data.instruction || '',
-      brief: {
-        ...brief,
-        must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
-        must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
-      },
-      ...(state.modelChoice ? {model: state.modelChoice} : {}),
-    }),
+    payload: data => {
+      const consume = (plan.ledger?.open_items || [])
+        .filter(item => item.id && data[`foreshadow_${item.id}`])
+        .map(item => Number(item.id));
+      return {
+        volume_number: plan.volumeNumber,
+        target_word_min: plan.min,
+        target_word_max: plan.max,
+        volume_theme: plan.skeleton?.theme || brief.theme,
+        plot_progression: plan.plot_progression || '',
+        instruction: data.instruction || '',
+        brief: {
+          ...brief,
+          must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
+          must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
+          foreshadow_intent: {...(brief.foreshadow_intent || {}), consume},
+        },
+        ...(state.modelChoice ? {model: state.modelChoice} : {}),
+      };
+    },
     taskPath: `/writing/projects/${plan.projectId}/outline/tasks`,
   });
 }

@@ -785,6 +785,21 @@ def voice_anchor(role: WritingRole, context: dict) -> str:
             f"不要照抄，也不要续写这段。\n{source}")
 
 
+def foreshadow_intent_prompt(intent: dict | None) -> str:
+    """把本卷简报里的伏笔意向拼进章节规划 prompt。"""
+    if not isinstance(intent, dict):
+        return ""
+    consume = [item for item in (intent.get("consume") or []) if isinstance(item, dict) and item.get("id")]
+    if not consume:
+        return ""
+    lines = ["\n\n【本卷伏笔意向】按已确认的规划简报，本卷需要回收以下伏笔，"
+             "请在对应章节的 consume_foreshadow_ids 中安排，尽量在本卷内收束，不要遗漏："]
+    for item in consume[:20]:
+        title = str(item.get("title") or "").strip()
+        lines.append(f"- 伏笔 ID {item['id']}" + (f"《{title}》" if title else ""))
+    return "\n".join(lines)
+
+
 def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
     """拼出 system 之外的完整 prompt，返回 (prompt, 期望输出说明)。"""
     if role.output is ChapterContentDraft:
@@ -828,6 +843,8 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
               f"\n资料和用户要求：{json.dumps(context, ensure_ascii=False)}")
     prompt += style_baseline_prompt(context)
     prompt += voice_anchor(role, context)
+    if role in (PLAN, PLAN_CHAPTER):
+        prompt += foreshadow_intent_prompt(context.get("foreshadow_intent"))
     if role in (OUTLINE, OUTLINE_REWRITE):
         genre = (context.get("project") or {}).get("genre")
         prompt += outline_skill_prompt(genre)

@@ -180,6 +180,23 @@ def test_outline_prompt_includes_cast_and_faction_requirements():
     assert "本卷新增势力：监察司" in prompt
 
 
+def test_compose_brief_keeps_foreshadow_intent():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON,
+                          consume_foreshadow_ids=[5, 8])
+    assert brief["foreshadow_intent"]["consume"] == [5, 8]
+
+
+def test_chapter_plan_prompt_includes_foreshadow_intent():
+    from agents import writing_agents as agents
+
+    prompt, _ = agents.build_prompt(agents.PLAN_CHAPTER, {
+        "project": {"genre": "玄幻"}, "request": {},
+        "foreshadow_intent": {"consume": [{"id": 5, "title": "旧礼单"}]},
+    })
+    assert "本卷伏笔意向" in prompt
+    assert "伏笔 ID 5《旧礼单》" in prompt
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 
