@@ -5125,6 +5125,11 @@ function outlineBriefDialog() {
       })),
       {name: 'auto_profiles', type: 'checkbox', value: true,
         label: '自动生成预生成角色的阶段档案（推荐）'},
+      ...(brief.must_cast || []).filter(item => item.character_id).map(item => ({
+        name: `mustcast_${item.character_id}`,
+        label: `${item.name || '角色'}（${item.role || '角色'}）出场阶段（逗号分隔）`,
+        value: (item.stages || []).join(','),
+      })),
       {name: 'instruction', label: '补充要求（可选）', type: 'textarea', maxlength: 2000, rows: 2},
     ],
     extra: stack(
@@ -5145,6 +5150,11 @@ function outlineBriefDialog() {
           const [title, ...rest] = line.split(/[｜|]/);
           return {title: title.trim(), summary: rest.join('｜').trim()};
         }).filter(item => item.title);
+      const mustCast = (brief.must_cast || []).map(item => ({
+        ...item,
+        stages: parseRequirementStages(data[`mustcast_${item.character_id}`]
+          ?? (item.stages || []).join(',')),
+      }));
       return {
         volume_number: plan.volumeNumber,
         target_word_min: plan.min,
@@ -5157,6 +5167,7 @@ function outlineBriefDialog() {
           must_events: String(data.must_events || '').split('\n').map(item => item.trim()).filter(Boolean),
           must_not: String(data.must_not || '').split('\n').map(item => item.trim()).filter(Boolean),
           auto_profiles: Boolean(data.auto_profiles),
+          must_cast: mustCast,
           foreshadow_intent: {...(brief.foreshadow_intent || {}), consume, plant},
         },
         ...(state.modelChoice ? {model: state.modelChoice} : {}),

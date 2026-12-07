@@ -464,10 +464,12 @@ def plan_brief_prompt(brief: dict | None) -> str:
             continue
         name = str(item.get("name") or "").strip()
         role = str(item.get("role") or "").strip()
+        stages = "、".join(str(value) for value in (item.get("stages") or [])[:6])
         if name:
-            cast_labels.append(name + (f"（{role}）" if role else ""))
+            detail = role + (f"，阶段 {stages}" if stages else "")
+            cast_labels.append(name + (f"（{detail}）" if detail else ""))
     if cast_labels:
-        lines.append("必须出现在本卷的角色（按姓名写进节点）：" + "、".join(cast_labels))
+        lines.append("必须出现在本卷的角色（按姓名与阶段写进节点）：" + "、".join(cast_labels))
     cast = [row for row in (brief.get("cast_requirements") or []) if isinstance(row, dict)]
     if cast:
         lines.append("本卷需要安排的角色（按职能写进节点，具体人物由后续生成补齐）：")

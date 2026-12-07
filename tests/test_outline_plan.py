@@ -294,7 +294,7 @@ def test_outline_prompt_names_must_cast_characters():
     prompt, _ = agents.build_prompt(agents.OUTLINE, {
         "project": {"genre": "玄幻"}, "request": {}, "plan_brief": brief,
     })
-    assert "必须出现在本卷的角色（按姓名写进节点）：沈青（反派）" in prompt
+    assert "必须出现在本卷的角色（按姓名与阶段写进节点）：沈青（反派，阶段 2）" in prompt
 
 
 def test_compose_brief_keeps_plant_intent():
