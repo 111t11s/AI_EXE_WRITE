@@ -67,6 +67,81 @@ def test_validate_outline_brief_skips_without_brief():
     assert validate_outline_brief(_artifact(BeatDraft(title="节点", summary="摘要")), None) is None
 
 
+def test_expand_cast_slots_and_merge_must_cast():
+    from api.outline_plan import expand_cast_slots, merge_must_cast
+
+    slots = expand_cast_slots([
+        {"slot": "反派", "count": 2, "function": "压制验证", "faction": "监察司", "stages": [2]},
+        {"slot": "引路人", "count": 1, "function": "带入新地图", "faction": "", "stages": [1]},
+    ])
+    assert [slot["slot"] for slot in slots] == ["反派", "反派", "引路人"]
+    must_cast = merge_must_cast(slots, [11, 12, 13])
+    assert must_cast[1] == {"character_id": 12, "role": "反派", "stages": [2]}
+    assert must_cast[2]["role"] == "引路人"
+
+
+def test_save_cast_factions_dedupes_existing_and_unrequested():
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import save_cast_factions
+    from api.writing_schemas import CharacterFactionDraft, FactionDraftList
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+        connection.execute(tables["novel_world"].insert().values(
+            id=1, project_id=1, title="世界", summary="概要", era="古代", rules="规则",
+            cultures="", is_current=True))
+        connection.execute(tables["novel_faction"].insert().values(
+            id=1, world_id=1, name="灵脉商会", summary="已有势力", faction_type="", goal="",
+            leader="", territory="", strengths="", weaknesses="", relationships=""))
+    artifact = FactionDraftList(factions=[
+        CharacterFactionDraft(name="监察司", summary="官方监管"),
+        CharacterFactionDraft(name="灵脉商会", summary="重复"),
+        CharacterFactionDraft(name="未申请势力", summary="不在需求单"),
+    ])
+    needs = [{"mode": "new", "name": "监察司"}]
+    saved = save_cast_factions(engine, 1, needs, artifact)
+    assert saved["created"] == ["监察司"]
+    assert set(saved["skipped"]) == {"灵脉商会", "未申请势力"}
+    again = save_cast_factions(engine, 1, needs, artifact)
+    assert again["created"] == [] and again["skipped"] == ["监察司", "灵脉商会", "未申请势力"]
+
+
+def test_update_and_load_plan_brief_round_trip():
+    from test_writing_workflow import create_test_db
+    from api.novel_tables import tables
+    from api.outline_plan import load_plan_brief, update_plan_brief
+    import json
+
+    engine = create_test_db()
+    with engine.begin() as connection:
+        connection.execute(tables["novel_project"].insert().values(
+            id=1, genre="玄幻", setting="大陆", tone="热血", target_length="长篇",
+            protagonist_goal="变强", title="测试书"))
+        connection.execute(tables["novel_outline"].insert().values(
+            id=1, project_id=1, version_no=1, summary="主线", central_conflict="冲突", themes=""))
+        connection.execute(tables["novel_outline_volume"].insert().values(
+            id=1, outline_id=1, volume_number=2, title="第二卷", summary="卷摘要",
+            protagonist_goal="目标", main_conflict="冲突", climax="高潮", ending_hook="钩子",
+            plan_brief=json.dumps({"theme": "验证旧票"}, ensure_ascii=False)))
+    updated = update_plan_brief(engine, 1, must_cast=[{"character_id": 7, "role": "反派", "stages": [2]}])
+    assert updated["theme"] == "验证旧票"
+    brief = load_plan_brief(engine, 1)
+    assert brief["must_cast"][0]["character_id"] == 7
+
+
+def test_supporting_prompt_mentions_requirements_mode():
+    from agents import writing_agents as agents
+
+    prompt, _ = agents.build_prompt(agents.SUPPORTING_CHARACTERS, {
+        "project": {"genre": "玄幻"}, "request": {}, "characters": [], "volumes": [],
+    })
+    assert "request.requirements" in prompt and "不得生成槽位之外的角色" in prompt
+
+
 def test_brief_plot_progression_renders_each_stage():
     brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
     text = brief_plot_progression(brief)

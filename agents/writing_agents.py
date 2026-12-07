@@ -20,7 +20,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
-                                 DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements)
+                                 DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
+                                 FactionDraftList)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -112,6 +113,9 @@ SUPPORTING_CHARACTERS = WritingRole(
     "scenes 写在目标卷中的新行动、冲突、关系变化和具体剧情节点，接续 previous_scenes。"
     "尊重人物的死亡、退场状态，不无故复活；不修改原人物档案，不在 characters 中复制旧角色。"
     "supporting_count 只统计新人物；为 0 时 characters 返回空数组。未勾选的旧配角不返回复用项。"
+    "如果 request.requirements 提供了角色槽位：严格按槽位逐条生成，characters 总数必须等于槽位展开数量，"
+    "role 写槽位职能并与 slot 对应，faction_name 只能从 request.faction_names 里选（没有合适归属就留空），"
+    "不得生成槽位之外的角色，也不得在 new_factions 里新建势力；scenes 按槽位的 stages 安排戏份。"
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
@@ -204,6 +208,15 @@ OUTLINE_REQUIREMENTS = WritingRole(
     "并写清 faction_type、goal 与 relation（和主角/已有势力的关系）。"
     "不要生成主角，不要为了凑数新增角色；没有需要的角色槽位就返回空数组。输出 CastRequirements JSON。",
     CastRequirements, (),
+)
+FACTION_DESIGNER = WritingRole(
+    "小说势力设计",
+    "按 context.requirements 里的势力需求生成势力档案。只生成 mode=new 的势力，最多 2 个；"
+    "mode=reuse 的势力已存在，不要重复生成，也不要改名另造同义势力。"
+    "每个势力写清 name（与需求单一致）、faction_type、summary、goal、leader（可留空）、territory、"
+    "strengths、weaknesses、relationships（与主角、已有势力的关系）。"
+    "势力能力与目标必须服从世界观规则，不能凭空添加设定之外的力量体系。输出 FactionDraftList JSON。",
+    FactionDraftList, (),
 )
 OUTLINE = WritingRole(
     "小说大纲架构师",

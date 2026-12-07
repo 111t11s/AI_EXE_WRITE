@@ -8,11 +8,12 @@ from __future__ import annotations
 import json
 import re
 
-from sqlalchemy import select
+from sqlalchemy import insert, inspect, select, update
 
 from agents.writing_agents import compact_style_baseline
 from api.database import transaction
 from api.novel_tables import tables
+from api.novel_writing_store import character_name_key
 from db.character_progress import character_progress
 from db.foreshadows import foreshadow
 
@@ -279,3 +280,99 @@ def brief_violation_hint(check: dict) -> str:
     if check.get("forbidden_hits"):
         parts.append("出现了明确禁止的内容：" + "；".join(check["forbidden_hits"]))
     return "；".join(parts)
+
+
+def load_plan_brief(engine, volume_id: int) -> dict:
+    volume = tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        raw = connection.scalar(select(volume.c.plan_brief).where(volume.c.id == volume_id))
+    value = _json_value(raw) if not isinstance(raw, dict) else raw
+    return value if isinstance(value, dict) else {}
+
+
+def expand_cast_slots(requirements) -> list[dict]:
+    """把需求单里的 count 展开成逐人槽位，顺序与角色生成顺序一致。"""
+    slots = []
+    for item in requirements or []:
+        if not isinstance(item, dict):
+            continue
+        slot = str(item.get("slot") or "").strip()
+        if not slot:
+            continue
+        count = max(1, min(4, int(item.get("count") or 1)))
+        for _ in range(count):
+            slots.append({
+                "slot": slot[:40],
+                "function": _clip(item.get("function"), 300),
+                "faction": _clip(item.get("faction"), 160),
+                "stages": [int(value) for value in (item.get("stages") or [])][:6],
+                "traits": [str(value)[:120] for value in (item.get("traits") or [])][:6],
+            })
+    return slots[:8]
+
+
+def merge_must_cast(slots: list[dict], character_ids: list[int]) -> list[dict]:
+    return [{"character_id": int(character_id), "role": slot["slot"],
+             "stages": slot.get("stages") or []}
+            for character_id, slot in zip(character_ids, slots)]
+
+
+def update_plan_brief(engine, volume_id: int, **updates) -> dict | None:
+    """合并写回分卷简报；旧库没有 plan_brief 列时返回 None。"""
+    volume = tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns(volume.name)}
+        if "plan_brief" not in columns:
+            return None
+        raw = connection.scalar(select(volume.c.plan_brief).where(volume.c.id == volume_id))
+        brief = _json_value(raw) if not isinstance(raw, dict) else raw
+        if not isinstance(brief, dict):
+            return None
+        brief.update(updates)
+        value = brief if connection.dialect.name == "mysql" else json.dumps(brief, ensure_ascii=False)
+        connection.execute(update(volume).where(volume.c.id == volume_id).values(plan_brief=value))
+    return brief
+
+
+def cast_context(engine, project_id: int) -> dict:
+    """生成势力/角色时需要的项目、当前世界观与已有势力名单。"""
+    with transaction(engine) as connection:
+        project = connection.execute(select(tables["novel_project"]).where(
+            tables["novel_project"].c.id == project_id)).mappings().one()
+        world = connection.execute(select(tables["novel_world"]).where(
+            tables["novel_world"].c.project_id == project_id,
+            tables["novel_world"].c.is_current.is_(True)).order_by(
+            tables["novel_world"].c.id.desc()).limit(1)).mappings().first()
+        factions = connection.execute(select(tables["novel_faction"]).where(
+            tables["novel_faction"].c.world_id == world["id"]).order_by(
+            tables["novel_faction"].c.id)).mappings().all() if world is not None else []
+    return {
+        "project": {"title": project.get("title"), "genre": project.get("genre"),
+                    "setting": _clip(project.get("setting")), "tone": _clip(project.get("tone"))},
+        "world": None if world is None else {"title": world.get("title"), "summary": _clip(world.get("summary")),
+                                             "rules": _clip(world.get("rules"), 1200)},
+        "world_id": None if world is None else world["id"],
+        "existing_factions": [{"name": row["name"], "faction_type": row.get("faction_type"),
+                               "summary": _clip(row.get("summary"))} for row in factions],
+    }
+
+
+def save_cast_factions(engine, world_id: int, needs: list[dict], artifact) -> dict:
+    """只保存需求单里声明新建、且尚未存在的势力；按归一化名字去重。"""
+    allowed = {character_name_key(item.get("name")) for item in needs if item.get("name")}
+    created, skipped = [], []
+    with transaction(engine) as connection:
+        existing = {character_name_key(name) for name in connection.scalars(
+            select(tables["novel_faction"].c.name).where(
+                tables["novel_faction"].c.world_id == world_id))}
+        for faction in artifact.factions:
+            key = character_name_key(faction.name)
+            if key not in allowed or key in existing:
+                skipped.append(faction.name)
+                continue
+            values = faction.model_dump()
+            values["name"] = values["name"][:160]
+            connection.execute(insert(tables["novel_faction"]).values(world_id=world_id, **values))
+            existing.add(key)
+            created.append(faction.name)
+    return {"created": created, "skipped": skipped, "world_id": world_id}

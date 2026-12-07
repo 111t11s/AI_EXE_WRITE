@@ -7,16 +7,22 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import Field
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
+from api import generation_jobs
 from api.account_api import CurrentAccount
+from api.database import transaction
 from api.novel_crud_api import Database
-from api.novel_writing_api import generate
+from api.novel_tables import tables
+from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
-from api.outline_plan import brief_plot_progression, build_ledger, compose_brief
+from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, compose_brief,
+                              expand_cast_slots, load_plan_brief, merge_must_cast, save_cast_factions,
+                              update_plan_brief)
 from api.ownership import require_resource
-from api.writing_schemas import WritingInput
+from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
 router = APIRouter(prefix="/writing", tags=["大纲规划"])
 
@@ -166,3 +172,74 @@ async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
         requirements=payload.requirements,
     )
     return {"volume_number": number, "brief": brief, "plot_progression": brief_plot_progression(brief)}
+
+
+class CastTaskRequest(WritingInput):
+    """按分卷简报补全势力/角色；请求体只承载模型与思考开关。"""
+
+
+def _volume_row(engine, volume_id: int) -> dict:
+    with transaction(engine) as connection:
+        return dict(connection.execute(select(tables["novel_outline_volume"]).where(
+            tables["novel_outline_volume"].c.id == volume_id)).mappings().one())
+
+
+@router.post("/volumes/{volume_id}/cast/factions/tasks", status_code=202,
+             summary="按分卷简报生成需求里的新势力")
+async def start_cast_factions(volume_id: int, payload: CastTaskRequest,
+                              user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_outline_volume", volume_id, user.id)
+    project_id = await run_in_threadpool(task_project, engine, "novel_outline_volume", volume_id, user.id)
+
+    async def operation():
+        brief = await run_in_threadpool(load_plan_brief, engine, volume_id)
+        needs = [item for item in (brief.get("faction_requirements") or [])
+                 if isinstance(item, dict) and item.get("mode") == "new"]
+        if not needs:
+            return {"created": [], "skipped": [], "message": "本卷没有新建势力需求"}
+        context = await run_in_threadpool(cast_context, engine, project_id)
+        if context.get("world_id") is None:
+            raise HTTPException(409, "请先为项目设置唯一的当前世界观")
+        context["requirements"] = needs
+        artifact = await generate(agents.FACTION_DESIGNER, context, payload)
+        return await run_in_threadpool(save_cast_factions, engine, context["world_id"], needs, artifact)
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"cast-factions:{volume_id}", kind="cast_factions",
+        title="按简报生成本卷势力", project_id=project_id, resource_id=volume_id,
+        operation=operation).summary()
+
+
+@router.post("/volumes/{volume_id}/cast/characters/tasks", status_code=202,
+             summary="按分卷简报生成角色并写入本卷分配")
+async def start_cast_characters(volume_id: int, payload: CastTaskRequest,
+                                user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_outline_volume", volume_id, user.id)
+    project_id = await run_in_threadpool(task_project, engine, "novel_outline_volume", volume_id, user.id)
+
+    async def operation():
+        brief = await run_in_threadpool(load_plan_brief, engine, volume_id)
+        if brief.get("must_cast"):
+            return {"must_cast": brief["must_cast"], "message": "本卷角色已按简报生成"}
+        slots = expand_cast_slots(brief.get("cast_requirements"))
+        if not slots:
+            return {"must_cast": [], "message": "本卷没有角色需求"}
+        volume = await run_in_threadpool(_volume_row, engine, volume_id)
+        outline_id = volume["outline_id"]
+        context = await run_in_threadpool(cast_context, engine, project_id)
+        allowed = [item.get("name") for item in context.get("existing_factions") or []]
+        allowed += [item.get("name") for item in (brief.get("faction_requirements") or [])
+                    if isinstance(item, dict) and item.get("name")]
+        request = SupportingCharacterRequest(
+            volume_id=volume_id, outline_id=outline_id, supporting_count=len(slots),
+            requirements=slots, faction_names=[name for name in allowed if name],
+            model=payload.model, thinking=payload.thinking)
+        receipt = await create_characters(project_id, outline_id, request, user, engine)
+        must_cast = merge_must_cast(slots, receipt.character_ids)
+        await run_in_threadpool(update_plan_brief, engine, volume_id, must_cast=must_cast)
+        return {"receipt": receipt.model_dump(mode="json"), "must_cast": must_cast}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"cast-characters:{volume_id}", kind="cast_characters",
+        title="按简报生成本卷角色", project_id=project_id, resource_id=volume_id,
+        operation=operation).summary()

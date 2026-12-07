@@ -3784,6 +3784,49 @@ function consistencyOutlineMatch(selected) {
   return {versions, mixed, missing, label};
 }
 
+function planBriefOf(volume) {
+  const raw = volume?.plan_brief;
+  if (!raw) return null;
+  if (typeof raw === 'string') {
+    try { return JSON.parse(raw); } catch { return null; }
+  }
+  return raw;
+}
+
+async function waitForJob(jobId) {
+  while (true) {
+    const detail = await api(`/generation-jobs/${jobId}`);
+    if (detail.status === 'completed') return detail;
+    if (detail.status === 'failed') throw new Error(detail.error?.message || '任务失败，请稍后重试');
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  }
+}
+
+async function completeVolumeCast(volume) {
+  if (state.busy) return;
+  try {
+    setBusy('正在按简报补全势力…');
+    const factions = await post(`/writing/volumes/${volume.id}/cast/factions/tasks`,
+      {...(state.modelChoice ? {model: state.modelChoice} : {})});
+    recordJob(factions);
+    const factionJob = await waitForJob(factions.id);
+    setBusy('正在按简报生成角色…');
+    const characters = await post(`/writing/volumes/${volume.id}/cast/characters/tasks`,
+      {...(state.modelChoice ? {model: state.modelChoice} : {})});
+    recordJob(characters);
+    const job = await waitForJob(characters.id);
+    const created = factionJob.result?.created?.length || 0;
+    const count = job.result?.must_cast?.length || 0;
+    notify(created || count ? `已按简报补全 ${created} 个势力、${count} 位角色。` : '本卷没有需要补全的势力或角色。');
+    await loadVolume(volume.id);
+  } catch (error) {
+    notify(`按简报补全失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
 function outlineVolumePane() {
   const volume = state.volume;
   if (!volume) return empty('选择一卷', '在左侧点选分卷，右侧显示本卷摘要、剧情节点与角色戏份。');
@@ -3815,6 +3858,9 @@ function outlineVolumePane() {
   const planningDetails = [
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
   ];
+  const brief = planBriefOf(volume);
+  const hasCastPlan = Boolean(brief && !(brief.must_cast || []).length && ((brief.cast_requirements || []).length ||
+    (brief.faction_requirements || []).some(item => item?.mode === 'new')));
   return element('section', {class: 'panel chapter-main'},
     element('header', {class: 'chapter-main-head'},
       element('h2', {class: 'chapter-main-title'}, `第 ${volume.volume_number} 卷 · ${volume.title || '未命名分卷'}`),
@@ -3824,6 +3870,8 @@ function outlineVolumePane() {
         pill(`剧情节点 ${state.beats?.length ?? 0}`),
         state.volumeCast?.length ? pill(`角色 ${state.volumeCast.length}`) : null),
       actions(
+        hasCastPlan ? mutationButton('按简报补全角色与势力', () => completeVolumeCast(volume), 'secondary',
+          state.busy || readOnlyProject()) : null,
         mutationButton('生成本卷配角', () => supportingCharacterDialog(volume), 'secondary',
           state.busy || state.worlds.length !== 1),
         mutationButton('生成已有角色阶段档案', () => characterProfileDialog(volume), 'secondary',

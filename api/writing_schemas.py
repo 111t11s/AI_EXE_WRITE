@@ -164,6 +164,9 @@ class SupportingCharacterRequest(WritingInput):
     supporting_count: int | None = Field(default=None, ge=0)
     volume_id: RowId | None = None
     reuse_character_ids: list[RowId] = Field(default_factory=list, max_length=20)
+    # 本卷角色需求单（P2）：给定时严格按槽位生成，数量必须等于槽位展开后的总数。
+    requirements: list[dict[str, object]] = Field(default_factory=list, max_length=8)
+    faction_names: list[str] = Field(default_factory=list, max_length=20)
 
     @model_validator(mode="after")
     def check_selection(self):
@@ -587,6 +590,12 @@ class CharacterFactionDraft(Generated):
     strengths: str = ""
     weaknesses: str = ""
     relationships: str = ""
+
+
+class FactionDraftList(Generated):
+    """按本卷势力需求单生成的势力档案；只允许需求单里 mode=new 的势力。"""
+
+    factions: list[CharacterFactionDraft] = Field(default_factory=list, max_length=6)
 
 
 class CharacterRevision(Generated):

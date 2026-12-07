@@ -37,7 +37,8 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft)
 from api.novel_tables import tables
-from api.outline_plan import brief_plot_progression, brief_violation_hint, validate_outline_brief
+from api.outline_plan import (brief_plot_progression, brief_violation_hint, expand_cast_slots,
+                              validate_outline_brief)
 from api.database import transaction
 from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
@@ -364,6 +365,17 @@ async def create_characters(project_id, outline_id, payload, user, engine):
             await run_in_threadpool(save_protagonist_mode, engine, project_id, payload.protagonist_mode)
     else:
         validate_character_counts(artifact, core=False, count=payload.supporting_count)
+        if payload.requirements:
+            slots = expand_cast_slots(payload.requirements)
+            if len(artifact.characters) != len(slots):
+                raise HTTPException(502, f"按需求单应生成 {len(slots)} 位角色，"
+                                         f"模型返回 {len(artifact.characters)} 位，本批次未保存")
+            if artifact.new_factions:
+                raise HTTPException(502, "按需求单生成角色时不能新建势力，本批次未保存")
+            allowed = {character_name_key(name) for name in payload.faction_names if name}
+            for item in artifact.characters:
+                if item.faction_name and character_name_key(item.faction_name) not in allowed:
+                    raise HTTPException(502, f"角色「{item.name}」的势力「{item.faction_name}」不在需求单里，本批次未保存")
     ensure_character_assignments(artifact, context, core=core)
     returned = [item.character_id for item in artifact.reused_characters]
     if Counter(returned) != Counter(selected):
