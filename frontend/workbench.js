@@ -3912,9 +3912,11 @@ function outlineVolumePane() {
 
 function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
-  const plan = mutationButton('规划下一卷', outlinePlanDialog, 'secondary', state.busy || state.worlds.length !== 1);
+  const plan = mutationButton(state.outlines.length ? '规划下一卷' : '规划第一卷', outlinePlanDialog, 'secondary',
+    state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
-    '先规划第一卷主题，再生成单卷大纲；剧情节点会一并保存。' : '需要先为项目设置唯一的当前世界观。', create);
+    '可以直接生成第一卷大纲，也可以先走「规划第一卷」（方向/骨架/简报）。' : '需要先为项目设置唯一的当前世界观。',
+  actions(plan, create));
   if (state.outlineError) return empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline?.id)));
   if (!state.volumes) return empty('正在读取分卷', '请稍候。');
   if (!state.volumes.length) return empty('还没有分卷', '可生成新一卷大纲。', create);
@@ -4835,7 +4837,11 @@ function outlineSkeletonDialog() {
   if (!plan?.skeleton) return;
   const skeleton = plan.skeleton;
   const stages = skeleton.stages || [];
+  const isFirstVolume = plan.volumeNumber === 1;
   const fields = [
+    ...(isFirstVolume ? [{name: 'opening_strategy', label: '本卷开篇策略（第 1—3 章）', type: 'textarea',
+      value: skeleton.opening_strategy || '', maxlength: 300, rows: 2,
+      placeholder: '例如：事件开场 / 悬念开场 / 日常切入'}] : []),
     {name: 'theme', label: '本卷主题', type: 'textarea', value: skeleton.theme || '', maxlength: 500, rows: 2},
     ...stages.flatMap(stage => [
       {name: `stage_${stage.index}_goal`, label: `阶段 ${stage.index} · 目标`, type: 'textarea',
@@ -4852,6 +4858,8 @@ function outlineSkeletonDialog() {
   const collect = data => ({
     ...skeleton,
     theme: data.theme || skeleton.theme,
+    opening_strategy: isFirstVolume ? (data.opening_strategy || skeleton.opening_strategy || '')
+      : (skeleton.opening_strategy || ''),
     ending_state: data.ending_state || skeleton.ending_state,
     stages: stages.map(stage => ({
       ...stage,
@@ -4982,6 +4990,7 @@ function outlineBriefDialog() {
     extra: stack(
       panel('本卷简报', stack(
         prose(`${brief.function}：${brief.theme}`),
+        brief.opening_strategy ? prose(`开篇策略：${brief.opening_strategy}`) : null,
         ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
         brief.ending_hook ? prose(`卷末钩子：${brief.ending_hook}`) : null)),
       outlinePlanRequirementsPanel(plan.requirements),

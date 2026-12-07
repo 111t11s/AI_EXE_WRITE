@@ -442,6 +442,9 @@ def plan_brief_prompt(brief: dict | None) -> str:
         lines.append(f"本卷功能：{brief['function']}")
     if brief.get("theme"):
         lines.append(f"本卷主题：{brief['theme']}")
+    if brief.get("opening_strategy"):
+        lines.append(f"开篇策略（第 1—3 章）：{brief['opening_strategy']}；"
+                     "第 1—3 章的节点要体现这种开场方式，并与开篇技能保持一致。")
     for stage in stages:
         payoff = "、".join(str(item) for item in (stage.get("payoff") or []))
         line = (f"阶段{stage.get('index')}：目标={stage.get('goal', '')}；阻力={stage.get('obstacle', '')}；"
@@ -786,6 +789,16 @@ def voice_anchor(role: WritingRole, context: dict) -> str:
             f"不要照抄，也不要续写这段。\n{source}")
 
 
+def opening_strategy_prompt(strategy: str | None) -> str:
+    """把第一卷的开篇策略带进章节规划；其他卷没有值时不追加。"""
+    text = str(strategy or "").strip()
+    if not text:
+        return ""
+    return ("\n\n【本卷开篇策略】" + text +
+            "。第 1—3 章的开场与章末钩子必须按这个方式安排，与开篇技能（opening-chapters）一致；"
+            "后续章节不要重复同一种开场。")
+
+
 def foreshadow_intent_prompt(intent: dict | None) -> str:
     """把本卷简报里的伏笔意向拼进章节规划 prompt。"""
     if not isinstance(intent, dict):
@@ -845,6 +858,13 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
     prompt += style_baseline_prompt(context)
     prompt += voice_anchor(role, context)
     if role in (PLAN, PLAN_CHAPTER):
+        # 开篇策略只影响全书第 1—3 章，后续章节不再重复注入。
+        if role is PLAN:
+            prompt += opening_strategy_prompt(context.get("opening_strategy"))
+        else:
+            chapter_number = (context.get("chapter_plan") or {}).get("chapter_number")
+            if not chapter_number or int(chapter_number) <= 3:
+                prompt += opening_strategy_prompt(context.get("opening_strategy"))
         prompt += foreshadow_intent_prompt(context.get("foreshadow_intent"))
     if role in (OUTLINE, OUTLINE_REWRITE):
         genre = (context.get("project") or {}).get("genre")

@@ -937,6 +937,9 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
     context["foreshadows"] = await run_in_threadpool(foreshadow_db.list_for_project, engine, project_id)
     # P3：把本卷简报里"计划回收的伏笔"带进章节规划，优先在本卷内收束。
     brief = await run_in_threadpool(load_plan_brief, engine, volume_id)
+    strategy = str(brief.get("opening_strategy") or "").strip()
+    if strategy:
+        context["opening_strategy"] = strategy
     consume_ids = []
     for value in ((brief.get("foreshadow_intent") or {}).get("consume") or []):
         try:

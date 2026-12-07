@@ -249,6 +249,28 @@ def test_attach_cast_to_volume_creates_rows_and_ignores_foreign():
     assert attach_cast_to_volume(engine, 1, 1, [{"character_id": 1, "role": "反派"}]) == 0
 
 
+def test_opening_strategy_reaches_outline_and_plan_prompts():
+    from agents import writing_agents as agents
+
+    skeleton = {**SKELETON, "opening_strategy": "事件开场"}
+    brief = compose_brief(volume_number=1, direction=DIRECTION, skeleton=skeleton)
+    outline_prompt, _ = agents.build_prompt(agents.OUTLINE, {
+        "project": {"genre": "玄幻"}, "request": {}, "plan_brief": brief,
+    })
+    assert "开篇策略（第 1—3 章）：事件开场" in outline_prompt
+
+    plan_prompt, _ = agents.build_prompt(agents.PLAN_CHAPTER, {
+        "project": {"genre": "玄幻"}, "request": {}, "opening_strategy": "事件开场",
+    })
+    assert "本卷开篇策略" in plan_prompt and "第 1—3 章" in plan_prompt
+
+    later_prompt, _ = agents.build_prompt(agents.PLAN_CHAPTER, {
+        "project": {"genre": "玄幻"}, "request": {}, "opening_strategy": "事件开场",
+        "chapter_plan": {"chapter_number": 5},
+    })
+    assert "本卷开篇策略" not in later_prompt
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 
