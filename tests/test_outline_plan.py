@@ -75,6 +75,36 @@ def test_brief_plot_progression_renders_each_stage():
     assert "需兑现 破障术" in text
 
 
+def test_compose_brief_keeps_cast_and_faction_requirements():
+    requirements = {
+        "characters": [{"slot": "反派", "count": 1, "function": "压制验证", "faction": "监察司",
+                        "stages": [2], "traits": ["掌握克制手段"]}],
+        "factions": [{"mode": "new", "name": "监察司", "goal": "管控主角"},
+                     {"mode": "reuse", "name": "灵脉商会"}],
+    }
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON,
+                          requirements=requirements)
+    assert brief["cast_requirements"] == [{
+        "slot": "反派", "count": 1, "function": "压制验证", "faction": "监察司",
+        "stages": [2], "traits": ["掌握克制手段"]}]
+    assert [item["mode"] for item in brief["faction_requirements"]] == ["new", "reuse"]
+
+
+def test_outline_prompt_includes_cast_and_faction_requirements():
+    from agents import writing_agents as agents
+
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON, requirements={
+        "characters": [{"slot": "反派", "count": 1, "function": "压制验证", "faction": "监察司", "stages": [2]}],
+        "factions": [{"mode": "new", "name": "监察司"}, {"mode": "reuse", "name": "灵脉商会"}],
+    })
+    prompt, _ = agents.build_prompt(agents.OUTLINE, {
+        "project": {"genre": "玄幻"}, "request": {}, "plan_brief": brief,
+    })
+    assert "1 位反派：压制验证" in prompt
+    assert "本卷复用势力：灵脉商会" in prompt
+    assert "本卷新增势力：监察司" in prompt
+
+
 def test_normalize_text_ignores_spacing_and_punctuation():
     assert normalize_text("当众，使用 破障术！") == normalize_text("当众使用破障术")
 

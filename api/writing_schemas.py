@@ -324,6 +324,32 @@ class SkeletonDraft(Generated):
     ending_state: str = Field(default="", max_length=1000)
 
 
+class CastSlot(Generated):
+    """本卷需要的一个角色槽位：先要"1 个反派"，再交给角色生成补全。"""
+
+    slot: str = Field(min_length=1, max_length=40)
+    count: int = Field(default=1, ge=1, le=4)
+    function: str = Field(min_length=1, max_length=300)
+    faction: str = Field(default="", max_length=160)
+    stages: list[int] = Field(default_factory=list, max_length=6)
+    traits: list[str] = Field(default_factory=list, max_length=6)
+
+
+class FactionNeed(Generated):
+    """本卷需要补的势力：优先复用已有势力，新建最多 2 个。"""
+
+    mode: Literal["reuse", "new"] = "new"
+    name: str = Field(default="", max_length=160)
+    faction_type: str = Field(default="", max_length=120)
+    goal: str = Field(default="", max_length=500)
+    relation: str = Field(default="", max_length=500)
+
+
+class CastRequirements(Generated):
+    characters: list[CastSlot] = Field(default_factory=list, max_length=8)
+    factions: list[FactionNeed] = Field(default_factory=list, max_length=6)
+
+
 class VolumeDraft(Generated):
     title: Title
     summary: Detail

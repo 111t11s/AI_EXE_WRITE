@@ -1,8 +1,9 @@
 """Transactional saves for artifacts produced by the writing agents."""
 
+import json
 import re
 from fastapi import HTTPException
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, insert, inspect, select, update
 from collections import Counter
 from unicodedata import normalize
 
@@ -162,6 +163,14 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
             if any(saved.get(key) != value for key, value in source.items() if key not in {"created_at", "updated_at"}):
                 raise HTTPException(409, "重写期间原大纲或设定发生变化，请重新重写")
         version = (connection.scalar(select(func.max(outline.c.version_no)).where(outline.c.project_id == project_id)) or 0) + 1
+        # 旧库可能还没加 plan_brief 列：没有就跳过，不阻断大纲保存。
+        volume_columns = {column["name"] for column in inspect(connection).get_columns(volume.name)}
+        brief = settings.get("plan_brief")
+        brief_columns = {}
+        if brief is not None and "plan_brief" in volume_columns:
+            # MySQL 的 JSON 列由 storage_values 统一编码；sqlite 需要先转字符串。
+            brief_columns["plan_brief"] = (brief if connection.dialect.name == "mysql"
+                                           else json.dumps(brief, ensure_ascii=False))
         outline_id = insert_row(connection, outline, project_id=project_id, version_no=version, status="draft",
                                 **artifact.model_dump(exclude={"volumes"}))
         volume_ids = []
@@ -176,7 +185,8 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
                 foreshadow_categories=settings.get("foreshadow_categories") or [],
                 target_word_min=int(settings.get("target_word_min") or 0),
                 target_word_max=int(settings.get("target_word_max") or 0),
-                plot_progression=settings.get("plot_progression") or "")
+                plot_progression=settings.get("plot_progression") or "",
+                **brief_columns)
             volume_ids.append(volume_id)
             for order, item in enumerate(planned.beats, 1):
                 insert_row(connection, beat, volume_id=volume_id, sort_order=order,

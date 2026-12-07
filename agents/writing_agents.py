@@ -20,7 +20,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CharacterProgressAnalysis, NovelAnalysisReport, SettingExpansionReport, TrendReport, OUTLINE_THEME_LABELS,
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
-                                 DirectionCandidates, DirectionCandidate, SkeletonDraft)
+                                 DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -193,6 +193,17 @@ OUTLINE_SKELETON = WritingRole(
     "function 与 theme 沿用方向候选；opening_strategy 只在第一卷填写（如事件开场/悬念开场），其他卷留空。"
     "不得编造 ledger 里没有的人物、势力或伏笔。输出 SkeletonDraft JSON。",
     SkeletonDraft, (),
+)
+OUTLINE_REQUIREMENTS = WritingRole(
+    "小说卷纲策划（角色与势力需求）",
+    "根据 ledger（已有角色、已有势力、上一卷状态）与本卷阶段骨架，列出本卷需要的角色槽位和势力。"
+    "角色槽位用 slot 写职能（如反派、引路人、盟友、见证者），count 写需要几位，function 写他们具体推动哪一步，"
+    "faction 只能填 ledger 中已有势力名或需求单里准备新建的势力名，没有合适归属就留空，"
+    "stages 写这些角色主要出场的阶段序号，traits 写必须记住的特征或限制。"
+    "势力优先复用已有势力（mode=reuse，name 用原名）；确实需要新势力时 mode=new，本卷最多 2 个，"
+    "并写清 faction_type、goal 与 relation（和主角/已有势力的关系）。"
+    "不要生成主角，不要为了凑数新增角色；没有需要的角色槽位就返回空数组。输出 CastRequirements JSON。",
+    CastRequirements, (),
 )
 OUTLINE = WritingRole(
     "小说大纲架构师",
@@ -433,6 +444,25 @@ def plan_brief_prompt(brief: dict | None) -> str:
     rows = [str(item) for item in (brief.get("must_cast") or []) if str(item).strip()]
     if rows:
         lines.append("必须出场/涉及的既有角色或势力：" + "；".join(rows))
+    cast = [row for row in (brief.get("cast_requirements") or []) if isinstance(row, dict)]
+    if cast:
+        lines.append("本卷需要安排的角色（按职能写进节点，具体人物由后续生成补齐）：")
+        for row in cast:
+            line = f"- {row.get('count', 1)} 位{row.get('slot', '角色')}：{row.get('function', '')}"
+            if row.get("faction"):
+                line += f"；归属 {row['faction']}"
+            stages = "、".join(str(item) for item in (row.get("stages") or []))
+            if stages:
+                line += f"；主要阶段 {stages}"
+            lines.append(line)
+    factions = [row for row in (brief.get("faction_requirements") or []) if isinstance(row, dict)]
+    if factions:
+        new_names = [row.get("name") for row in factions if row.get("mode") == "new" and row.get("name")]
+        reuse_names = [row.get("name") for row in factions if row.get("mode") != "new" and row.get("name")]
+        if reuse_names:
+            lines.append("本卷复用势力：" + "、".join(reuse_names) + "（不得改名或另造同义势力）")
+        if new_names:
+            lines.append("本卷新增势力：" + "、".join(new_names) + "（最多 2 个，不得超出）")
     lines.append("每个 beat 必须填写 stage_index（对应上面的阶段序号），同一阶段至少安排一个 beat。")
     return "\n".join(lines)
 

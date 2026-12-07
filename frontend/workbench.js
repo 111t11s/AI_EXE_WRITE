@@ -4799,18 +4799,22 @@ function outlineSkeletonDialog() {
       actions(button('按补充要求重新生成骨架', regenerateOutlineSkeleton, 'secondary'))),
     send: async data => {
       const edited = collect(data);
-      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
-        volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+      const base = {volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
         direction: plan.direction, skeleton: edited,
-        ...(state.modelChoice ? {model: state.modelChoice} : {}),
+        ...(state.modelChoice ? {model: state.modelChoice} : {})};
+      const requirements = await post(`/writing/projects/${plan.projectId}/outline-plan/requirements`, base);
+      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
+        ...base, requirements: requirements.requirements,
       });
-      return {skeleton: edited, brief: result.brief, plot_progression: result.plot_progression};
+      return {skeleton: edited, brief: result.brief, plot_progression: result.plot_progression,
+        requirements: requirements.requirements};
     },
     success: () => '规划简报已生成，请确认。',
     after: receipt => {
       plan.skeleton = receipt.skeleton;
       plan.brief = receipt.brief;
       plan.plot_progression = receipt.plot_progression;
+      plan.requirements = receipt.requirements;
       setBusy();
       outlineBriefDialog();
     },
@@ -4838,6 +4842,18 @@ async function regenerateOutlineSkeleton() {
   outlineSkeletonDialog();
 }
 
+function outlinePlanRequirementsPanel(requirements) {
+  const characters = requirements?.characters || [];
+  const factions = requirements?.factions || [];
+  if (!characters.length && !factions.length) return muted('本卷没有额外的角色或势力需求。');
+  const stages = slot => (slot.stages || []).length ? `；阶段 ${slot.stages.join('、')}` : '';
+  return panel('本卷角色与势力需求', stack(
+    ...characters.map(slot => prose(`角色：${slot.count} 位${slot.slot} —— ${slot.function}` +
+      (slot.faction ? `（${slot.faction}）` : '') + stages(slot))),
+    ...factions.map(item => prose(`势力：${item.mode === 'reuse' ? '复用' : '新建'} ${item.name}` +
+      (item.goal ? ` —— ${item.goal}` : '')))));
+}
+
 function outlineBriefDialog() {
   const plan = outlinePlanDraft;
   if (!plan?.brief) return;
@@ -4857,6 +4873,7 @@ function outlineBriefDialog() {
         prose(`${brief.function}：${brief.theme}`),
         ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
         brief.ending_hook ? prose(`卷末钩子：${brief.ending_hook}`) : null)),
+      outlinePlanRequirementsPanel(plan.requirements),
       muted(`字数区间：${plan.min}—${plan.max} 字`)),
     payload: data => ({
       volume_number: plan.volumeNumber,

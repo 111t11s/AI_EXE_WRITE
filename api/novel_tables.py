@@ -1,4 +1,4 @@
-﻿"""Shared SQL table expressions for the API and account ownership checks."""
+"""Shared SQL table expressions for the API and account ownership checks."""
 
 from sqlalchemy import JSON, Boolean, DateTime, Integer, column, table
 
@@ -18,3 +18,6 @@ tables = {
           if resource.table_name == "novel_project"),
     ) for resource in CRUD_RESOURCES
 }
+
+# 分卷的规划简报不在 CRUD create schema 里，单独补进轻量表定义（P1/P2 规划流程写入）。
+tables["novel_outline_volume"].append_column(column("plan_brief", JSON()))

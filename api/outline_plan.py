@@ -166,7 +166,8 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
                   word_range: tuple[int, int] = (0, 0),
                   must_events: list[str] | None = None,
                   must_not: list[str] | None = None,
-                  consume_foreshadow_ids: list[int] | None = None) -> dict:
+                  consume_foreshadow_ids: list[int] | None = None,
+                  requirements: dict | None = None) -> dict:
     """把用户确认的方向与骨架固化成简报；纯函数，不调模型。"""
     stages = []
     for index, stage in enumerate(skeleton.get("stages") or [], 1):
@@ -180,6 +181,29 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
     events = must_events if must_events is not None else (direction.get("key_events") or [])
     cleaned_events = [str(item).strip()[:300] for item in events if str(item).strip()][:8]
     cleaned_forbidden = [str(item).strip()[:300] for item in (must_not or []) if str(item).strip()][:8]
+    cast_requirements, faction_requirements = [], []
+    if isinstance(requirements, dict):
+        for slot in requirements.get("characters") or []:
+            if not isinstance(slot, dict) or not str(slot.get("slot") or "").strip():
+                continue
+            cast_requirements.append({
+                "slot": str(slot.get("slot"))[:40],
+                "count": max(1, min(4, int(slot.get("count") or 1))),
+                "function": _clip(slot.get("function"), 300),
+                "faction": _clip(slot.get("faction"), 160),
+                "stages": [int(value) for value in (slot.get("stages") or [])][:6],
+                "traits": [str(value)[:120] for value in (slot.get("traits") or [])][:6],
+            })
+        for faction in requirements.get("factions") or []:
+            if not isinstance(faction, dict) or not str(faction.get("name") or "").strip():
+                continue
+            faction_requirements.append({
+                "mode": "reuse" if faction.get("mode") == "reuse" else "new",
+                "name": str(faction.get("name"))[:160],
+                "faction_type": _clip(faction.get("faction_type"), 120),
+                "goal": _clip(faction.get("goal"), 500),
+                "relation": _clip(faction.get("relation"), 500),
+            })
     return {
         "volume_number": int(volume_number),
         "function": _clip(skeleton.get("function") or direction.get("function"), 60),
@@ -190,6 +214,8 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
         "must_events": cleaned_events,
         "must_not": cleaned_forbidden,
         "must_cast": [],
+        "cast_requirements": cast_requirements,
+        "faction_requirements": faction_requirements,
         "foreshadow_intent": {
             "consume": [int(item) for item in (consume_foreshadow_ids or [])][:20],
             "plant": [],

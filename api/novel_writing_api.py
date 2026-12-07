@@ -826,9 +826,10 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     artifact = artifact.model_copy(update={"volumes": [
         volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})
     emit_generation_event("status", message="单卷大纲校验通过，正在保存大纲与分卷…")
+    settings = payload.model_dump(include={"target_word_min", "target_word_max", "plot_progression"})
+    settings["plan_brief"] = payload.brief
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
-                                      volume_number, payload.model_dump(include={
-                                          "target_word_min", "target_word_max", "plot_progression"}))
+                                      volume_number, settings)
     if brief_check is not None:
         receipt = receipt.model_copy(update={"brief_check": brief_check})
     return receipt
@@ -1394,9 +1395,9 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
     artifact = artifact.model_copy(update={"volumes": [
         volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})
     emit_generation_event("status", message="单卷大纲校验通过，正在保存新版…")
-    receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, sources, volume_number,
-                                      payload.model_dump(include={
-                                          "target_word_min", "target_word_max", "plot_progression"}))
+    settings = payload.model_dump(include={"target_word_min", "target_word_max", "plot_progression"})
+    settings["plan_brief"] = payload.brief
+    receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, sources, volume_number, settings)
     if brief_check is not None:
         receipt = receipt.model_copy(update={"brief_check": brief_check})
     return receipt

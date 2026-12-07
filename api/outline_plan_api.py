@@ -29,6 +29,7 @@ class OutlinePlanRequest(WritingInput):
     rejected: list[str] = Field(default_factory=list, max_length=5)
     direction: dict[str, object] | None = None
     skeleton: dict[str, object] | None = None
+    requirements: dict[str, object] | None = None
     must_events: list[str] | None = None
     must_not: list[str] | None = None
     consume_foreshadow_ids: list[int] = Field(default_factory=list, max_length=20)
@@ -129,6 +130,25 @@ async def outline_plan_skeleton(project_id: int, payload: OutlinePlanRequest,
     return {"volume_number": number, "skeleton": result.model_dump()}
 
 
+@router.post("/projects/{project_id}/outline-plan/requirements",
+             summary="按骨架列出本卷角色与势力需求")
+async def outline_plan_requirements(project_id: int, payload: OutlinePlanRequest,
+                                    user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    direction = payload.direction or {}
+    skeleton = payload.skeleton or {}
+    if not skeleton.get("stages"):
+        raise HTTPException(422, "缺少阶段骨架，无法列出角色与势力需求")
+    number = await _target_volume(engine, project_id, payload.volume_number)
+    ledger = await _ledger(engine, project_id, number)
+    context = {
+        "ledger": ledger, "direction": direction, "skeleton": skeleton,
+        "request": {"volume_number": number, "instruction": payload.instruction},
+    }
+    result = await generate(agents.OUTLINE_REQUIREMENTS, context, payload)
+    return {"volume_number": number, "requirements": result.model_dump()}
+
+
 @router.post("/projects/{project_id}/outline-plan/brief", summary="汇总并返回规划简报")
 async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
                              user: CurrentAccount, engine: Database):
@@ -143,5 +163,6 @@ async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
         word_range=(payload.target_word_min, payload.target_word_max),
         must_events=payload.must_events, must_not=payload.must_not,
         consume_foreshadow_ids=payload.consume_foreshadow_ids,
+        requirements=payload.requirements,
     )
     return {"volume_number": number, "brief": brief, "plot_progression": brief_plot_progression(brief)}

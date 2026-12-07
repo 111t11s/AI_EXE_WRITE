@@ -104,6 +104,10 @@ def test_outline_brief_check_retries_once_and_reports(novel, monkeypatch):
     assert check["stage_covered"] == 2 and check["missing_events"] == []
     hint = contexts[1]["brief_violations"]
     assert "阶段2" in hint and "旧票日期被确认" in hint
+    with novel["engine"].begin() as connection:
+        row = connection.execute(select(tables["novel_outline_volume"]).where(
+            tables["novel_outline_volume"].c.id == response.json()["volume_ids"][0])).mappings().one()
+    assert row["plan_brief"] and "验证旧票线索" in row["plan_brief"]
 
 
 def test_outline_rejects_multiple_volumes(novel, monkeypatch):
