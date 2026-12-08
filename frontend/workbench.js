@@ -1199,12 +1199,6 @@ function continuePlanSkeleton(job, result) {
   outlineSkeletonDialog();
 }
 
-function continuePlanRequirements(job, result) {
-  const state = planTaskState(job, result);
-  outlinePlanDraft = {...state, requirements: result.requirements};
-  outlineRequirementsDialog();
-}
-
 function continuePlanBrief(job, result) {
   const state = planTaskState(job, result);
   const mustCast = result.must_cast || [];
@@ -1279,7 +1273,122 @@ function planToolbar(job, result, candidates) {
   return element('div', {class: 'plan-toolbar'}, ...items);
 }
 
+function inlineRequirementField(field) {
+  if (field.type === 'checkbox') {
+    return element('label', {class: 'inline-check'},
+      element('input', {type: 'checkbox', name: field.name, checked: Boolean(field.value)}), field.label);
+  }
+  let input;
+  if (field.type === 'select') {
+    input = element('select', {name: field.name}, ...(field.choices || []).map(choice =>
+      element('option', {value: choice.value, selected: choice.value === field.value ? true : null},
+        choice.label)));
+  } else if (field.type === 'textarea') {
+    input = element('textarea', {name: field.name, rows: field.rows || 3,
+      maxlength: field.maxlength || null}, field.value || '');
+  } else if (field.type === 'number') {
+    input = element('input', {type: 'number', name: field.name, value: field.value ?? '',
+      min: field.min ?? null, max: field.max ?? null});
+  } else {
+    input = element('input', {type: 'text', name: field.name, value: field.value || '',
+      maxlength: field.maxlength || null});
+  }
+  return element('label', {class: 'inline-field'}, element('span', {}, field.label), input);
+}
+
+function renderInlineRequirements(job, result) {
+  const requirements = result?.requirements || {characters: [], factions: []};
+  const fields = requirementFields(requirements);
+  const pages = [
+    {title: '角色槽位', fields: fields.filter(field => field.name.startsWith('cast_'))},
+    {title: '势力需求', fields: fields.filter(field => field.name.startsWith('faction_'))},
+    {title: '生成选项', fields: fields.filter(field => field.name === 'precast')},
+  ];
+  const form = element('form', {class: 'inline-requirements'});
+  form.addEventListener('submit', event => event.preventDefault());
+  const sections = pages.map((page, index) => {
+    const section = element('section', {class: 'inline-req-page', hidden: index !== 0},
+      ...page.fields.map(inlineRequirementField));
+    form.append(section);
+    return section;
+  });
+  let currentPage = 0;
+  function show(index) {
+    currentPage = index;
+    sections.forEach((section, position) => { section.hidden = position !== index; });
+    tabButtons.forEach((node, position) => {
+      node.classList.toggle('primary', position === index);
+      node.classList.toggle('secondary', position !== index);
+    });
+    pageLabel.textContent = `第 ${index + 1}/${pages.length} 页`;
+  }
+  const tabButtons = pages.map((page, index) => button(page.title, () => show(index),
+    index === 0 ? 'primary' : 'secondary'));
+  const pageLabel = element('span', {class: 'muted'}, '');
+  const pager = element('div', {class: 'inline-req-pager'},
+    ...tabButtons,
+    button('上一页', () => show(Math.max(0, currentPage - 1)), 'secondary'),
+    button('下一页', () => show(Math.min(pages.length - 1, currentPage + 1)), 'secondary'),
+    pageLabel);
+  show(0);
+  const readData = () => {
+    const data = {};
+    form.querySelectorAll('[name]').forEach(input => {
+      data[input.name] = input.type === 'checkbox' ? input.checked : input.value;
+    });
+    return data;
+  };
+  const submit = button('确认需求单并生成简报', async () => {
+    const data = readData();
+    const edited = collectRequirements(data, requirements);
+    const model = state.modelChoice ? {model: state.modelChoice} : {};
+    let mustCast = [];
+    let precast = [];
+    if (data.precast) {
+      const factionNeeds = edited.factions || [];
+      if (factionNeeds.some(item => item.mode === 'new')) {
+        setBusy('正在按需求单生成势力…');
+        const factionJob = await post(`/writing/projects/${planTaskProject(job)}/outline-plan/cast/factions/tasks`,
+          {requirements: factionNeeds, ...model});
+        recordJob(factionJob);
+        await waitForJob(factionJob.id);
+      }
+      const castNeeds = edited.characters || [];
+      if (castNeeds.length) {
+        setBusy('正在按需求单生成角色…');
+        const castJob = await post(`/writing/projects/${planTaskProject(job)}/outline-plan/cast/characters/tasks`, {
+          cast_requirements: castNeeds,
+          faction_names: factionNeeds.map(item => item.name).filter(Boolean),
+          ...model,
+        });
+        recordJob(castJob);
+        const detail = await waitForJob(castJob.id);
+        mustCast = detail.result?.must_cast || [];
+        precast = detail.result?.characters || [];
+      }
+    }
+    await startPlanTask(`/writing/projects/${planTaskProject(job)}/outline-plan/brief/tasks`, {
+      volume_number: result.volume_number || 0,
+      target_word_min: result.plan?.target_word_min || 0,
+      target_word_max: result.plan?.target_word_max || 0,
+      direction: result.direction, skeleton: result.skeleton, requirements: edited,
+      must_cast: mustCast, ...model,
+    }, '简报生成');
+  }, 'primary');
+  submit.type = 'button';
+  $('task-progress-result').replaceChildren(panel('最终生成结果', stack(
+    actions(button('保存草稿', () => void savePlanDraftFromJob(job, result), 'secondary'),
+      button('下载结果', () => downloadJobResult(job, result), 'secondary')),
+    pager,
+    form,
+    element('div', {class: 'inline-req-actions'}, submit))));
+}
+
 function renderPlanTaskResult(job, result) {
+  if (job.kind === 'outline_requirements') {
+    renderInlineRequirements(job, result);
+    return;
+  }
   const isDirection = job.kind === 'outline_directions' || job.kind === 'outline_adopt';
   const candidates = isDirection ? planDirectionCandidates(result) : [];
   if (isDirection) {
@@ -5680,7 +5789,13 @@ function continuePlanStage(stage) {
   const plan = outlinePlanDraft;
   if (!plan) return;
   if (stage === 'skeleton' && plan.skeleton) return outlineSkeletonDialog();
-  if (stage === 'requirements' && plan.requirements) return outlineRequirementsDialog();
+  if (stage === 'requirements' && plan.requirements) {
+    return startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/requirements/tasks`, {
+      volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+      direction: plan.direction, skeleton: plan.skeleton,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    }, '需求单生成');
+  }
   if (stage === 'brief' && plan.brief) {
     plan.precast = (plan.brief.must_cast || []).map(item => ({
       character_id: item.character_id, name: item.name, role: item.role}));

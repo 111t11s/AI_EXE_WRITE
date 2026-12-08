@@ -688,3 +688,13 @@ body.task-progress-open .task-flow{overflow:visible}
 .plan-candidate-tabs{flex-wrap:nowrap;overflow-x:auto;min-width:0}
 .plan-candidate-tabs .button{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-result-scroll{min-width:0;overflow-x:hidden;overflow-wrap:anywhere}.plan-result-scroll{max-height:60vh}
+/* Inline requirements editor on the task page */
+.inline-requirements{display:grid;gap:10px}
+.inline-req-page{display:grid;gap:10px}
+.inline-req-page[hidden]{display:none}
+.inline-field{display:grid;gap:4px}
+.inline-field>span{font-size:.85rem;color:var(--muted)}
+.inline-field input,.inline-field textarea,.inline-field select{width:100%}
+.inline-check{display:flex;align-items:center;gap:8px}
+.inline-req-pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.inline-req-actions{display:flex;justify-content:flex-end}
