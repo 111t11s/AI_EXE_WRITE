@@ -524,6 +524,43 @@ def chapter_plan_range(volume: dict) -> dict:
     return {"min": low, "max": high, "target": target}
 
 
+def chapter_plan_summary_range(volume: dict, total: int) -> dict | None:
+    """章节规划摘要的字数区间：本章正文目标的 1/5—2/5；分卷没有字数预算时不校验。"""
+    word_min = int(volume.get("target_word_min") or 0)
+    word_max = int(volume.get("target_word_max") or 0)
+    if not word_min and not word_max:
+        return None
+    count = max(1, int(total or 1))
+    words = ((word_min or word_max) + (word_max or word_min)) / 2 / count
+    words = max(500, words)
+    low = max(200, ceil(words * 0.2))
+    high = max(low + 100, int(words * 0.4))
+    return {"min_chars": low, "max_chars": high, "chapter_words": round(words)}
+
+
+def chapter_plan_summary_problem(summary, limits: dict | None) -> str | None:
+    """校验单章规划摘要是否落在 1/5—2/5 区间；返回问题说明或 None。"""
+    if not limits:
+        return None
+    text = clean_chapter_summary(summary)
+    length = len(text)
+    low = int(limits.get("min_chars") or 0)
+    high = int(limits.get("max_chars") or 0)
+    if low and length < low:
+        return f"章节规划摘要 {length} 字，少于下限 {low} 字（本章正文目标约 {limits.get('chapter_words')} 字）"
+    if high and length > high:
+        return f"章节规划摘要 {length} 字，超过上限 {high} 字（本章正文目标约 {limits.get('chapter_words')} 字）"
+    return None
+
+
+def plan_summaries_problem(chapters, limits: dict | None) -> str | None:
+    for index, chapter in enumerate(chapters, 1):
+        problem = chapter_plan_summary_problem(chapter.summary, limits)
+        if problem:
+            return f"第 {index} 章：{problem}"
+    return None
+
+
 # 正文生成后的字数校验：把分卷预算折算成每章区间，超出时按章节规划修复。
 LENGTH_FIX_ATTEMPTS = 2
 CHAPTER_MIN_CHARS = 100
@@ -896,6 +933,9 @@ async def plan_single_chapter(context, index, total, start_chapter, previous, pa
         return None, "章节标题为空"
     if not clean_chapter_summary(item.summary).strip():
         return None, "章节规划摘要为空"
+    problem = chapter_plan_summary_problem(item.summary, context.get("chapter_plan_summary"))
+    if problem:
+        return None, problem
     return item, None
 
 
@@ -988,10 +1028,14 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         total = payload.chapter_count
     if not total:
         # 没有字数预算的分卷：沿用整卷一次生成，保持旧行为。
+        context["chapter_plan_summary"] = chapter_plan_summary_range(context.get("volume") or {}, 1)
         artifact = await generate(agents.PLAN, context, payload)
         if not (allowed["min"] <= len(artifact.chapters) <= allowed["max"]):
             raise HTTPException(
                 502, f"本卷目标字数对应 {allowed['min']}—{allowed['max']} 章，模型返回 {len(artifact.chapters)} 章，结果未保存")
+        problem = plan_summaries_problem(artifact.chapters, context.get("chapter_plan_summary"))
+        if problem:
+            raise HTTPException(502, f"章节规划摘要字数不符合要求，结果未保存：{problem}")
         emit_generation_event("status", message="整卷章节规划校验通过，正在保存…")
         await run_in_threadpool(set_planned_range, engine, volume_id, payload.start_chapter,
                                  payload.start_chapter + len(artifact.chapters) - 1)
@@ -999,6 +1043,7 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
             save_chapter_plan, engine, context["project"]["id"], volume_id, payload.start_chapter, artifact)
 
     total = max(int(allowed["min"]), min(int(allowed["max"]), total))
+    context["chapter_plan_summary"] = chapter_plan_summary_range(context.get("volume") or {}, total)
     if payload.fill_gaps:
         info = await run_in_threadpool(missing_chapter_numbers, engine, volume_id, total)
         if info["first"] is None:

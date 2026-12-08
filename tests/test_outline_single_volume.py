@@ -168,6 +168,20 @@ def test_outline_ignores_legacy_foreshadow_count(novel, monkeypatch):
     assert response.json()["foreshadow_count"] == 0
 
 
+def test_chapter_plan_summary_range_is_fifth_to_two_fifths():
+    from api.novel_writing_api import chapter_plan_summary_problem, chapter_plan_summary_range
+    from agents.writing_agents import chapter_plan_length_prompt
+
+    limits = chapter_plan_summary_range({"target_word_min": 30000, "target_word_max": 30000}, 10)
+    assert limits == {"min_chars": 600, "max_chars": 1200, "chapter_words": 3000}
+    assert chapter_plan_summary_problem("字" * 599, limits)
+    assert chapter_plan_summary_problem("字" * 600, limits) is None
+    assert chapter_plan_summary_problem("字" * 1201, limits)
+    assert chapter_plan_summary_range({}, 10) is None
+    prompt = chapter_plan_length_prompt(limits)
+    assert "600—1200 字" in prompt and "1/5—2/5" in prompt
+
+
 def test_chapter_plan_assigns_volume_foreshadows(novel, monkeypatch):
     volume_id, outline_id, project = novel["volume"], novel["outline"], novel["project"]
     with novel["engine"].begin() as connection:

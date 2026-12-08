@@ -244,7 +244,7 @@ PLAN = WritingRole(
     "章节规划师",
     "将该卷的剧情节点拆成整卷全部预定章节，不要只规划固定几章。根据 context.chapter_plan_range 和 volume.target_word_min/target_word_max 自主决定章节数，"
     "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内。"
-    "每章 summary 必须采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（约 200—500 字），"
+    "每章 summary 必须采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（字数按 context.chapter_plan_summary 的 1/5—2/5 区间执行），"
     "再按本章作用写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】、【承：成长“…” ，伏笔“…”】、【转：反转“…”】或【合：结果“…” ，后续影响“…”】。"
     "summary 不要单独写“伏笔：”说明行；伏笔必须同时通过结构化字段进入伏笔表。"
     "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案；只选择真正出场的角色，不编造 ID。"
@@ -261,7 +261,7 @@ PLAN_CHAPTER = WritingRole(
     "本卷章节总数已按目标字数预先确定，本次只规划其中一章。chapter_plan 给出 index（本章在本卷内的序号，从 1 开始）、"
     "total（本卷总章数）和 chapter_number（全书章号）；previous_chapters 是前几章已经规划好的标题与摘要。"
     "结合 volume_plan、plot_beats、volume_characters 与 foreshadows，只输出这一章的 ChapterPlan 对象。"
-    "summary 采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（约 200—500 字），"
+    "summary 采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（字数按 context.chapter_plan_summary 的 1/5—2/5 区间执行），"
     "再写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】或【承／转／合…】；不要单独写“伏笔：”说明行。"
     "按 character_id 只选择本章真正出场的角色，不编造 ID；继续埋设或强化已有伏笔用 foreshadow_ids，回收用 consume_foreshadow_ids，"
     "新线索写入 new_foreshadows（title、category、summary、details、payoff、scope），同一条伏笔不能在同一章既埋设又回收。"
@@ -799,6 +799,17 @@ def voice_anchor(role: WritingRole, context: dict) -> str:
             f"不要照抄，也不要续写这段。\n{source}")
 
 
+def chapter_plan_length_prompt(limits: dict | None) -> str:
+    """章节规划摘要的字数硬约束：正文目标的 1/5—2/5。"""
+    if not isinstance(limits, dict):
+        return ""
+    low, high = limits.get("min_chars"), limits.get("max_chars")
+    if not low or not high:
+        return ""
+    return (f"\n\n【本章规划字数】本章正文目标约 {limits.get('chapter_words')} 字；summary 总字数必须在 "
+            f"{low}—{high} 字之间（正文的 1/5—2/5）。不足会导致正文扩写缺少骨架，超出会拖慢节奏；输出前请自检。")
+
+
 def opening_strategy_prompt(strategy: str | None) -> str:
     """把第一卷的开篇策略带进章节规划；其他卷没有值时不追加。"""
     text = str(strategy or "").strip()
@@ -876,6 +887,7 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
     prompt += style_baseline_prompt(context)
     prompt += voice_anchor(role, context)
     if role in (PLAN, PLAN_CHAPTER):
+        prompt += chapter_plan_length_prompt(context.get("chapter_plan_summary"))
         # 开篇策略只影响全书第 1—3 章，后续章节不再重复注入。
         if role is PLAN:
             prompt += opening_strategy_prompt(context.get("opening_strategy"))

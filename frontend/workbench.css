@@ -698,3 +698,5 @@ body.task-progress-open .task-flow{overflow:visible}
 .inline-check{display:flex;align-items:center;gap:8px}
 .inline-req-pager{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .inline-req-actions{display:flex;justify-content:flex-end}
+/* Chapter planning / summary modal body */
+.chapter-note-body{max-height:55vh;overflow-y:auto;white-space:pre-wrap}
