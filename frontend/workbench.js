@@ -997,6 +997,45 @@ const PLAN_TASK_KINDS = ['outline_directions', 'outline_adopt', 'outline_skeleto
 const PLAN_TASK_STAGE = {outline_directions: 'direction', outline_adopt: 'direction',
   outline_skeleton: 'skeleton', outline_requirements: 'requirements', outline_brief: 'brief'};
 
+const DEFAULT_TASK_FLOW = ['准备资料', '生成', '校验', '保存'];
+const TASK_FLOWS = {
+  worldbuilding: ['读取设定', '生成世界观', '生成势力', '生成主角', '保存'],
+  outline: ['准备资料', '生成大纲', '对照简报', '保存'],
+  characters: ['读取资料', '生成角色', '校验', '保存'],
+  cast_factions: ['读取需求', '生成势力', '校验', '保存'],
+  cast_characters: ['读取需求', '生成角色', '校验', '保存'],
+  draft: ['读取上下文', '生成正文', '校验', '保存'],
+  plan: ['读取大纲', '逐章规划', '校验', '保存'],
+  plan_chapter: ['读取大纲', '生成章节规划', '校验', '保存'],
+  draft_chapter: ['读取上下文', '生成正文', '校验', '保存'],
+  batch_draft: ['准备', '逐章生成', '汇总'],
+  review: ['读取正文', '审读', '汇总报告'],
+  consistency: ['读取章节', '抽取事实', '核对', '生成报告'],
+  consistency_repair: ['读取问题', '修复正文', '校验', '保存'],
+  consistency_stage: ['读取章节', '抽取事实', '保存'],
+  chapter_conformance: ['读取契约', '核对章节', '生成报告'],
+  humanize: ['扫描', '改写', '校验', '保存'],
+  humanize_batch: ['扫描', '逐章改写', '汇总'],
+  health_fix: ['体检', '修复', '校验', '保存'],
+  character_progress: ['读取正文', '提取进展', '校验', '保存'],
+  style_baseline: ['读取样章', '归纳文风', '保存'],
+  trends: ['抓取榜单', '过滤', '分析', '生成报告'],
+  topics: ['抓取选题', '过滤', '分析', '生成报告'],
+  analysis: ['读取区间', '拆解', '提取技法', '保存'],
+  setting: ['读取表单', '补全字段', '保存'],
+  import: ['解析文本', '拆分章节', '保存'],
+};
+
+function taskFlowSteps(job) {
+  if (job?.kind !== 'outline') {
+    const index = planFlowIndex(job?.kind);
+    if (index >= 0) return {steps: PLAN_FLOW.map(step => step.label), index};
+  }
+  const steps = TASK_FLOWS[job?.kind] || TASK_FLOWS[taskKindCategory(job?.kind)] || DEFAULT_TASK_FLOW;
+  const current = job?.status === 'completed' ? steps.length - 1 : 1;
+  return {steps, index: Math.min(Math.max(current, 0), steps.length - 1)};
+}
+
 function planFlowIndex(kind) {
   return PLAN_FLOW.findIndex(step => step.kinds.includes(kind));
 }
@@ -1004,18 +1043,13 @@ function planFlowIndex(kind) {
 function renderTaskFlow(job) {
   const flow = $('task-flow');
   if (!flow) return;
-  const index = planFlowIndex(job?.kind);
-  if (index < 0) {
-    flow.hidden = true;
-    return;
-  }
   flow.hidden = false;
-  $('task-flow-list').replaceChildren(...PLAN_FLOW.map((step, position) => element('li', {
+  const {steps, index} = taskFlowSteps(job);
+  $('task-flow-list').replaceChildren(...steps.map((label, position) => element('li', {
     class: position === index ? 'active' : (position < index ? 'done' : ''),
-  }, step.label)));
-  $('task-current').textContent = `${PLAN_FLOW[index].label} · ${jobStatuses[job.status] || '进行中'}`;
-  const next = PLAN_FLOW[index + 1];
-  $('task-next').textContent = next ? next.label : '完成';
+  }, label)));
+  $('task-current').textContent = `${steps[index]} · ${jobStatuses[job?.status] || '进行中'}`;
+  $('task-next').textContent = steps[index + 1] || '完成';
 }
 
 function planTaskProject(job) {
@@ -1417,7 +1451,9 @@ function renderTaskResult(job, result) {
       content.push(actions(button('开启深度思考并重试', retryLastTaskWithThinking, 'secondary')));
     }
   }
-  $('task-progress-result').replaceChildren(...content);
+  content.push(actions(button('下载结果', () => downloadJobResult(job, result), 'secondary')));
+  $('task-progress-result').replaceChildren(
+    element('h2', {class: 'result-title'}, '最终生成结果'), ...content);
 }
 
 async function retryLastTaskWithThinking() {
