@@ -655,3 +655,17 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 body.task-progress-open{scrollbar-width:none;-ms-overflow-style:none}
 body.task-progress-open::-webkit-scrollbar{display:none}
 .task-children-pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
+/* Task progress: compact title, collapsible flow menu, no page scrollbar */
+body.task-progress-open{overflow:hidden}
+body.task-progress-open .task-progress-page{height:calc(100vh - 160px);display:flex;flex-direction:column;min-height:0}
+body.task-progress-open .task-progress-grid{flex:1;min-height:0}
+body.task-progress-open .task-progress-main,
+body.task-progress-open .task-flow{min-height:0;overflow-y:auto;scrollbar-width:none;-ms-overflow-style:none}
+body.task-progress-open .task-progress-main::-webkit-scrollbar,
+body.task-progress-open .task-flow::-webkit-scrollbar{display:none}
+#task-progress-title{font-size:clamp(1.35rem,2vw,1.75rem);line-height:1.25;letter-spacing:-.01em;margin:2px 0}
+.task-flow-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 4px}
+.task-flow-head h2{margin:0;font-size:.9rem;color:var(--muted);font-weight:600}
+.task-flow-result{text-align:left;cursor:pointer;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.task-flow-result:hover{border-color:var(--green)}
+@media(max-width:760px){body.task-progress-open{overflow:auto}body.task-progress-open .task-progress-page{height:auto}body.task-progress-open .task-progress-main,body.task-progress-open .task-flow{overflow:visible}}#task-flow-detail{display:grid;gap:12px}

@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=task-pager-20261208">
-  <script src="/runtime-config.js?v=task-pager-20261208"></script>
+  <link rel="stylesheet" href="/workbench.css?v=task-ui-compact-20261208">
+  <script src="/runtime-config.js?v=task-ui-compact-20261208"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=task-pager-20261208",
-      "/api-client.js": "/api-client.js?v=task-pager-20261208",
-      "/generation-stream.js": "/generation-stream.js?v=task-pager-20261208"
+      "/workbench.js": "/workbench.js?v=task-ui-compact-20261208",
+      "/api-client.js": "/api-client.js?v=task-ui-compact-20261208",
+      "/generation-stream.js": "/generation-stream.js?v=task-ui-compact-20261208"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=task-pager-20261208"></script>
+  <script defer src="/bootstrap.js?v=task-ui-compact-20261208"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -59,12 +59,19 @@
         <p class="muted">离开此页面后任务仍会继续，可随时回来查看。</p>
         <div class="task-progress-grid">
           <aside class="task-flow" id="task-flow" hidden>
+            <div class="task-flow-head">
+              <h2>任务进度</h2>
+              <button class="button ghost" type="button" id="task-flow-toggle" aria-expanded="true">收起</button>
+            </div>
             <section class="task-flow-card">
               <h2>任务流程</h2>
               <ol class="task-flow-list" id="task-flow-list"></ol>
             </section>
-            <section class="task-flow-card"><h2>当前任务</h2><p id="task-current">—</p></section>
-            <section class="task-flow-card"><h2>下一任务</h2><p id="task-next">—</p></section>
+            <div id="task-flow-detail">
+              <section class="task-flow-card"><h2>当前任务</h2><p id="task-current">—</p></section>
+              <section class="task-flow-card"><h2>下一任务</h2><p id="task-next">—</p></section>
+            </div>
+            <button class="task-flow-card task-flow-result" type="button" id="task-flow-result">最终结果</button>
           </aside>
           <div class="task-progress-main">
             <section class="generation-stream" id="task-progress-stream" aria-label="实时生成内容">

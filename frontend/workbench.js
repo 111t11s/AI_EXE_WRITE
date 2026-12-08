@@ -165,6 +165,16 @@ $('toggle-thinking')?.addEventListener('click', () => {
   details.open = !details.open;
   $('toggle-thinking').textContent = details.open ? '收起' : '展开';
 });
+$('task-flow-toggle')?.addEventListener('click', () => {
+  const detail = $('task-flow-detail');
+  if (!detail) return;
+  detail.hidden = !detail.hidden;
+  $('task-flow-toggle').textContent = detail.hidden ? '展开' : '收起';
+  $('task-flow-toggle').setAttribute('aria-expanded', String(!detail.hidden));
+});
+$('task-flow-result')?.addEventListener('click', () => {
+  $('task-progress-result')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+});
 const jobStatuses = {running: '生成中', completed: '已完成', failed: '未完成'};
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
@@ -1621,6 +1631,9 @@ async function openProgress(id) {
   $('task-progress-title').textContent = job.title || '正在打开任务…';
   $('task-progress-description').textContent = '正在连接进度…';
   renderTaskFlow(job);
+  $('task-flow-detail').hidden = false;
+  $('task-flow-toggle').textContent = '收起';
+  $('task-flow-toggle').setAttribute('aria-expanded', 'true');
   $('task-progress-result').replaceChildren();
   $('task-children').hidden = true;
   $('task-children-list').replaceChildren();
