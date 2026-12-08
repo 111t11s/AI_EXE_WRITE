@@ -196,6 +196,8 @@ let progressAbort = null;
 let consistencyProgress = null;
 let noticeTimer = null;
 let taskChildrenTimer = null;
+let taskChildrenPage = 1;
+const TASK_CHILDREN_PAGE_SIZE = 5;
 // 最近一次修复请求：失败后可以按当前正文原样重提（allow_stale）。
 let lastRepairRequest = null;
 let childTaskTimer = null;
@@ -229,6 +231,7 @@ function stopProgress() {
   progressAbort = null;
   progressId = null;
   consistencyProgress = null;
+  document.body.classList.remove('task-progress-open');
   stopTaskChildren();
 }
 
@@ -1513,8 +1516,12 @@ function renderTaskChildren(plan, items) {
       'aria-valuenow': String(Math.round(completed / entries.length * 100))},
       element('span', {style: `width: ${Math.round(completed / entries.length * 100)}%`})),
     button('查看', () => openChildTask(progressId), 'secondary'));
+  const pageCount = Math.max(1, Math.ceil(entries.length / TASK_CHILDREN_PAGE_SIZE));
+  taskChildrenPage = Math.min(Math.max(1, taskChildrenPage), pageCount);
+  const start = (taskChildrenPage - 1) * TASK_CHILDREN_PAGE_SIZE;
+  const pageEntries = entries.slice(start, start + TASK_CHILDREN_PAGE_SIZE);
   let lastStage = '';
-  list.replaceChildren(overall, ...entries.map(entry => {
+  const rows = pageEntries.map(entry => {
     const child = entry.job_id ? byId.get(entry.job_id) : null;
     const status = child?.status || entry.status || 'pending';
     const barClass = status === 'completed' ? 'completed' : status === 'failed' ? 'failed'
@@ -1536,7 +1543,22 @@ function renderTaskChildren(plan, items) {
           element('span')),
         button('查看', () => targetJob ? openChildTask(targetJob) : notify('该阶段尚未开始。', 'error'),
           'secondary', !targetJob)));
-  }));
+  });
+  const pager = element('div', {class: 'task-children-pager'},
+    button('上一页', () => {
+      if (taskChildrenPage > 1) {
+        taskChildrenPage -= 1;
+        renderTaskChildren(plan, items);
+      }
+    }, 'secondary', taskChildrenPage <= 1),
+    element('span', {class: 'muted'}, `第 ${taskChildrenPage}/${pageCount} 页 · 共 ${entries.length} 条`),
+    button('下一页', () => {
+      if (taskChildrenPage < pageCount) {
+        taskChildrenPage += 1;
+        renderTaskChildren(plan, items);
+      }
+    }, 'secondary', taskChildrenPage >= pageCount));
+  list.replaceChildren(overall, ...rows, pager);
 }
 
 async function loadChildTask(id, token) {
@@ -1593,6 +1615,8 @@ async function openProgress(id) {
   progressId = id;
   const requestingAccount = account;
   state.screen = 'progress';
+  taskChildrenPage = 1;
+  document.body.classList.add('task-progress-open');
   let job = jobList.find(item => item.id === id) || {id};
   $('task-progress-title').textContent = job.title || '正在打开任务…';
   $('task-progress-description').textContent = '正在连接进度…';

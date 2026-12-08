@@ -651,3 +651,7 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 @media(max-width:760px){.task-progress-grid{grid-template-columns:minmax(0,1fr)}.task-flow{grid-template-columns:repeat(3,minmax(0,1fr))}}
 /* Unified task result heading */
 .result-title{margin:0 0 4px;font-size:1rem}
+/* Child task pagination and scrollbar-free task progress */
+body.task-progress-open{scrollbar-width:none;-ms-overflow-style:none}
+body.task-progress-open::-webkit-scrollbar{display:none}
+.task-children-pager{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:10px;padding-top:8px;border-top:1px solid var(--line)}
