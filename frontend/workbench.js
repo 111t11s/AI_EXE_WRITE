@@ -1274,11 +1274,15 @@ function renderPlanTaskResult(job, result) {
     planCandidateIndex = Math.min(planCandidateIndex, Math.max(0, candidates.length - 1));
   }
   const tabs = isDirection && candidates.length
-    ? element('div', {class: 'plan-candidate-tabs'}, ...candidates.map((candidate, index) => button(
-        candidate.headline || `候选 ${index + 1}`, () => {
+    ? element('div', {class: 'plan-candidate-tabs'}, ...candidates.map((candidate, index) => {
+        const headline = String(candidate.headline || `候选 ${index + 1}`);
+        const tab = button(headline.length > 14 ? `${headline.slice(0, 14)}…` : headline, () => {
           planCandidateIndex = index;
           renderPlanTaskResult(job, result);
-        }, index === planCandidateIndex ? 'primary' : 'secondary')))
+        }, index === planCandidateIndex ? 'primary' : 'secondary');
+        tab.title = headline;
+        return tab;
+      }))
     : null;
   const content = [panel('最终生成结果', stack(
     planToolbar(job, result, candidates),

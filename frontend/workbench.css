@@ -684,3 +684,7 @@ body.task-progress-open .task-flow{overflow:visible}
 .plan-candidate-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0}
 .plan-candidate-tabs .button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plan-result-scroll{max-height:52vh;overflow-y:auto;padding-right:6px}
+/* Keep long candidate headlines from stretching the result panel */
+.plan-candidate-tabs{flex-wrap:nowrap;overflow-x:auto;min-width:0}
+.plan-candidate-tabs .button{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-result-scroll{min-width:0;overflow-x:hidden;overflow-wrap:anywhere}.plan-result-scroll{max-height:60vh}
