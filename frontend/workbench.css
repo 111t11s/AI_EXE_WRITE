@@ -676,3 +676,11 @@ body.task-progress-open{overflow-y:auto}
 body.task-progress-open .task-progress-page{height:auto;display:block}
 body.task-progress-open .task-progress-main,
 body.task-progress-open .task-flow{overflow:visible}
+/* Compact progress header and plan result toolbar */
+#task-progress-title{font-size:clamp(1.05rem,1.4vw,1.3rem);line-height:1.3}
+#task-progress-status{color:var(--green);font-weight:600}
+.plan-toolbar{display:flex;flex-wrap:nowrap;gap:8px;overflow-x:auto;padding-bottom:2px}
+.plan-toolbar .button{flex:none}
+.plan-candidate-tabs{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0}
+.plan-candidate-tabs .button{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plan-result-scroll{max-height:52vh;overflow-y:auto;padding-right:6px}

@@ -1197,25 +1197,30 @@ function continuePlanBrief(job, result) {
   outlineBriefDialog();
 }
 
-function planResultBody(job, result) {
+let planCandidateIndex = 0;
+let planCandidateJobId = null;
+
+function planDirectionCandidates(result) {
+  return result?.candidates || (result?.direction ? [result.direction] : []);
+}
+
+function planResultBody(job, result, candidates) {
   if (job.kind === 'outline_directions' || job.kind === 'outline_adopt') {
-    const candidates = result?.candidates || (result?.direction ? [result.direction] : []);
+    const candidate = candidates[planCandidateIndex] || candidates[0];
+    if (!candidate) return [muted('没有可展示的方向。')];
     return [
-      actions(button('自定义方向', () => customPlanDirection(job, result), 'secondary')),
-      ...candidates.map((candidate, index) => element('section', {class: 'outline-plan-card'},
-        actions(button('采用此方向并生成骨架', () => void adoptPlanCandidate(job, result, candidate), 'primary')),
-        element('div', {class: 'hero-meta'}, pill(candidate.function || '方向'), pill(`候选 ${index + 1}`)),
-        element('strong', {}, candidate.headline || '未命名方向'),
-        prose(candidate.main_conflict || ''),
-        (candidate.basis || []).length
-          ? muted(candidate.basis.map(item => `${item.dimension}：${item.detail}`).join('；')) : null,
-        candidate.risk ? muted(`风险：${candidate.risk}`) : null)),
+      element('div', {class: 'hero-meta'}, pill(candidate.function || '方向'),
+        pill(`候选 ${planCandidateIndex + 1}/${candidates.length}`)),
+      element('strong', {}, candidate.headline || '未命名方向'),
+      prose(candidate.main_conflict || ''),
+      (candidate.basis || []).length
+        ? muted(candidate.basis.map(item => `${item.dimension}：${item.detail}`).join('；')) : null,
+      candidate.risk ? muted(`风险：${candidate.risk}`) : null,
     ];
   }
   if (job.kind === 'outline_skeleton') {
     const skeleton = result?.skeleton || {};
     return [
-      actions(button('编辑骨架并继续', () => continuePlanSkeleton(job, result), 'primary')),
       prose(skeleton.theme || ''),
       ...(skeleton.stages || []).map(stage => prose(
         `阶段 ${stage.index}：${stage.goal} → ${stage.obstacle} → ${stage.result}`)),
@@ -1224,7 +1229,6 @@ function planResultBody(job, result) {
   if (job.kind === 'outline_requirements') {
     const requirements = result?.requirements || {};
     return [
-      actions(button('编辑需求单并继续', () => continuePlanRequirements(job, result), 'primary')),
       ...(requirements.characters || []).map(slot => prose(
         `${slot.slot} × ${slot.count}：${slot.function || '未写作用'}`)),
       ...(requirements.factions || []).map(item => prose(
@@ -1233,19 +1237,53 @@ function planResultBody(job, result) {
   }
   const brief = result?.brief || {};
   return [
-    actions(button('确认并生成大纲', () => continuePlanBrief(job, result), 'primary')),
     prose(`${brief.function || ''}：${brief.theme || ''}`),
     ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
     brief.must_cast?.length ? muted(`必出场角色：${brief.must_cast.map(item => item.name).join('、')}`) : null,
   ];
 }
 
+function planToolbar(job, result, candidates) {
+  const items = [
+    button('保存草稿', () => void savePlanDraftFromJob(job, result), 'secondary'),
+    button('下载结果', () => downloadJobResult(job, result), 'secondary'),
+  ];
+  if (job.kind === 'outline_directions' || job.kind === 'outline_adopt') {
+    items.push(button('自定义方向', () => customPlanDirection(job, result), 'secondary'));
+    const candidate = candidates[planCandidateIndex] || candidates[0];
+    items.push(button('采用此方向并生成骨架',
+      () => candidate && void adoptPlanCandidate(job, result, candidate), 'primary', !candidate));
+  } else if (job.kind === 'outline_skeleton') {
+    items.push(button('编辑骨架并继续', () => continuePlanSkeleton(job, result), 'primary'));
+  } else if (job.kind === 'outline_requirements') {
+    items.push(button('编辑需求单并继续', () => continuePlanRequirements(job, result), 'primary'));
+  } else {
+    items.push(button('确认并生成大纲', () => continuePlanBrief(job, result), 'primary'));
+  }
+  return element('div', {class: 'plan-toolbar'}, ...items);
+}
+
 function renderPlanTaskResult(job, result) {
+  const isDirection = job.kind === 'outline_directions' || job.kind === 'outline_adopt';
+  const candidates = isDirection ? planDirectionCandidates(result) : [];
+  if (isDirection) {
+    if (planCandidateJobId !== job.id) {
+      planCandidateJobId = job.id;
+      planCandidateIndex = 0;
+    }
+    planCandidateIndex = Math.min(planCandidateIndex, Math.max(0, candidates.length - 1));
+  }
+  const tabs = isDirection && candidates.length
+    ? element('div', {class: 'plan-candidate-tabs'}, ...candidates.map((candidate, index) => button(
+        candidate.headline || `候选 ${index + 1}`, () => {
+          planCandidateIndex = index;
+          renderPlanTaskResult(job, result);
+        }, index === planCandidateIndex ? 'primary' : 'secondary')))
+    : null;
   const content = [panel('最终生成结果', stack(
-    actions(
-      button('保存草稿', () => void savePlanDraftFromJob(job, result), 'secondary'),
-      button('下载结果', () => downloadJobResult(job, result), 'secondary')),
-    ...planResultBody(job, result)))];
+    planToolbar(job, result, candidates),
+    tabs,
+    element('div', {class: 'plan-result-scroll'}, ...planResultBody(job, result, candidates))))];
   const thinking = String(job?.thinking || '').trim();
   if (thinking) content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinking)));
   $('task-progress-result').replaceChildren(...content);
@@ -1628,6 +1666,35 @@ async function openChildTask(id) {
   }
 }
 
+let progressBookCache = null;
+
+function setProgressStatus(label, failed = false) {
+  const node = $('task-progress-status');
+  if (!node) return;
+  node.textContent = ` · ${label}`;
+  node.style.color = failed ? 'var(--rust)' : '';
+}
+
+async function applyProgressTitle(job) {
+  const projectId = job?.project_id || job?.resource_id;
+  let book = state.project?.id === projectId ? state.project.title : '';
+  if (!book && projectId) {
+    if (progressBookCache?.id === projectId) {
+      book = progressBookCache.title;
+    } else {
+      try {
+        const project = await api(`/projects/${projectId}`);
+        progressBookCache = {id: projectId, title: project.title || ''};
+        book = project.title || '';
+      } catch (error) {
+        book = '';
+      }
+    }
+  }
+  const title = job?.title || '任务';
+  $('task-progress-title').textContent = book ? `《${book}》：${title}` : title;
+}
+
 async function openProgress(id) {
   notify();
   stopProgress();
@@ -1640,7 +1707,8 @@ async function openProgress(id) {
   document.body.classList.add('task-progress-open');
   let job = jobList.find(item => item.id === id) || {id};
   $('task-progress-title').textContent = job.title || '正在打开任务…';
-  $('task-progress-description').textContent = '正在连接进度…';
+  setProgressStatus('连接中');
+  void applyProgressTitle(job);
   renderTaskFlow(job);
   $('task-flow-detail').hidden = false;
   $('task-flow-toggle').textContent = '收起';
@@ -1659,7 +1727,8 @@ async function openProgress(id) {
       if (event === 'snapshot') {
         job = data;
         $('task-progress-title').textContent = data.title;
-        $('task-progress-description').textContent = `${jobStatuses[data.status]} · ${new Date(data.created_at).toLocaleString()}`;
+        setProgressStatus(jobStatuses[data.status] || '进行中', data.status === 'failed');
+        void applyProgressTitle(data);
         renderTaskFlow(data);
       }
       progressGeneration.event(event, data);
@@ -1668,7 +1737,8 @@ async function openProgress(id) {
     progressGeneration.finish(result.warning || '生成完成');
     // 非流式返回（或模型没有输出分片）时不留一个空的“等待模型返回内容”框。
     if (progressGeneration.isEmpty()) progressGeneration.hide();
-    $('task-progress-description').textContent = '已完成';
+    setProgressStatus('已完成');
+    void applyProgressTitle(job);
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);
     taskChildrenTimer = null;
     void loadTaskChildren(id);
@@ -1677,6 +1747,8 @@ async function openProgress(id) {
     try { detail = await api(`/generation-jobs/${id}`); } catch { /* 拉不到就用流里的信息 */ }
     const finished = {...job, status: (detail && detail.status) || job.status || 'completed',
       thinking: (detail && detail.thinking) || job.thinking || ''};
+    setProgressStatus(jobStatuses[finished.status] || '已完成', finished.status === 'failed');
+    void applyProgressTitle(finished);
     renderTaskFlow(finished);
     if (finished.kind === 'outline' && state.planOutlineJob === finished.id
         && outlinePlanDraft?.projectId === planTaskProject(finished)) {
@@ -1691,7 +1763,7 @@ async function openProgress(id) {
   } catch (error) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
     progressGeneration.fail(error.message);
-    $('task-progress-description').textContent = error.message;
+    setProgressStatus('未完成', true);
     $('task-progress-result').replaceChildren(failureRecoveryView(job, error.message));
     $('reconnect-progress').hidden = false;
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);
