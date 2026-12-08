@@ -1201,51 +1201,51 @@ function planResultBody(job, result) {
   if (job.kind === 'outline_directions' || job.kind === 'outline_adopt') {
     const candidates = result?.candidates || (result?.direction ? [result.direction] : []);
     return [
+      actions(button('自定义方向', () => customPlanDirection(job, result), 'secondary')),
       ...candidates.map((candidate, index) => element('section', {class: 'outline-plan-card'},
+        actions(button('采用此方向并生成骨架', () => void adoptPlanCandidate(job, result, candidate), 'primary')),
         element('div', {class: 'hero-meta'}, pill(candidate.function || '方向'), pill(`候选 ${index + 1}`)),
         element('strong', {}, candidate.headline || '未命名方向'),
         prose(candidate.main_conflict || ''),
         (candidate.basis || []).length
           ? muted(candidate.basis.map(item => `${item.dimension}：${item.detail}`).join('；')) : null,
-        candidate.risk ? muted(`风险：${candidate.risk}`) : null,
-        actions(button('采用此方向并生成骨架', () => void adoptPlanCandidate(job, result, candidate), 'primary')))),
-      actions(button('自定义方向', () => customPlanDirection(job, result), 'secondary')),
+        candidate.risk ? muted(`风险：${candidate.risk}`) : null)),
     ];
   }
   if (job.kind === 'outline_skeleton') {
     const skeleton = result?.skeleton || {};
     return [
+      actions(button('编辑骨架并继续', () => continuePlanSkeleton(job, result), 'primary')),
       prose(skeleton.theme || ''),
       ...(skeleton.stages || []).map(stage => prose(
         `阶段 ${stage.index}：${stage.goal} → ${stage.obstacle} → ${stage.result}`)),
-      actions(button('编辑骨架并继续', () => continuePlanSkeleton(job, result), 'primary')),
     ];
   }
   if (job.kind === 'outline_requirements') {
     const requirements = result?.requirements || {};
     return [
+      actions(button('编辑需求单并继续', () => continuePlanRequirements(job, result), 'primary')),
       ...(requirements.characters || []).map(slot => prose(
         `${slot.slot} × ${slot.count}：${slot.function || '未写作用'}`)),
       ...(requirements.factions || []).map(item => prose(
         `${item.mode === 'new' ? '新建' : '复用'}势力：${item.name || ''}`)),
-      actions(button('编辑需求单并继续', () => continuePlanRequirements(job, result), 'primary')),
     ];
   }
   const brief = result?.brief || {};
   return [
+    actions(button('确认并生成大纲', () => continuePlanBrief(job, result), 'primary')),
     prose(`${brief.function || ''}：${brief.theme || ''}`),
     ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
     brief.must_cast?.length ? muted(`必出场角色：${brief.must_cast.map(item => item.name).join('、')}`) : null,
-    actions(button('确认并生成大纲', () => continuePlanBrief(job, result), 'primary')),
   ];
 }
 
 function renderPlanTaskResult(job, result) {
   const content = [panel('最终生成结果', stack(
-    ...planResultBody(job, result),
     actions(
       button('保存草稿', () => void savePlanDraftFromJob(job, result), 'secondary'),
-      button('下载结果', () => downloadJobResult(job, result), 'secondary'))))];
+      button('下载结果', () => downloadJobResult(job, result), 'secondary')),
+    ...planResultBody(job, result)))];
   const thinking = String(job?.thinking || '').trim();
   if (thinking) content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinking)));
   $('task-progress-result').replaceChildren(...content);

@@ -669,3 +669,10 @@ body.task-progress-open .task-flow::-webkit-scrollbar{display:none}
 .task-flow-result{text-align:left;cursor:pointer;font:inherit;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
 .task-flow-result:hover{border-color:var(--green)}
 @media(max-width:760px){body.task-progress-open{overflow:auto}body.task-progress-open .task-progress-page{height:auto}body.task-progress-open .task-progress-main,body.task-progress-open .task-flow{overflow:visible}}#task-flow-detail{display:grid;gap:12px}
+/* Fix: author display rules must not override the hidden attribute */
+#task-flow-detail[hidden]{display:none}
+/* Let the page scroll (scrollbar hidden) so long results and action buttons stay reachable */
+body.task-progress-open{overflow-y:auto}
+body.task-progress-open .task-progress-page{height:auto;display:block}
+body.task-progress-open .task-progress-main,
+body.task-progress-open .task-flow{overflow:visible}
