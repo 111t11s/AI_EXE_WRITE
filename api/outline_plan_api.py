@@ -260,7 +260,7 @@ async def start_directions(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_directions",
         key=f"outline-directions:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 方向", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 方向", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_directions(project_id, payload, user, engine)).summary()
 
 
@@ -272,7 +272,7 @@ async def start_regenerate(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_directions",
         key=f"outline-directions:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 方向重生成", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 方向重生成", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_directions(project_id, payload, user, engine, regenerate=True)).summary()
 
 
@@ -284,7 +284,7 @@ async def start_adopt(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_adopt",
         key=f"outline-adopt:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 自定义方向", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 自定义方向", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_adopt(project_id, payload, user, engine)).summary()
 
 
@@ -296,7 +296,7 @@ async def start_skeleton(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_skeleton",
         key=f"outline-skeleton:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 骨架", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 骨架", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_skeleton(project_id, payload, user, engine)).summary()
 
 
@@ -308,7 +308,7 @@ async def start_requirements(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_requirements",
         key=f"outline-requirements:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 需求单", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 需求单", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_requirements(project_id, payload, user, engine)).summary()
 
 
@@ -320,7 +320,7 @@ async def start_brief(project_id: int, payload: OutlinePlanRequest,
     return generation_jobs.store.start(
         account_id=user.id, kind="outline_brief",
         key=f"outline-brief:{project_id}:{payload.volume_number}",
-        title="规划本卷 · 简报", project_id=project_id, resource_id=project_id,
+        title="规划本卷 · 简报", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=lambda: run_brief(project_id, payload, user, engine)).summary()
 
 

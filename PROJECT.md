@@ -225,7 +225,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 |---|---|---|
 | `model` | 选模型配置（`GET /api/v1/models` 的 id），省略用主模型 | `resolve_profile()` |
 | `instruction` | 用户补充要求，拼进 prompt | `request.instruction` |
-| `thinking` | 前端总是显式下发：`true` = 请求模型输出思考过程（网关支持 `enable_thinking` 时），`false` = 请模型不要输出 | `THINKING_MODE` ContextVar → `thinking_request_params()` → `extra_body={"enable_thinking": false}`；网关返回 400 时自动去掉该参数重试一次 |
+| `thinking` | 前端总是显式下发：`true` = 请求模型输出思考过程（网关支持 `enable_thinking` 时），`false` = 请模型不要输出 | `THINKING_MODE` ContextVar → `thinking_request_params()` → `extra_body={"enable_thinking": false}`；网关返回 400（BadRequest）时自动去掉该参数重试一次（不再依赖报错是否带参数名）；仍失败的 4xx 会在任务错误里带状态码、模型、服务主机与上游原因，便于定位 |
 
 `model` / `thinking` 都会在 `api/novel_writing_api.py::generate()` 里从 `request` 中弹出，**不进入发给模型的资料**。
 

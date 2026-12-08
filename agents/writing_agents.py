@@ -686,9 +686,10 @@ def _request_without_tools(*, model, api_key, base_url, timeout, role, prompt) -
             try:
                 return client.chat.completions.create(**request, **extra, stream=stream)
             except BadRequestError as exc:
-                # 个别网关不认 enable_thinking，去掉该参数重试一次，不让开关把请求打挂。
-                if extra and "enable_thinking" in str(exc).lower():
-                    logger.warning("模型网关不支持 enable_thinking 参数，本次忽略深度思考开关")
+                # 个别网关不认 enable_thinking，且报错不一定带参数名；有该参数时统一去掉重试一次。
+                if extra:
+                    logger.warning("模型网关拒绝了带思考开关的请求，去掉该参数重试：任务=%s，模型=%s",
+                                   role.title, model)
                     extra = {}
                     return client.chat.completions.create(**request, stream=stream)
                 raise

@@ -740,7 +740,8 @@ async def generate(role, context, payload):
         elif exc.status_code >= 500:
             detail = f"模型服务 {host} 返回 {exc.status_code}，上游暂时不可用，请稍后重试或切换模型"
         else:
-            detail = "模型网关拒绝了生成请求，请检查模型和服务地址配置"
+            detail = (f"模型网关拒绝了生成请求（{exc.status_code}）：{reason or '未提供原因'}；"
+                      f"模型={model_name}，服务={host}。请检查模型和服务地址配置")
         raise HTTPException(502, detail) from None
     except IncompleteGenerationError as exc:
         raise HTTPException(502, str(exc)) from None

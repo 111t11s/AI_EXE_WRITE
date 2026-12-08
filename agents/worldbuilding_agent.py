@@ -399,8 +399,8 @@ class WorldbuildingAssistant:
             try:
                 completion = client.chat.completions.create(**request, **extra, stream=True)
             except BadRequestError as exc:
-                if extra and "enable_thinking" in str(exc).lower():
-                    logger.warning("模型网关不支持 enable_thinking 参数，本次忽略深度思考开关")
+                if extra:
+                    logger.warning("模型网关拒绝了带思考开关的请求，去掉该参数重试：模型=%s", model)
                     completion = client.chat.completions.create(**request, stream=True)
                 else:
                     raise

@@ -133,6 +133,7 @@ def test_plan_directions_task_runs_in_background(novel, monkeypatch):
     assert detail and detail["status"] == "completed", detail
     assert detail["kind"] == "outline_directions"
     assert detail["result"]["candidates"][0]["id"] == "A"
+    assert detail["request"]["volume_number"] == 2
 
 
 def test_plan_brief_task_keeps_must_cast(novel):

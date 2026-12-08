@@ -1069,6 +1069,17 @@ function planTaskProject(job) {
   return job.project_id || job.resource_id;
 }
 
+function planRetryPath(job) {
+  const base = `/writing/projects/${planTaskProject(job)}/outline-plan`;
+  return {
+    outline_directions: `${base}/directions/tasks`,
+    outline_adopt: `${base}/directions/adopt/tasks`,
+    outline_skeleton: `${base}/skeleton/tasks`,
+    outline_requirements: `${base}/requirements/tasks`,
+    outline_brief: `${base}/brief/tasks`,
+  }[job.kind];
+}
+
 function planTaskState(job, result) {
   const projectId = planTaskProject(job);
   const base = outlinePlanDraft?.projectId === projectId ? outlinePlanDraft : {};
@@ -1680,7 +1691,7 @@ async function openProgress(id) {
   } catch (error) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
     progressGeneration.fail(error.message);
-    $('task-progress-description').textContent = '任务未完成或进度连接中断，请查看提示。';
+    $('task-progress-description').textContent = error.message;
     $('task-progress-result').replaceChildren(failureRecoveryView(job, error.message));
     $('reconnect-progress').hidden = false;
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);
@@ -1693,19 +1704,40 @@ async function openProgress(id) {
 function failureRecoveryView(job, message) {
   const actionsList = [];
   const stale = /依据已变化|正文发生变化|缺少正文快照/.test(message || "");
+  if (PLAN_TASK_KINDS.includes(job.kind)) {
+    actionsList.push(button('重试本步骤', () => retryPlanTask(job), 'primary'));
+  }
   if (job.kind === "worldbuilding") {
     actionsList.push(button("恢复填写并重试", () => resumeWorldbuilding(job.id), "primary"));
   }
   if (job.kind === "consistency_repair" && stale && lastRepairRequest) {
     actionsList.push(button("按当前正文强制修复", forceRepairLast, "primary"));
   }
-  const hint = job.kind === "worldbuilding"
-    ? "失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。"
-    : job.kind === "consistency_repair"
-      ? "修复被拒绝是因为核对之后正文或设定被改过：可以按当前正文强制修复（完成后请复核），或重新核对再修。"
-      : "失败任务的原始填写已保存，可返回任务列表或调整后重试。";
+  const hint = PLAN_TASK_KINDS.includes(job.kind)
+    ? "可先在左侧切换模型，再点「重试本步骤」；失败步骤的结果仍可保存草稿或下载。"
+    : job.kind === "worldbuilding"
+      ? "失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。"
+      : job.kind === "consistency_repair"
+        ? "修复被拒绝是因为核对之后正文或设定被改过：可以按当前正文强制修复（完成后请复核），或重新核对再修。"
+        : "失败任务的原始填写已保存，可返回任务列表或调整后重试。";
   return panel("任务未完成", stack(muted(message || "生成过程异常，请核对保存结果后重试。"), muted(hint),
     actions(...actionsList)));
+}
+
+async function retryPlanTask(job) {
+  try {
+    const detail = await api(`/generation-jobs/${job.id}`);
+    const path = planRetryPath(job);
+    if (!path) return;
+    if (!detail.request || !Object.keys(detail.request).length) {
+      notify('这条旧任务没有保存请求参数，请返回大纲页重新开始规划。', 'error');
+      return;
+    }
+    const payload = {...detail.request, ...(state.modelChoice ? {model: state.modelChoice} : {})};
+    await startPlanTask(path, payload, '重试规划步骤');
+  } catch (error) {
+    notify(`重试失败：${error.message}`, 'error');
+  }
 }
 
 async function forceRepairLast() {
