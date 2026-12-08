@@ -209,3 +209,4 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 任务终止：任务中心对正在执行的任务新增「终止」按钮（POST /generation-jobs/{id}/cancel），立即取消后台任务并标记为未完成，已保存内容不回滚。
 模型配置修正：DeepSeek Pro 的 model_name 从 deepseek-pro 改为 deepseek-v4-pro，与 api.deepseek.com 当前支持的模型名一致；DeepSeek Flash 保持 deepseek-flash。
 需求单改为页面内编辑：需求单任务完成后直接在结果区显示可编辑表单，按「角色槽位 / 势力需求 / 生成选项」分页，确认后继续生成简报，不再弹窗。
+长文本字段扩容：放宽 novel_character.role/age/arc_stage/appearance/speech_style、novel_faction 类型/领地/领袖/目标、关系类型与 app_generation_job.message 的长度；越界错误会带出具体列名。

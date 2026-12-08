@@ -405,7 +405,7 @@ class JobStore:
                 if kind == "worldbuilding":
                     job.project_id = (job.result.get("persistence") or {}).get("project_id")
                 job.status = "completed"
-                job.message = job.result.get("warning") or "生成已完成"
+                job.message = (job.result.get("warning") or "生成已完成")[:500]
                 job.publish("result", job.result)
                 logger.info("后台生成已完成：任务=%s，类型=%s", job.id, kind)
             except asyncio.CancelledError:
@@ -419,7 +419,7 @@ class JobStore:
                 job.status = "failed"
                 job.error = {"message": exc.detail if isinstance(exc, HTTPException) else "生成过程异常，请核对保存结果后重试。",
                              "status": exc.status_code if isinstance(exc, HTTPException) else 500}
-                job.message = job.error["message"]
+                job.message = (job.error["message"] or "")[:500]
                 job.publish("error", job.error)
                 logger.warning("后台生成未完成：任务=%s，异常类型=%s", job.id, type(exc).__name__)
             finally:

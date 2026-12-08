@@ -1,6 +1,7 @@
 """Shared database dependency and transaction error handling."""
 
 from contextlib import contextmanager
+import re
 from sqlite3 import IntegrityError as SQLiteIntegrityError
 from typing import Annotated
 
@@ -39,7 +40,11 @@ def transaction(engine):
         if code in {1451, 1452}:
             raise HTTPException(409, "关联记录不存在或仍被引用") from None
         if code in {1048, 1264, 1366, 1406, 3140, 3141}:
-            raise HTTPException(422, "字段值超出数据库允许的范围") from None
+            raw = str(getattr(exc, "orig", ""))
+            logger.warning("字段值超出数据库允许的范围：%s", raw[:300])
+            match = re.search(r"column '([^']+)'", raw)
+            suffix = f"（列 {match.group(1)}）" if match else ""
+            raise HTTPException(422, f"字段值超出数据库允许的范围{suffix}") from None
         logger.error("数据操作失败：错误码=%s", code if isinstance(code, int) else "未知")
         if exc.connection_invalidated or code in {1044, 1045, 1049, 1054, 1146, 1205, 1213, 2002, 2003, 2006, 2013, 2026}:
             raise HTTPException(503, "数据库暂时不可用，请确认已执行数据库迁移") from None
