@@ -44,7 +44,7 @@ class ModelConfig:
             "DEEPSEEK_PRO": {
                 "label": "DeepSeek Pro",
                 "base_url": base_url,
-                "model_name": "deepseek-pro",
+                "model_name": "deepseek-v4-pro",
                 "api_key": api_key,
                 "main_model": False,
             },

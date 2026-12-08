@@ -19,6 +19,16 @@ def settings(**overrides):
     return SimpleNamespace(**values)
 
 
+def test_deepseek_pro_uses_gateway_supported_name(monkeypatch):
+    from core import model_config
+
+    monkeypatch.setattr(model_config, "get_settings", lambda: SimpleNamespace(
+        DEEPSEEK_API_KEY="deep-key", DEEPSEEK_BASE_URL="https://api.deepseek.com"))
+    models = model_config.ModelConfig().get_model()
+    assert models["DEEPSEEK_PRO"]["model_name"] == "deepseek-v4-pro"
+    assert models["DEEPSEEK_FLASH"]["model_name"] == "deepseek-flash"
+
+
 def test_model_error_diagnostics_hide_keys():
     exc = SimpleNamespace(body={"error": {"message": "invalid api key sk-abcdef123456 for model gpt-6-sol"}})
     reason = models.safe_error_reason(exc)
