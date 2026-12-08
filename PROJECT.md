@@ -229,7 +229,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 `model` / `thinking` 都会在 `api/novel_writing_api.py::generate()` 里从 `request` 中弹出，**不进入发给模型的资料**。
 
-任务结束后进度页会补拉一次任务详情，把 `thinking` 折叠展示为「思考过程」；没有收到思考内容时说明原因（开关关闭或模型不返回）并给「开启深度思考并重试」。思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
+任务结束后进度页会补拉一次任务详情，把 `thinking` 折叠展示为「思考过程」；没有收到思考内容时说明原因（开关关闭或模型不返回）并给「开启深度思考并重试」。规划任务（`outline-plan/*`）固定请求思考内容；结构化任务的原始 JSON 不再占用思考区，思考区显示流式思考或等待提示。思考内容只用于任务进度展示：`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
 
 ### 5.7 TXT 导入（`api/txt_import.py` + `api/novel_import_api.py`）
 

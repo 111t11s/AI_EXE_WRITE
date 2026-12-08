@@ -121,14 +121,16 @@ export function createGenerationView(root) {
   function flush() {
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
+    const isStructured = structured();
     if (thinking && thinkingOutput) {
-      thinking.hidden = !thinkingText;
-      render(thinkingOutput, formatThinkingText(thinkingText));
+      thinking.hidden = !thinkingText && !isStructured;
+      render(thinkingOutput, formatThinkingText(thinkingText)
+        || (isStructured ? '正在等待模型思考内容…（未开启深度思考时不会返回）' : ''));
     }
-    const formatted = structured() ? '' : formatGenerationText(text);
-    render(output, formatted || (structured() ? '正在生成结构化内容，完成后展示结果…' : '等待模型返回内容…'));
+    output.hidden = isStructured;
+    if (!isStructured) render(output, formatGenerationText(text) || '等待模型返回内容…');
     if (revealOutput) {
-      (text ? output : root).scrollIntoView({block: 'nearest'});
+      (thinkingText ? thinking : (text ? output : root)).scrollIntoView({block: 'nearest'});
       revealOutput = false;
     }
   }

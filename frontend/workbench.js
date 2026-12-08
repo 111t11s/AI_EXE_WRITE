@@ -1131,7 +1131,8 @@ async function startPlanTask(path, payload, title) {
   action.close();
   setBusy(`正在提交${title}任务…`);
   try {
-    const request = {...payload, thinking: state.thinking};
+    const forceThinking = path.includes('/outline-plan/');
+    const request = {...payload, thinking: forceThinking ? true : state.thinking};
     state.lastTask = {path, payload: request};
     const job = await post(path, request);
     recordJob(job);
