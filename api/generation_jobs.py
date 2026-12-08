@@ -32,6 +32,9 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
                  "trends": "topics", "world_template": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters",
+                 "outline_directions": "outline", "outline_adopt": "outline",
+                 "outline_skeleton": "outline", "outline_requirements": "outline",
+                 "outline_brief": "outline",
     "plan_chapter": "plan", "draft_chapter": "draft", "humanize": "draft", "humanize_batch": "draft", "health_fix": "draft"}
 STATUSES = {"all", "running", "completed", "failed"}
 CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("current_generation_job_id", default=None)

@@ -634,3 +634,18 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 .outline-plan-card{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;background:var(--soft);padding:12px 14px;margin-top:10px}
 .outline-plan-card strong{font-size:.92rem;line-height:1.5}
 .outline-plan-card .hero-meta{margin:0}
+
+/* Task progress flow layout */
+.task-progress-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:16px;align-items:start}
+.task-progress-grid:has(.task-flow[hidden]){grid-template-columns:minmax(0,1fr)}
+.task-flow{display:grid;gap:12px}
+.task-flow-card{border:1px solid var(--line);border-radius:12px;background:var(--soft);padding:12px 14px}
+.task-flow-card h2{margin:0 0 8px;font-size:.85rem;color:var(--muted);font-weight:600}
+.task-flow-list{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.task-flow-list li{padding:7px 10px;border-radius:8px;background:var(--panel);border:1px solid var(--line);color:var(--muted);font-size:.85rem}
+.task-flow-list li.active{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.task-flow-list li.done{color:var(--text)}
+.task-flow-card p{margin:0;font-size:.9rem}
+.task-progress-main{display:grid;gap:16px;min-width:0}
+#toggle-thinking{float:right;min-height:26px;padding:2px 10px;font-size:.78rem}
+@media(max-width:760px){.task-progress-grid{grid-template-columns:minmax(0,1fr)}.task-flow{grid-template-columns:repeat(3,minmax(0,1fr))}}

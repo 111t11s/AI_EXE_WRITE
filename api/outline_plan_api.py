@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import Field
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
@@ -19,14 +19,20 @@ from api.novel_tables import tables
 from api.novel_writing_api import create_characters, generate, task_project
 from api.novel_writing_store import next_volume_number
 from api.outline_plan import (brief_plot_progression, build_ledger, cast_context, cleanup_unbound_cast,
-                              compose_brief, expand_cast_slots, load_ledger_snapshot, load_plan_brief,
-                              match_unbound_cast_slots, merge_must_cast, outline_plan_metrics,
-                              save_cast_factions, save_ledger_snapshot, unbound_cast_characters,
-                              update_plan_brief)
+                              compose_brief, delete_plan_draft, expand_cast_slots, load_ledger_snapshot,
+                              load_plan_brief, load_plan_draft, match_unbound_cast_slots, merge_must_cast,
+                              outline_plan_metrics, save_cast_factions, save_ledger_snapshot,
+                              save_plan_draft, unbound_cast_characters, update_plan_brief)
 from api.ownership import require_resource
 from api.writing_schemas import SupportingCharacterRequest, WritingInput
 
 router = APIRouter(prefix="/writing", tags=["大纲规划"])
+
+
+class PlanDraftRequest(BaseModel):
+    volume_number: int = Field(default=0, ge=0, le=1000)
+    stage: str = Field(default="direction", max_length=20)
+    state: dict[str, object] = Field(default_factory=dict)
 
 
 class OutlinePlanRequest(WritingInput):
@@ -41,6 +47,7 @@ class OutlinePlanRequest(WritingInput):
     must_events: list[str] | None = None
     must_not: list[str] | None = None
     plant: list[dict[str, object]] | None = None
+    must_cast: list[dict[str, object]] | None = None
     consume_foreshadow_ids: list[int] = Field(default_factory=list, max_length=20)
 
 
@@ -85,28 +92,39 @@ async def outline_plan_metrics_api(project_id: int, user: CurrentAccount, engine
     return {"metrics": metrics}
 
 
-@router.post("/projects/{project_id}/outline-plan/directions", summary="生成本卷方向候选")
-async def outline_plan_directions(project_id: int, payload: OutlinePlanRequest,
-                                  user: CurrentAccount, engine: Database):
+@router.get("/projects/{project_id}/outline-plan/draft", summary="读取规划草稿")
+async def get_plan_draft(project_id: int, user: CurrentAccount, engine: Database,
+                         volume_number: int = Query(default=0, ge=0, le=1000)):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    number = await _target_volume(engine, project_id, volume_number)
+    draft = await run_in_threadpool(load_plan_draft, engine, project_id, number)
+    return {"volume_number": number, "draft": draft}
+
+
+@router.put("/projects/{project_id}/outline-plan/draft", summary="保存规划草稿")
+async def put_plan_draft(project_id: int, payload: PlanDraftRequest,
+                         user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     number = await _target_volume(engine, project_id, payload.volume_number)
-    ledger = await _ledger(engine, project_id, number)
-    await _remember_ledger(engine, project_id, number, ledger)
-    context = {
-        "ledger": ledger, "project": ledger["project"], "style": ledger["style"],
-        "world": ledger["world"], "request": _plan_request(payload, number),
-    }
-    result = await generate(agents.OUTLINE_DIRECTOR, context, payload)
-    return {"volume_number": number, "digest": result.digest,
-            "candidates": [candidate.model_dump() for candidate in result.candidates]}
+    stage = payload.stage if payload.stage in {"direction", "skeleton", "requirements", "brief", "done"} \
+        else "direction"
+    saved = await run_in_threadpool(save_plan_draft, engine, project_id, number, stage, payload.state)
+    return {"volume_number": number, "saved": saved, "stage": stage}
 
 
-@router.post("/projects/{project_id}/outline-plan/directions/regenerate",
-             summary="按自定义补充重新生成方向候选")
-async def outline_plan_regenerate(project_id: int, payload: OutlinePlanRequest,
-                                  user: CurrentAccount, engine: Database):
+@router.delete("/projects/{project_id}/outline-plan/draft", summary="删除规划草稿")
+async def remove_plan_draft(project_id: int, user: CurrentAccount, engine: Database,
+                            volume_number: int = Query(default=0, ge=0, le=1000)):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
-    if not payload.custom_text.strip() and not payload.rejected:
+    number = await _target_volume(engine, project_id, volume_number)
+    removed = await run_in_threadpool(delete_plan_draft, engine, project_id, number)
+    return {"volume_number": number, "removed": removed}
+
+
+async def run_directions(project_id: int, payload: OutlinePlanRequest, user: CurrentAccount, engine,
+                         regenerate: bool = False) -> dict:
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    if regenerate and not payload.custom_text.strip() and not payload.rejected:
         raise HTTPException(422, "请填写自定义补充，或标记不满意的候选")
     number = await _target_volume(engine, project_id, payload.volume_number)
     ledger = await _ledger(engine, project_id, number)
@@ -114,17 +132,16 @@ async def outline_plan_regenerate(project_id: int, payload: OutlinePlanRequest,
     context = {
         "ledger": ledger, "project": ledger["project"], "style": ledger["style"],
         "world": ledger["world"], "request": _plan_request(payload, number),
-        "mode": "regenerate",
     }
+    if regenerate:
+        context["mode"] = "regenerate"
     result = await generate(agents.OUTLINE_DIRECTOR, context, payload)
     return {"volume_number": number, "digest": result.digest,
-            "candidates": [candidate.model_dump() for candidate in result.candidates]}
+            "candidates": [candidate.model_dump() for candidate in result.candidates],
+            "plan": {"volume_number": number, "stage": "direction", "target_word_min": payload.target_word_min, "target_word_max": payload.target_word_max}}
 
 
-@router.post("/projects/{project_id}/outline-plan/directions/adopt",
-             summary="把用户自定义方向整理成候选")
-async def outline_plan_adopt(project_id: int, payload: OutlinePlanRequest,
-                             user: CurrentAccount, engine: Database):
+async def run_adopt(project_id: int, payload: OutlinePlanRequest, user: CurrentAccount, engine) -> dict:
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     if not payload.custom_text.strip():
         raise HTTPException(422, "请填写自定义方向")
@@ -132,12 +149,11 @@ async def outline_plan_adopt(project_id: int, payload: OutlinePlanRequest,
     ledger = await _ledger(engine, project_id, number)
     context = {"ledger": ledger, "request": {"custom_text": payload.custom_text.strip(), "volume_number": number}}
     result = await generate(agents.OUTLINE_DIRECTION_ADOPT, context, payload)
-    return {"volume_number": number, "direction": result.model_dump()}
+    return {"volume_number": number, "direction": result.model_dump(),
+            "plan": {"volume_number": number, "stage": "direction", "target_word_min": payload.target_word_min, "target_word_max": payload.target_word_max}}
 
 
-@router.post("/projects/{project_id}/outline-plan/skeleton", summary="把选定方向拆成阶段骨架")
-async def outline_plan_skeleton(project_id: int, payload: OutlinePlanRequest,
-                                user: CurrentAccount, engine: Database):
+async def run_skeleton(project_id: int, payload: OutlinePlanRequest, user: CurrentAccount, engine) -> dict:
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     direction = payload.direction or {}
     if not direction.get("headline") or not direction.get("main_conflict"):
@@ -150,13 +166,11 @@ async def outline_plan_skeleton(project_id: int, payload: OutlinePlanRequest,
                     "feedback": payload.custom_text},
     }
     result = await generate(agents.OUTLINE_SKELETON, context, payload)
-    return {"volume_number": number, "skeleton": result.model_dump()}
+    return {"volume_number": number, "skeleton": result.model_dump(), "direction": direction,
+            "plan": {"volume_number": number, "stage": "skeleton", "target_word_min": payload.target_word_min, "target_word_max": payload.target_word_max}}
 
 
-@router.post("/projects/{project_id}/outline-plan/requirements",
-             summary="按骨架列出本卷角色与势力需求")
-async def outline_plan_requirements(project_id: int, payload: OutlinePlanRequest,
-                                    user: CurrentAccount, engine: Database):
+async def run_requirements(project_id: int, payload: OutlinePlanRequest, user: CurrentAccount, engine) -> dict:
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     direction = payload.direction or {}
     skeleton = payload.skeleton or {}
@@ -169,12 +183,12 @@ async def outline_plan_requirements(project_id: int, payload: OutlinePlanRequest
         "request": {"volume_number": number, "instruction": payload.instruction},
     }
     result = await generate(agents.OUTLINE_REQUIREMENTS, context, payload)
-    return {"volume_number": number, "requirements": result.model_dump()}
+    return {"volume_number": number, "requirements": result.model_dump(),
+            "direction": direction, "skeleton": skeleton,
+            "plan": {"volume_number": number, "stage": "requirements", "target_word_min": payload.target_word_min, "target_word_max": payload.target_word_max}}
 
 
-@router.post("/projects/{project_id}/outline-plan/brief", summary="汇总并返回规划简报")
-async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
-                             user: CurrentAccount, engine: Database):
+async def run_brief(project_id: int, payload: OutlinePlanRequest, user: CurrentAccount, engine) -> dict:
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     direction = payload.direction or {}
     skeleton = payload.skeleton or {}
@@ -189,7 +203,125 @@ async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
         requirements=payload.requirements,
         plant=payload.plant,
     )
-    return {"volume_number": number, "brief": brief, "plot_progression": brief_plot_progression(brief)}
+    if payload.must_cast:
+        brief["must_cast"] = payload.must_cast[:8]
+    return {"volume_number": number, "brief": brief, "plot_progression": brief_plot_progression(brief),
+            "direction": direction, "skeleton": skeleton, "requirements": payload.requirements or {},
+            "must_cast": payload.must_cast or [],
+            "plan": {"volume_number": number, "stage": "brief",
+                     "target_word_min": payload.target_word_min,
+                     "target_word_max": payload.target_word_max}}
+
+
+@router.post("/projects/{project_id}/outline-plan/directions", summary="生成本卷方向候选")
+async def outline_plan_directions(project_id: int, payload: OutlinePlanRequest,
+                                  user: CurrentAccount, engine: Database):
+    return await run_directions(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline-plan/directions/regenerate",
+             summary="按自定义补充重新生成方向候选")
+async def outline_plan_regenerate(project_id: int, payload: OutlinePlanRequest,
+                                  user: CurrentAccount, engine: Database):
+    return await run_directions(project_id, payload, user, engine, regenerate=True)
+
+
+@router.post("/projects/{project_id}/outline-plan/directions/adopt",
+             summary="把用户自定义方向整理成候选")
+async def outline_plan_adopt(project_id: int, payload: OutlinePlanRequest,
+                             user: CurrentAccount, engine: Database):
+    return await run_adopt(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline-plan/skeleton", summary="把选定方向拆成阶段骨架")
+async def outline_plan_skeleton(project_id: int, payload: OutlinePlanRequest,
+                                user: CurrentAccount, engine: Database):
+    return await run_skeleton(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline-plan/requirements",
+             summary="按骨架列出本卷角色与势力需求")
+async def outline_plan_requirements(project_id: int, payload: OutlinePlanRequest,
+                                    user: CurrentAccount, engine: Database):
+    return await run_requirements(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline-plan/brief", summary="汇总并返回规划简报")
+async def outline_plan_brief(project_id: int, payload: OutlinePlanRequest,
+                             user: CurrentAccount, engine: Database):
+    return await run_brief(project_id, payload, user, engine)
+
+
+@router.post("/projects/{project_id}/outline-plan/directions/tasks", status_code=202,
+             summary="生成本卷方向候选（任务）")
+async def start_directions(project_id: int, payload: OutlinePlanRequest,
+                           user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_directions",
+        key=f"outline-directions:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 方向", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_directions(project_id, payload, user, engine)).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/directions/regenerate/tasks", status_code=202,
+             summary="按补充重新生成方向候选（任务）")
+async def start_regenerate(project_id: int, payload: OutlinePlanRequest,
+                           user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_directions",
+        key=f"outline-directions:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 方向重生成", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_directions(project_id, payload, user, engine, regenerate=True)).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/directions/adopt/tasks", status_code=202,
+             summary="把自定义方向整理成候选（任务）")
+async def start_adopt(project_id: int, payload: OutlinePlanRequest,
+                      user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_adopt",
+        key=f"outline-adopt:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 自定义方向", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_adopt(project_id, payload, user, engine)).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/skeleton/tasks", status_code=202,
+             summary="把选定方向拆成阶段骨架（任务）")
+async def start_skeleton(project_id: int, payload: OutlinePlanRequest,
+                         user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_skeleton",
+        key=f"outline-skeleton:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 骨架", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_skeleton(project_id, payload, user, engine)).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/requirements/tasks", status_code=202,
+             summary="按骨架列出角色与势力需求（任务）")
+async def start_requirements(project_id: int, payload: OutlinePlanRequest,
+                             user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_requirements",
+        key=f"outline-requirements:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 需求单", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_requirements(project_id, payload, user, engine)).summary()
+
+
+@router.post("/projects/{project_id}/outline-plan/brief/tasks", status_code=202,
+             summary="汇总规划简报（任务）")
+async def start_brief(project_id: int, payload: OutlinePlanRequest,
+                      user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return generation_jobs.store.start(
+        account_id=user.id, kind="outline_brief",
+        key=f"outline-brief:{project_id}:{payload.volume_number}",
+        title="规划本卷 · 简报", project_id=project_id, resource_id=project_id,
+        operation=lambda: run_brief(project_id, payload, user, engine)).summary()
 
 
 class CastTaskRequest(WritingInput):

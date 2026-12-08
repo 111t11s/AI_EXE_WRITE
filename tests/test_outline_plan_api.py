@@ -88,5 +88,83 @@ def test_outline_plan_endpoints_require_owner(novel):
     assert client_get_status(novel, f"{base}/metrics", headers) == 404
 
 
+def test_plan_draft_roundtrip(novel):
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    project = novel["project"]
+    base = f"/api/v1/writing/projects/{project}/outline-plan"
+    payload = {"volume_number": 2, "stage": "skeleton",
+               "state": {"volumeNumber": 2, "min": 12000, "skeleton": {"theme": "验证"}}}
+    saved = client.put(f"{base}/draft", json=payload, headers=headers)
+    assert saved.status_code == 200 and saved.json()["saved"] is True
+    loaded = client.get(f"{base}/draft", params={"volume_number": 2}, headers=headers)
+    assert loaded.json()["draft"]["stage"] == "skeleton"
+    assert loaded.json()["draft"]["state"]["skeleton"]["theme"] == "验证"
+    removed = client.delete(f"{base}/draft", params={"volume_number": 2}, headers=headers)
+    assert removed.status_code == 200 and removed.json()["removed"] is True
+    assert client.get(f"{base}/draft", params={"volume_number": 2}, headers=headers).json()["draft"] is None
+
+
+def test_plan_directions_task_runs_in_background(novel, monkeypatch):
+    import time
+
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    project = novel["project"]
+    direction = DirectionCandidate(id="A", function="兑现", headline="验证灵脉",
+                                   main_conflict="宗门阻止", key_events=["当众施术"])
+
+    def fake_generate(role, context, profile=None):
+        if role is agents.OUTLINE_DIRECTOR:
+            return DirectionCandidates(digest="任务测试", candidates=[direction])
+        raise AssertionError(f"未预期的角色：{role.title}")
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = client.post(f"/api/v1/writing/projects/{project}/outline-plan/directions/tasks",
+                           json={"volume_number": 2}, headers=headers)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    detail = None
+    for _ in range(80):
+        detail = client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
+        if detail["status"] in {"completed", "failed"}:
+            break
+        time.sleep(0.05)
+    assert detail and detail["status"] == "completed", detail
+    assert detail["kind"] == "outline_directions"
+    assert detail["result"]["candidates"][0]["id"] == "A"
+
+
+def test_plan_brief_task_keeps_must_cast(novel):
+    import time
+
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    project = novel["project"]
+    base = f"/api/v1/writing/projects/{project}/outline-plan"
+    payload = {
+        "volume_number": 2,
+        "direction": {"id": "A", "function": "兑现", "headline": "验证灵脉", "main_conflict": "宗门阻止"},
+        "skeleton": {"function": "兑现", "theme": "验证灵脉", "stages": [
+            {"index": 1, "goal": "试探", "obstacle": "宗门", "result": "成功"}]},
+        "requirements": {"characters": [
+            {"slot": "反派", "count": 1, "function": "压制验证", "stages": [1]}], "factions": []},
+        "must_cast": [{"character_id": 9, "name": "沈青", "role": "反派", "stages": [1]}],
+        "target_word_min": 12000, "target_word_max": 16000,
+    }
+    response = client.post(f"{base}/brief/tasks", json=payload, headers=headers)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    detail = None
+    for _ in range(80):
+        detail = client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
+        if detail["status"] in {"completed", "failed"}:
+            break
+        time.sleep(0.05)
+    assert detail and detail["status"] == "completed", detail
+    assert detail["result"]["brief"]["must_cast"][0]["name"] == "沈青"
+    assert detail["result"]["plan"]["stage"] == "brief"
+
+
 def client_get_status(novel, url, headers):
     return novel["client"].get(url, headers=headers).status_code

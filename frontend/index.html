@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=cleanup-20261208">
-  <script src="/runtime-config.js?v=cleanup-20261208"></script>
+  <link rel="stylesheet" href="/workbench.css?v=plan-tasks-20261208">
+  <script src="/runtime-config.js?v=plan-tasks-20261208"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=cleanup-20261208",
-      "/api-client.js": "/api-client.js?v=cleanup-20261208",
-      "/generation-stream.js": "/generation-stream.js?v=cleanup-20261208"
+      "/workbench.js": "/workbench.js?v=plan-tasks-20261208",
+      "/api-client.js": "/api-client.js?v=plan-tasks-20261208",
+      "/generation-stream.js": "/generation-stream.js?v=plan-tasks-20261208"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=cleanup-20261208"></script>
+  <script defer src="/bootstrap.js?v=plan-tasks-20261208"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -57,17 +57,29 @@
       <section class="task-progress-page" id="task-progress-page" aria-labelledby="task-progress-title" hidden>
         <header class="panel-head"><div><p class="eyebrow">生成进度</p><h1 id="task-progress-title">正在打开任务…</h1><p class="muted" id="task-progress-description"></p></div><button class="button secondary" type="button" id="back-to-tasks">返回任务列表</button></header>
         <p class="muted">离开此页面后任务仍会继续，可随时回来查看。</p>
-        <section class="generation-stream" id="task-progress-stream" aria-label="实时生成内容">
-          <div class="generation-head"><strong>实时生成</strong><span class="muted" role="status"></span></div>
-          <details class="generation-thinking" hidden open><summary>模型思考</summary><pre tabindex="0" aria-label="模型思考过程"></pre></details>
-          <pre class="generation-output" tabindex="0" aria-label="模型正在生成的内容"></pre>
-        </section>
-        <section class="task-children" id="task-children" aria-label="子任务进度" hidden>
-          <div class="task-children-head"><h2>子任务</h2><span class="muted" id="task-children-note"></span></div>
-          <div id="task-children-list"></div>
-        </section>
-        <div class="actions progress-actions"><button class="button secondary" type="button" id="reconnect-progress" hidden>重新连接进度</button></div>
-        <div class="stack" id="task-progress-result"></div>
+        <div class="task-progress-grid">
+          <aside class="task-flow" id="task-flow" hidden>
+            <section class="task-flow-card">
+              <h2>任务流程</h2>
+              <ol class="task-flow-list" id="task-flow-list"></ol>
+            </section>
+            <section class="task-flow-card"><h2>当前任务</h2><p id="task-current">—</p></section>
+            <section class="task-flow-card"><h2>下一任务</h2><p id="task-next">—</p></section>
+          </aside>
+          <div class="task-progress-main">
+            <section class="generation-stream" id="task-progress-stream" aria-label="实时生成内容">
+              <div class="generation-head"><strong>模型思考内容</strong><button class="button ghost" type="button" id="toggle-thinking">收起</button><span class="muted" role="status"></span></div>
+              <details class="generation-thinking" hidden open><summary>模型思考</summary><pre tabindex="0" aria-label="模型思考过程"></pre></details>
+              <pre class="generation-output" tabindex="0" aria-label="模型正在生成的内容"></pre>
+            </section>
+            <section class="task-children" id="task-children" aria-label="子任务进度" hidden>
+              <div class="task-children-head"><h2>子任务</h2><span class="muted" id="task-children-note"></span></div>
+              <div id="task-children-list"></div>
+            </section>
+            <div class="actions progress-actions"><button class="button secondary" type="button" id="reconnect-progress" hidden>重新连接进度</button></div>
+            <div class="stack" id="task-progress-result"></div>
+          </div>
+        </div>
       </section>
       <div id="view" aria-busy="true"><section class="panel empty"><h1>正在打开书架</h1><p>正在加载可用的小说项目。</p></section></div>
     </main>

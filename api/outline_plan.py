@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 import re
 
-from sqlalchemy import delete, insert, inspect, select, update
+from sqlalchemy import delete, func, insert, inspect, select, update
 
 from agents.writing_agents import compact_style_baseline
 from api.database import transaction
@@ -19,6 +19,7 @@ from db.chapter_characters import chapter_character
 from db.character_progress import character_progress
 from db.foreshadows import foreshadow
 from db.outline_ledger import outline_ledger
+from db.outline_plan_draft import outline_plan_draft
 
 logger = get_logger("outline_plan")
 
@@ -520,6 +521,60 @@ def outline_plan_metrics(engine, project_id: int) -> dict:
     if metrics["stage_expected"]:
         metrics["stage_coverage"] = round(metrics["stage_covered"] / metrics["stage_expected"], 3)
     return metrics
+
+
+def load_plan_draft(engine, project_id: int, volume_number: int) -> dict | None:
+    """读取规划草稿；表不存在或没有草稿时返回 None。"""
+    try:
+        with transaction(engine) as connection:
+            row = connection.execute(select(
+                outline_plan_draft.c.stage, outline_plan_draft.c.state,
+                outline_plan_draft.c.updated_at).where(
+                outline_plan_draft.c.project_id == project_id,
+                outline_plan_draft.c.volume_number == int(volume_number))).mappings().one_or_none()
+    except Exception as exc:
+        logger.warning("读取规划草稿失败：异常类型=%s", type(exc).__name__)
+        return None
+    if row is None:
+        return None
+    state = _json_value(row["state"]) if isinstance(row["state"], str) else row["state"]
+    updated = row["updated_at"]
+    return {"stage": row["stage"], "state": state if isinstance(state, dict) else {},
+            "updated_at": updated.isoformat() if hasattr(updated, "isoformat") else str(updated or "")}
+
+
+def save_plan_draft(engine, project_id: int, volume_number: int, stage: str, state: dict) -> bool:
+    """按 (项目, 卷号) 覆盖保存规划草稿；表不存在时静默跳过。"""
+    volume_number = int(volume_number)
+    try:
+        with transaction(engine) as connection:
+            existing = connection.scalar(select(outline_plan_draft.c.id).where(
+                outline_plan_draft.c.project_id == project_id,
+                outline_plan_draft.c.volume_number == volume_number))
+            if existing is None:
+                connection.execute(insert(outline_plan_draft).values(
+                    project_id=project_id, volume_number=volume_number, stage=stage, state=state))
+            else:
+                connection.execute(update(outline_plan_draft).where(
+                    outline_plan_draft.c.id == existing).values(stage=stage, state=state,
+                                                                updated_at=func.current_timestamp()))
+    except Exception as exc:
+        logger.warning("保存规划草稿失败：异常类型=%s", type(exc).__name__)
+        return False
+    return True
+
+
+def delete_plan_draft(engine, project_id: int, volume_number: int) -> bool:
+    """删除某卷规划草稿；表不存在时静默跳过。"""
+    try:
+        with transaction(engine) as connection:
+            connection.execute(delete(outline_plan_draft).where(
+                outline_plan_draft.c.project_id == project_id,
+                outline_plan_draft.c.volume_number == int(volume_number)))
+    except Exception as exc:
+        logger.warning("删除规划草稿失败：异常类型=%s", type(exc).__name__)
+        return False
+    return True
 
 
 def cast_context(engine, project_id: int) -> dict:

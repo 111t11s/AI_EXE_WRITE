@@ -156,12 +156,22 @@ async function api(path, {method = 'GET', data, filters} = {}) {
 const post = (path, data = {}) => api(path, {method: 'POST', data});
 
 const progressGeneration = createGenerationView($('task-progress-stream'));
+$('toggle-thinking')?.addEventListener('click', () => {
+  const details = document.querySelector('#task-progress-stream .generation-thinking');
+  if (!details || details.hidden) {
+    notify('本次没有收到模型思考内容。');
+    return;
+  }
+  details.open = !details.open;
+  $('toggle-thinking').textContent = details.open ? '收起' : '展开';
+});
 const jobStatuses = {running: '生成中', completed: '已完成', failed: '未完成'};
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
+      : ['outline_directions', 'outline_adopt', 'outline_skeleton', 'outline_requirements', 'outline_brief'].includes(kind) ? 'outline'
       : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'humanize_batch', 'health_fix'].includes(kind) ? 'draft' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
@@ -975,7 +985,220 @@ function briefCheckText(check) {
   return parts.join('；');
 }
 
+const PLAN_FLOW = [
+  {id: 'direction', label: '方向', kinds: ['outline_directions', 'outline_adopt']},
+  {id: 'skeleton', label: '骨架', kinds: ['outline_skeleton']},
+  {id: 'requirements', label: '需求单', kinds: ['outline_requirements']},
+  {id: 'brief', label: '简报', kinds: ['outline_brief']},
+  {id: 'outline', label: '大纲', kinds: ['outline']},
+];
+const PLAN_TASK_KINDS = ['outline_directions', 'outline_adopt', 'outline_skeleton', 'outline_requirements',
+  'outline_brief'];
+const PLAN_TASK_STAGE = {outline_directions: 'direction', outline_adopt: 'direction',
+  outline_skeleton: 'skeleton', outline_requirements: 'requirements', outline_brief: 'brief'};
+
+function planFlowIndex(kind) {
+  return PLAN_FLOW.findIndex(step => step.kinds.includes(kind));
+}
+
+function renderTaskFlow(job) {
+  const flow = $('task-flow');
+  if (!flow) return;
+  const index = planFlowIndex(job?.kind);
+  if (index < 0) {
+    flow.hidden = true;
+    return;
+  }
+  flow.hidden = false;
+  $('task-flow-list').replaceChildren(...PLAN_FLOW.map((step, position) => element('li', {
+    class: position === index ? 'active' : (position < index ? 'done' : ''),
+  }, step.label)));
+  $('task-current').textContent = `${PLAN_FLOW[index].label} · ${jobStatuses[job.status] || '进行中'}`;
+  const next = PLAN_FLOW[index + 1];
+  $('task-next').textContent = next ? next.label : '完成';
+}
+
+function planTaskProject(job) {
+  return job.project_id || job.resource_id;
+}
+
+function planTaskState(job, result) {
+  const projectId = planTaskProject(job);
+  const base = outlinePlanDraft?.projectId === projectId ? outlinePlanDraft : {};
+  const meta = result?.plan || {};
+  const state = {...base, projectId,
+    volumeNumber: result?.volume_number || base.volumeNumber || meta.volume_number || 0,
+    min: meta.target_word_min || base.min, max: meta.target_word_max || base.max};
+  if (result?.candidates) state.candidates = result.candidates;
+  if (result?.direction) state.direction = result.direction;
+  if (result?.skeleton) state.skeleton = result.skeleton;
+  if (result?.requirements) state.requirements = result.requirements;
+  if (result?.brief) {
+    state.brief = result.brief;
+    state.plot_progression = result.plot_progression || '';
+  }
+  if (result?.must_cast) state.must_cast = result.must_cast;
+  return state;
+}
+
+async function savePlanDraftFromJob(job, result) {
+  const state = planTaskState(job, result);
+  const stage = PLAN_TASK_STAGE[job.kind] || 'direction';
+  const volume = result?.volume_number || state.volumeNumber || 0;
+  try {
+    const saved = await post(`/writing/projects/${planTaskProject(job)}/outline-plan/draft`, {
+      volume_number: volume, stage, state});
+    if (!saved.saved) {
+      notify('草稿表还没有创建，请先执行 deployment/outline-plan-draft.sql。', 'error');
+      return;
+    }
+    outlinePlanDraft = state;
+    notify('规划草稿已保存，可随时继续。');
+  } catch (error) {
+    notify(`草稿保存失败：${error.message}`, 'error');
+  }
+}
+
+function downloadJobResult(job, result) {
+  const payload = JSON.stringify({kind: job.kind, title: job.title, result}, null, 2);
+  const url = URL.createObjectURL(new Blob([payload], {type: 'application/json;charset=utf-8'}));
+  const link = element('a', {href: url, download: `${job.kind || 'result'}-${job.id}.json`});
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function startPlanTask(path, payload, title) {
+  action.close();
+  setBusy(`正在提交${title}任务…`);
+  try {
+    const request = {...payload, thinking: state.thinking};
+    state.lastTask = {path, payload: request};
+    const job = await post(path, request);
+    recordJob(job);
+    if (title === '大纲生成') state.planOutlineJob = job.id;
+    notify(`${title}已提交，可在任务中心查看进度。`);
+    await openProgress(job.id);
+  } catch (error) {
+    notify(`${title}提交失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
+async function adoptPlanCandidate(job, result, candidate) {
+  const state = planTaskState(job, result);
+  state.direction = candidate;
+  outlinePlanDraft = state;
+  await savePlanDraftFromJob(job, {...result, direction: candidate});
+  await startPlanTask(`/writing/projects/${state.projectId}/outline-plan/skeleton/tasks`, {
+    volume_number: state.volumeNumber, target_word_min: state.min, target_word_max: state.max,
+    direction: candidate, ...(state.model ? {model: state.model} : {}),
+  }, '骨架生成');
+}
+
+function customPlanDirection(job, result) {
+  openAction({
+    title: '自定义方向',
+    description: '写下你想走的方向，AI 会整理成可用的方向卡，再据此生成骨架。',
+    submit: '整理方向',
+    fields: [{name: 'custom_text', label: '自定义方向', type: 'textarea', maxlength: 3000, rows: 3,
+      placeholder: '例如：我想让主角这次先输一次，代价是失去一个盟友'}],
+    send: async data => {
+      if (!data.custom_text.trim()) throw new Error('请填写自定义方向');
+      const state = planTaskState(job, result);
+      await startPlanTask(`/writing/projects/${state.projectId}/outline-plan/directions/adopt/tasks`, {
+        volume_number: state.volumeNumber, target_word_min: state.min, target_word_max: state.max,
+        custom_text: data.custom_text.trim(), ...(state.model ? {model: state.model} : {}),
+      }, '自定义方向整理');
+      return {};
+    },
+    success: () => ' ',
+    after: () => {},
+  });
+}
+
+function continuePlanSkeleton(job, result) {
+  const state = planTaskState(job, result);
+  outlinePlanDraft = {...state, skeleton: result.skeleton, direction: result.direction};
+  outlineSkeletonDialog();
+}
+
+function continuePlanRequirements(job, result) {
+  const state = planTaskState(job, result);
+  outlinePlanDraft = {...state, requirements: result.requirements};
+  outlineRequirementsDialog();
+}
+
+function continuePlanBrief(job, result) {
+  const state = planTaskState(job, result);
+  const mustCast = result.must_cast || [];
+  outlinePlanDraft = {...state, brief: result.brief, must_cast: mustCast,
+    precast: mustCast.map(item => ({character_id: item.character_id, name: item.name, role: item.role}))};
+  outlineBriefDialog();
+}
+
+function planResultBody(job, result) {
+  if (job.kind === 'outline_directions' || job.kind === 'outline_adopt') {
+    const candidates = result?.candidates || (result?.direction ? [result.direction] : []);
+    return [
+      ...candidates.map((candidate, index) => element('section', {class: 'outline-plan-card'},
+        element('div', {class: 'hero-meta'}, pill(candidate.function || '方向'), pill(`候选 ${index + 1}`)),
+        element('strong', {}, candidate.headline || '未命名方向'),
+        prose(candidate.main_conflict || ''),
+        (candidate.basis || []).length
+          ? muted(candidate.basis.map(item => `${item.dimension}：${item.detail}`).join('；')) : null,
+        candidate.risk ? muted(`风险：${candidate.risk}`) : null,
+        actions(button('采用此方向并生成骨架', () => void adoptPlanCandidate(job, result, candidate), 'primary')))),
+      actions(button('自定义方向', () => customPlanDirection(job, result), 'secondary')),
+    ];
+  }
+  if (job.kind === 'outline_skeleton') {
+    const skeleton = result?.skeleton || {};
+    return [
+      prose(skeleton.theme || ''),
+      ...(skeleton.stages || []).map(stage => prose(
+        `阶段 ${stage.index}：${stage.goal} → ${stage.obstacle} → ${stage.result}`)),
+      actions(button('编辑骨架并继续', () => continuePlanSkeleton(job, result), 'primary')),
+    ];
+  }
+  if (job.kind === 'outline_requirements') {
+    const requirements = result?.requirements || {};
+    return [
+      ...(requirements.characters || []).map(slot => prose(
+        `${slot.slot} × ${slot.count}：${slot.function || '未写作用'}`)),
+      ...(requirements.factions || []).map(item => prose(
+        `${item.mode === 'new' ? '新建' : '复用'}势力：${item.name || ''}`)),
+      actions(button('编辑需求单并继续', () => continuePlanRequirements(job, result), 'primary')),
+    ];
+  }
+  const brief = result?.brief || {};
+  return [
+    prose(`${brief.function || ''}：${brief.theme || ''}`),
+    ...(brief.stages || []).map(stage => prose(`阶段 ${stage.index}：${stage.goal} → ${stage.result}`)),
+    brief.must_cast?.length ? muted(`必出场角色：${brief.must_cast.map(item => item.name).join('、')}`) : null,
+    actions(button('确认并生成大纲', () => continuePlanBrief(job, result), 'primary')),
+  ];
+}
+
+function renderPlanTaskResult(job, result) {
+  const content = [panel('最终生成结果', stack(
+    ...planResultBody(job, result),
+    actions(
+      button('保存草稿', () => void savePlanDraftFromJob(job, result), 'secondary'),
+      button('下载结果', () => downloadJobResult(job, result), 'secondary'))))];
+  const thinking = String(job?.thinking || '').trim();
+  if (thinking) content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinking)));
+  $('task-progress-result').replaceChildren(...content);
+}
+
 function renderTaskResult(job, result) {
+  if (PLAN_TASK_KINDS.includes(job.kind)) {
+    consistencyProgress = null;
+    renderPlanTaskResult(job, result);
+    return;
+  }
   consistencyProgress = job.kind === 'consistency' ? {job, result} : null;
   if (job.kind === 'draft') state.reviews.delete(job.resource_id);
   const content = [];
@@ -1337,6 +1560,7 @@ async function openProgress(id) {
   let job = jobList.find(item => item.id === id) || {id};
   $('task-progress-title').textContent = job.title || '正在打开任务…';
   $('task-progress-description').textContent = '正在连接进度…';
+  renderTaskFlow(job);
   $('task-progress-result').replaceChildren();
   $('task-children').hidden = true;
   $('task-children-list').replaceChildren();
@@ -1352,6 +1576,7 @@ async function openProgress(id) {
         job = data;
         $('task-progress-title').textContent = data.title;
         $('task-progress-description').textContent = `${jobStatuses[data.status]} · ${new Date(data.created_at).toLocaleString()}`;
+        renderTaskFlow(data);
       }
       progressGeneration.event(event, data);
     }, {signal: controller.signal});
@@ -1366,8 +1591,18 @@ async function openProgress(id) {
     // 补拉详情：思考内容只存在任务详情里，列表里没有。
     let detail = null;
     try { detail = await api(`/generation-jobs/${id}`); } catch { /* 拉不到就用流里的信息 */ }
-    renderTaskResult({...job, status: (detail && detail.status) || job.status || 'completed',
-      thinking: (detail && detail.thinking) || job.thinking || ''}, result);
+    const finished = {...job, status: (detail && detail.status) || job.status || 'completed',
+      thinking: (detail && detail.thinking) || job.thinking || ''};
+    renderTaskFlow(finished);
+    if (finished.kind === 'outline' && state.planOutlineJob === finished.id
+        && outlinePlanDraft?.projectId === planTaskProject(finished)) {
+      const volume = outlinePlanDraft.volumeNumber;
+      outlinePlanDraft = null;
+      state.planOutlineJob = null;
+      void api(`/writing/projects/${planTaskProject(finished)}/outline-plan/draft`,
+        {method: 'DELETE', filters: {volume_number: volume}}).catch(() => {});
+    }
+    renderTaskResult(finished, result);
     void loadJobs();
   } catch (error) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
@@ -4820,25 +5055,20 @@ function outlineDirectionDialog() {
       plan.max = Number(data.target_word_max) || plan.max;
       const base = {volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
         ...(state.modelChoice ? {model: state.modelChoice} : {})};
-      let direction;
       if (data.direction_id === 'custom') {
         if (!data.custom_text.trim()) throw new Error('请选择候选方向，或写下你的方向');
-        direction = (await post(`/writing/projects/${plan.projectId}/outline-plan/directions/adopt`,
-          {...base, custom_text: data.custom_text.trim()})).direction;
-      } else {
-        direction = candidates.find(item => item.id === data.direction_id) || candidates[0];
+        await startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/directions/adopt/tasks`,
+          {...base, custom_text: data.custom_text.trim()}, '自定义方向整理');
+        return {};
       }
-      const skeleton = (await post(`/writing/projects/${plan.projectId}/outline-plan/skeleton`,
-        {...base, direction})).skeleton;
-      return {direction, skeleton};
+      const direction = candidates.find(item => item.id === data.direction_id) || candidates[0];
+      plan.direction = direction;
+      await startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/skeleton/tasks`,
+        {...base, direction}, '骨架生成');
+      return {};
     },
-    success: () => '方向已确认，骨架已生成。',
-    after: receipt => {
-      plan.direction = receipt.direction;
-      plan.skeleton = receipt.skeleton;
-      setBusy();
-      outlineSkeletonDialog();
-    },
+    success: () => ' ',
+    after: () => {},
   });
 }
 
@@ -4849,24 +5079,22 @@ async function regenerateOutlineDirections() {
   const min = Number(document.querySelector('#action-fields [name=target_word_min]')?.value) || plan.min;
   const max = Number(document.querySelector('#action-fields [name=target_word_max]')?.value) || plan.max;
   action.close();
-  setBusy('正在按你的补充重新生成方向…');
+  setBusy('正在提交方向重生成任务…');
   try {
-    const data = await post(`/writing/projects/${plan.projectId}/outline-plan/directions/regenerate`, {
+    const job = await post(`/writing/projects/${plan.projectId}/outline-plan/directions/regenerate/tasks`, {
       volume_number: plan.volumeNumber, target_word_min: min, target_word_max: max,
       custom_text: custom, rejected: (plan.candidates || []).map(item => item.headline),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
-    plan.candidates = data.candidates;
-    plan.digest = data.digest;
+    recordJob(job);
     plan.min = min;
     plan.max = max;
+    await openProgress(job.id);
   } catch (error) {
-    notify(`方向生成失败：${error.message}`, 'error');
+    notify(`方向重生成提交失败：${error.message}`, 'error');
   } finally {
     setBusy();
-    render();
   }
-  if (plan.candidates?.length) outlineDirectionDialog();
 }
 
 function outlineSkeletonDialog() {
@@ -4915,20 +5143,16 @@ function outlineSkeletonDialog() {
       actions(button('按补充要求重新生成骨架', regenerateOutlineSkeleton, 'secondary'))),
     send: async data => {
       const edited = collect(data);
+      plan.skeleton = edited;
       const model = state.modelChoice ? {model: state.modelChoice} : {};
-      const requirements = await post(`/writing/projects/${plan.projectId}/outline-plan/requirements`, {
+      await startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/requirements/tasks`, {
         volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
         direction: plan.direction, skeleton: edited, ...model,
-      });
-      return {skeleton: edited, requirements: requirements.requirements || {}};
+      }, '需求单生成');
+      return {};
     },
-    success: () => '骨架已确认。',
-    after: receipt => {
-      plan.skeleton = receipt.skeleton;
-      plan.requirements = receipt.requirements || {characters: [], factions: []};
-      setBusy();
-      outlineRequirementsDialog();
-    },
+    success: () => ' ',
+    after: () => {},
   });
 }
 
@@ -4937,20 +5161,19 @@ async function regenerateOutlineSkeleton() {
   if (!plan?.direction) return;
   const feedback = document.querySelector('#action-fields [name=feedback]')?.value || '';
   action.close();
-  setBusy('正在重新生成骨架…');
+  setBusy('正在提交骨架重生成任务…');
   try {
-    const result = await post(`/writing/projects/${plan.projectId}/outline-plan/skeleton`, {
+    const job = await post(`/writing/projects/${plan.projectId}/outline-plan/skeleton/tasks`, {
       volume_number: plan.volumeNumber, direction: plan.direction, custom_text: feedback,
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
-    plan.skeleton = result.skeleton;
+    recordJob(job);
+    await openProgress(job.id);
   } catch (error) {
-    notify(`骨架生成失败：${error.message}`, 'error');
+    notify(`骨架重生成提交失败：${error.message}`, 'error');
   } finally {
     setBusy();
-    render();
   }
-  outlineSkeletonDialog();
 }
 
 function outlinePlanPrecastPanel(rows) {
@@ -5123,23 +5346,18 @@ async function outlineRequirementsDialog() {
           }
         }
       }
-      setBusy('正在生成规划简报…');
-      const result = await post(`/writing/projects/${plan.projectId}/outline-plan/brief`, {
+      plan.requirements = edited;
+      plan.must_cast = mustCast;
+      plan.precast = precast;
+      await startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/brief/tasks`, {
         volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
-        direction: plan.direction, skeleton: plan.skeleton, requirements: edited, ...model,
-      });
-      return {requirements: edited, brief: {...result.brief, must_cast: mustCast},
-        plot_progression: result.plot_progression, precast};
+        direction: plan.direction, skeleton: plan.skeleton, requirements: edited,
+        must_cast: mustCast, ...model,
+      }, '简报生成');
+      return {};
     },
-    success: () => '需求单已确认，简报已生成。',
-    after: receipt => {
-      plan.requirements = receipt.requirements;
-      plan.brief = receipt.brief;
-      plan.plot_progression = receipt.plot_progression;
-      plan.precast = receipt.precast || [];
-      setBusy();
-      outlineBriefDialog();
-    },
+    success: () => ' ',
+    after: () => {},
   });
 }
 
@@ -5180,7 +5398,7 @@ function outlineBriefDialog() {
       outlinePlanRequirementsPanel(plan.requirements),
       outlinePlanPrecastPanel(plan.precast),
       muted(`字数区间：${plan.min}—${plan.max} 字`)),
-    payload: data => {
+    send: async data => {
       const consume = (plan.ledger?.open_items || [])
         .filter(item => item.id && data[`foreshadow_${item.id}`])
         .map(item => Number(item.id));
@@ -5194,7 +5412,7 @@ function outlineBriefDialog() {
         stages: parseRequirementStages(data[`mustcast_${item.character_id}`]
           ?? (item.stages || []).join(',')),
       }));
-      return {
+      const payload = {
         volume_number: plan.volumeNumber,
         target_word_min: plan.min,
         target_word_max: plan.max,
@@ -5211,39 +5429,101 @@ function outlineBriefDialog() {
         },
         ...(state.modelChoice ? {model: state.modelChoice} : {}),
       };
+      await startPlanTask(`/writing/projects/${plan.projectId}/outline/tasks`, payload, '大纲生成');
+      return {};
     },
-    taskPath: `/writing/projects/${plan.projectId}/outline/tasks`,
+    success: () => ' ',
+    after: () => {},
   });
+}
+
+async function startDirectionsTask() {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  await startPlanTask(`/writing/projects/${plan.projectId}/outline-plan/directions/tasks`, {
+    volume_number: plan.volumeNumber, target_word_min: plan.min, target_word_max: plan.max,
+    ...(state.modelChoice ? {model: state.modelChoice} : {}),
+  }, '方向生成');
+}
+
+function outlineResumeDialog(draft) {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  const saved = draft.state || {};
+  Object.assign(plan, {
+    volumeNumber: saved.volumeNumber || plan.volumeNumber,
+    min: saved.min || plan.min, max: saved.max || plan.max,
+    direction: saved.direction || null, skeleton: saved.skeleton || null,
+    requirements: saved.requirements || null, brief: saved.brief || null,
+    candidates: saved.candidates || [], must_cast: saved.must_cast || [],
+    plot_progression: saved.plot_progression || '', precast: saved.precast || [],
+  });
+  openAction({
+    title: `继续规划第 ${plan.volumeNumber} 卷`,
+    description: `上一次已保存到「${draft.stage}」阶段，可以接着做，也可以重新开始。`,
+    submit: '继续',
+    fields: [],
+    extra: stack(
+      muted(`草稿更新时间：${draft.updated_at || '未知'}`),
+      actions(button('重新开始', async () => {
+        try {
+          await api(`/writing/projects/${plan.projectId}/outline-plan/draft`,
+            {method: 'DELETE', filters: {volume_number: plan.volumeNumber}});
+        } catch (error) { /* 草稿不存在时不影响重新开始 */ }
+        action.close();
+        await startDirectionsTask();
+      }, 'secondary'))),
+    send: async () => ({}),
+    success: () => ' ',
+    after: () => continuePlanStage(draft.stage),
+  });
+}
+
+function continuePlanStage(stage) {
+  const plan = outlinePlanDraft;
+  if (!plan) return;
+  if (stage === 'skeleton' && plan.skeleton) return outlineSkeletonDialog();
+  if (stage === 'requirements' && plan.requirements) return outlineRequirementsDialog();
+  if (stage === 'brief' && plan.brief) {
+    plan.precast = (plan.brief.must_cast || []).map(item => ({
+      character_id: item.character_id, name: item.name, role: item.role}));
+    return outlineBriefDialog();
+  }
+  if (stage === 'direction' && plan.candidates?.length) return outlineDirectionDialog();
+  return startDirectionsTask();
 }
 
 async function outlinePlanDialog() {
   if (state.busy || !state.project || state.worlds.length !== 1) return;
   const projectId = state.project.id;
   let {min, max, volumeNumber} = outlinePlanRange();
-  setBusy('正在读取上一卷台账…');
+  setBusy('正在检查规划草稿…');
   try {
     const ledger = await api(`/writing/projects/${projectId}/outline-plan/ledger`, {filters: {volume_number: volumeNumber}});
+    if (state.project?.id !== projectId) return;
     const previous = ledger.ledger?.previous_volume;
     if (previous?.target_word_min) min = previous.target_word_min;
     if (previous?.target_word_max) max = previous.target_word_max;
-    const directions = await post(`/writing/projects/${projectId}/outline-plan/directions`, {
-      volume_number: volumeNumber, target_word_min: min, target_word_max: max,
-      ...(state.modelChoice ? {model: state.modelChoice} : {}),
-    });
-    if (state.project?.id !== projectId) return;
     outlinePlanDraft = {
       projectId, volumeNumber, min, max,
-      ledger: ledger.ledger, snapshot: ledger.snapshot, digest: directions.digest, candidates: directions.candidates,
-      direction: null, skeleton: null, brief: null, plot_progression: '', precast: [],
+      ledger: ledger.ledger, snapshot: ledger.snapshot,
+      direction: null, skeleton: null, requirements: null, brief: null, candidates: [],
+      plot_progression: '', precast: [], must_cast: [],
     };
-  } catch (error) {
-    notify(`规划资料读取失败：${error.message}`, 'error');
-    return;
-  } finally {
+    let draft = null;
+    try {
+      draft = await api(`/writing/projects/${projectId}/outline-plan/draft`, {filters: {volume_number: volumeNumber}});
+    } catch (error) { draft = null; }
     setBusy();
-    render();
+    if (draft?.draft?.state && Object.keys(draft.draft.state).length) {
+      outlineResumeDialog(draft.draft);
+      return;
+    }
+    await startDirectionsTask();
+  } catch (error) {
+    setBusy();
+    notify(`规划资料读取失败：${error.message}`, 'error');
   }
-  outlineDirectionDialog();
 }
 
 async function outlineDialog() {

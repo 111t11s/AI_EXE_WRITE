@@ -93,6 +93,10 @@ SELECT 'app_account' AS t
     UNION ALL
     SELECT 'novel_volume_character' AS t
     UNION ALL
+    SELECT 'app_outline_ledger' AS t
+    UNION ALL
+    SELECT 'app_outline_plan_draft' AS t
+    UNION ALL
     SELECT 'novel_chapter' AS t
     UNION ALL
     SELECT 'novel_fact' AS t
