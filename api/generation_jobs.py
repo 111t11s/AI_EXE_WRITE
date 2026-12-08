@@ -101,6 +101,7 @@ class GenerationJob:
     result: dict | None = None
     error: dict | None = None
     sequence: int = 0
+    cancel_requested: bool = False
     events: deque = field(default_factory=lambda: deque(maxlen=1000), repr=False)
     listeners: set = field(default_factory=set, repr=False)
 
@@ -347,6 +348,24 @@ class JobStore:
             self._persist(lambda engine: job_db.delete_rows(engine, removed_ids))
         return len(removed_ids)
 
+    def cancel(self, job, message: str = "任务已终止"):
+        """用户主动终止任务：立即标记失败并取消 asyncio 工作，已保存内容不受影响。"""
+        if job.status in TERMINAL:
+            return job
+        job.cancel_requested = True
+        job.status = "failed"
+        job.error = {"message": message, "status": 499}
+        job.message = message
+        job.finished_at = datetime.now(timezone.utc)
+        job.publish("error", job.error)
+        task = self._tasks.get(job.id)
+        if task is not None and not task.done():
+            task.cancel()
+        final = job_db.snapshot(job)
+        self._persist(lambda engine: job_db.save_values(engine, final))
+        logger.info("后台生成已终止：任务=%s，类型=%s", job.id, job.kind)
+        return job
+
     def start(self, *, account_id: int, key: str, kind: str, title: str,
               operation: Callable[[], Awaitable], project_id=None, resource_id=None, request=None):
         active = [job for job in self.jobs.values() if job.account_id == account_id and job.status not in TERMINAL]
@@ -381,6 +400,8 @@ class JobStore:
             job_token = CURRENT_JOB_ID.set(job.id)
             try:
                 job.result = jsonable_encoder(await operation())
+                if job.cancel_requested:
+                    raise asyncio.CancelledError
                 if kind == "worldbuilding":
                     job.project_id = (job.result.get("persistence") or {}).get("project_id")
                 job.status = "completed"
@@ -388,9 +409,10 @@ class JobStore:
                 job.publish("result", job.result)
                 logger.info("后台生成已完成：任务=%s，类型=%s", job.id, kind)
             except asyncio.CancelledError:
+                message = "任务已终止" if job.cancel_requested else "服务已停止，请核对保存结果后再试。"
                 job.status = "failed"
-                job.error = {"message": "服务已停止，请核对保存结果后再试。", "status": 503}
-                job.message = job.error["message"]
+                job.error = {"message": message, "status": 499 if job.cancel_requested else 503}
+                job.message = message
                 job.publish("error", job.error)
                 raise
             except Exception as exc:
@@ -482,6 +504,15 @@ def delete_job(job_id: str, user: CurrentAccount):
 def delete_jobs(payload: DeleteJobsRequest, user: CurrentAccount) -> dict:
     removed = store.delete(payload.ids, user.id)
     return {"deleted": len(removed), "job_ids": removed}
+
+
+@router.post("/{job_id}/cancel", summary="终止正在执行的任务")
+async def cancel_job(job_id: str, user: CurrentAccount):
+    job = store.owned(job_id, user.id)
+    if job.status in TERMINAL:
+        return {"cancelled": False, "job": job.summary()}
+    store.cancel(job)
+    return {"cancelled": True, "job": job.summary()}
 
 
 @router.get("/{job_id}/children")

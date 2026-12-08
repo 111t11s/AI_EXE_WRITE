@@ -164,7 +164,7 @@ FastAPI app (main.py)
 | `/models` | `model_api` | 可用模型清单（不下发密钥） |
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
-| `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events` |
+| `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）（共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
@@ -331,6 +331,8 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
                               └─ 失败：status=failed, error={message,status}
                               └─ finally：写 app_generation_job（含 request 原文）
 前端 GET /generation-jobs/{id}/events  ← SSE：snapshot + 增量 + 心跳
+
+- 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。
 ```
 
 - `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 11 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。
@@ -646,7 +648,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 75 个 `test_*.py`，约 782 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 75 个 `test_*.py`，约 783 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -660,7 +662,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 782 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 783 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

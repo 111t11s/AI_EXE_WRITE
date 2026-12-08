@@ -167,5 +167,36 @@ def test_plan_brief_task_keeps_must_cast(novel):
     assert detail["result"]["plan"]["stage"] == "brief"
 
 
+def test_cancel_plan_task(novel, monkeypatch):
+    import asyncio
+    import time
+
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    project = novel["project"]
+
+    async def slow_generate(role, context, profile=None):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(agents, "generate", slow_generate)
+    response = client.post(f"/api/v1/writing/projects/{project}/outline-plan/directions/tasks",
+                           json={"volume_number": 2}, headers=headers)
+    assert response.status_code == 202, response.text
+    job_id = response.json()["id"]
+    cancelled = client.post(f"/api/v1/generation-jobs/{job_id}/cancel", headers=headers)
+    assert cancelled.status_code == 200, cancelled.text
+    assert cancelled.json()["cancelled"] is True
+    detail = None
+    for _ in range(80):
+        detail = client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
+        if detail["status"] in {"completed", "failed"}:
+            break
+        time.sleep(0.05)
+    assert detail and detail["status"] == "failed", detail
+    assert detail["message"] == "任务已终止"
+    again = client.post(f"/api/v1/generation-jobs/{job_id}/cancel", headers=headers)
+    assert again.status_code == 200 and again.json()["cancelled"] is False
+
+
 def client_get_status(novel, url, headers):
     return novel["client"].get(url, headers=headers).status_code

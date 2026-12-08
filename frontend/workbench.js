@@ -271,7 +271,22 @@ function jobRow(job) {
       element('p', {class: 'muted task-row-time'}, `发起时间：${new Date(job.created_at).toLocaleString()}`)),
     actions(button('查看', () => openChildTask(job.id), 'secondary'),
       button('查看进度', () => openProgress(job.id)),
+      job.status === 'running' ? button('终止', () => cancelJob(job.id), 'danger', state.busy) : null,
       button('删除', () => deleteJobs([job.id]), 'danger', !terminal || state.busy)));
+}
+
+async function cancelJob(id) {
+  if (!window.confirm('确定终止这个正在执行的任务吗？已保存的内容不会丢失。')) return;
+  setBusy('正在终止任务…');
+  try {
+    const result = await post(`/generation-jobs/${id}/cancel`, {});
+    notify(result.cancelled ? '任务已终止。' : '任务已经结束，无需终止。');
+    await loadJobs();
+  } catch (error) {
+    notify(`终止失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
 }
 
 async function deleteJobs(ids) {
