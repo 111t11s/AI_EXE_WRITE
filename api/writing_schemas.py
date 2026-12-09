@@ -657,6 +657,26 @@ class CharacterProfileList(Generated):
     profiles: list[ExistingCharacterProfile] = Field(min_length=1, max_length=20)
 
 
+class CharacterTemplateDraft(Generated):
+    """联网检索整理出的经典角色模板；只保留原型与功能，不复制原文。"""
+
+    name: Annotated[str, Field(min_length=1, max_length=160)]
+    source: str = Field(default="", max_length=200)
+    archetype: str = Field(default="", max_length=80)
+    summary: Annotated[str, Field(min_length=1, max_length=800)]
+    traits: list[str] = Field(default_factory=list, max_length=8)
+    motivation: str = Field(default="", max_length=400)
+    conflict: str = Field(default="", max_length=400)
+    arc: str = Field(default="", max_length=600)
+    appeal: str = Field(default="", max_length=400)
+    tags: list[str] = Field(default_factory=list, max_length=8)
+    source_url: str = Field(default="", max_length=500)
+
+
+class CharacterTemplateList(Generated):
+    templates: list[CharacterTemplateDraft] = Field(min_length=1, max_length=8)
+
+
 class CharacterDraftList(Generated):
     characters: list[CharacterDraft] = Field(default_factory=list)
     new_factions: list[CharacterFactionDraft] = Field(default_factory=list, max_length=12)

@@ -1,0 +1,123 @@
+"""账号级网文角色模板库：联网检索到的经典人物原型，供角色生成参考。"""
+
+import json
+from datetime import datetime, timezone
+
+from sqlalchemy import (BigInteger, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text,
+                        UniqueConstraint, delete, insert, select)
+from sqlalchemy.dialects.mysql import BIGINT
+
+from api.database import transaction
+
+
+metadata = MetaData()
+id_type = BigInteger().with_variant(BIGINT(unsigned=True), "mysql").with_variant(Integer, "sqlite")
+account_type = id_type
+Table("app_account", metadata, Column("id", account_type, primary_key=True))
+
+character_template = Table(
+    "app_character_template", metadata,
+    Column("id", id_type, primary_key=True, autoincrement=True),
+    Column("account_id", account_type, ForeignKey("app_account.id", ondelete="CASCADE"),
+           nullable=False, index=True),
+    Column("name", String(160), nullable=False),
+    Column("source", String(200), nullable=False, default=""),
+    Column("archetype", String(80), nullable=False, default=""),
+    Column("summary", Text, nullable=False, default=""),
+    Column("traits", Text, nullable=False, default="[]"),
+    Column("motivation", Text, nullable=False, default=""),
+    Column("conflict", Text, nullable=False, default=""),
+    Column("arc", Text, nullable=False, default=""),
+    Column("appeal", Text, nullable=False, default=""),
+    Column("tags", Text, nullable=False, default="[]"),
+    Column("source_url", Text, nullable=False, default=""),
+    Column("injected_count", Integer, nullable=False, default=0),
+    Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
+    UniqueConstraint("account_id", "name", "source", name="uk_character_template"),
+)
+
+
+def _load_list(value):
+    try:
+        data = json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return []
+    return data if isinstance(data, list) else []
+
+
+def _row(row) -> dict:
+    return {
+        "id": row["id"], "name": row["name"], "source": row["source"],
+        "archetype": row["archetype"], "summary": row["summary"],
+        "traits": _load_list(row["traits"]), "motivation": row["motivation"],
+        "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
+        "tags": _load_list(row["tags"]), "source_url": row["source_url"],
+        "created_at": row["created_at"].isoformat() if row["created_at"] else "",
+    }
+
+
+def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
+    statement = select(character_template).where(character_template.c.account_id == account_id)
+    query = (query or "").strip()
+    if query:
+        like = f"%{query}%"
+        statement = statement.where(character_template.c.name.like(like) |
+                                    character_template.c.source.like(like) |
+                                    character_template.c.archetype.like(like))
+    statement = statement.order_by(character_template.c.created_at.desc(),
+                                   character_template.c.id.desc()).limit(max(1, min(int(limit), 200)))
+    with transaction(engine) as connection:
+        rows = connection.execute(statement).mappings().all()
+    return [_row(row) for row in rows]
+
+
+def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]:
+    saved = []
+    with transaction(engine) as connection:
+        for item in templates:
+            name = str(item.get("name") or "").strip()[:160]
+            source = str(item.get("source") or "").strip()[:200]
+            if not name:
+                continue
+            existing = connection.execute(select(character_template.c.id).where(
+                character_template.c.account_id == account_id,
+                character_template.c.name == name,
+                character_template.c.source == source)).scalar()
+            values = {
+                "archetype": str(item.get("archetype") or "").strip()[:80],
+                "summary": str(item.get("summary") or "").strip(),
+                "traits": json.dumps(item.get("traits") or [], ensure_ascii=False),
+                "motivation": str(item.get("motivation") or "").strip(),
+                "conflict": str(item.get("conflict") or "").strip(),
+                "arc": str(item.get("arc") or "").strip(),
+                "appeal": str(item.get("appeal") or "").strip(),
+                "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
+                "source_url": str(item.get("source_url") or "").strip(),
+            }
+            if existing is None:
+                template_id = connection.execute(insert(character_template).values(
+                    account_id=account_id, name=name, source=source, **values)).inserted_primary_key[0]
+            else:
+                template_id = existing
+                connection.execute(character_template.update().where(
+                    character_template.c.id == existing).values(**values))
+            saved.append(template_id)
+    return list_templates(engine, account_id, limit=200) if saved else []
+
+
+def delete_template(engine, account_id: int, template_id: int) -> bool:
+    with transaction(engine) as connection:
+        result = connection.execute(delete(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id))
+    return bool(result.rowcount)
+
+
+def mark_injected(engine, account_id: int, ids: list[int]) -> None:
+    if not ids:
+        return
+    with transaction(engine) as connection:
+        connection.execute(character_template.update().where(
+            character_template.c.account_id == account_id,
+            character_template.c.id.in_(ids)).values(
+            injected_count=character_template.c.injected_count + 1))

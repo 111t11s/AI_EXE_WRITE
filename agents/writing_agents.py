@@ -21,7 +21,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  TechniqueSelection, EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
-                                 FactionDraftList)
+                                 FactionDraftList, CharacterTemplateList)
 from api.chapter_shape import shape_prompt
 from agents.novel_analysis_skills import novel_analysis_skill_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -120,6 +120,16 @@ SUPPORTING_CHARACTERS = WritingRole(
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
+)
+
+CHARACTER_TEMPLATE_CURATOR = WritingRole(
+    "网文角色模板整理师",
+    "根据 context.query、context.genre 与 context.search_results（网页标题、摘要、链接）整理 3—8 个经典网文角色原型模板。"
+    "只提炼人物原型、剧情职能、核心动机、关键冲突、成长弧线与读者记忆点，不要复制搜索结果或原文的长段落，不编造不存在于结果中的作品名。"
+    "name 写角色名或可识别的原型名；source 写真实作品名（能从结果确认时）；source_url 只能从搜索结果中选择。"
+    "同一作品同一人物只保留一条；优先选对后续原创有复用价值的模板，不要凑数。"
+    "输出 CharacterTemplateList。",
+    CharacterTemplateList, (),
 )
 
 CHARACTER_REVISER = WritingRole(
@@ -799,6 +809,25 @@ def voice_anchor(role: WritingRole, context: dict) -> str:
             f"不要照抄，也不要续写这段。\n{source}")
 
 
+def character_template_prompt(templates: list | None) -> str:
+    """把账号收藏的经典角色模板拼进角色生成 prompt；只给原型，不给姓名照抄。"""
+    if not isinstance(templates, list) or not templates:
+        return ""
+    lines = ["\n\n【角色模板参考】以下是用户收藏的经典网文人物原型，只参考功能位、动机冲突、成长弧线与读者记忆点，"
+             "不要照搬姓名、专有名词或原文句子，也不要让模板压过本项目大纲与已有角色设定："]
+    for item in templates[:12]:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        source = str(item.get("source") or "").strip()
+        archetype = str(item.get("archetype") or "").strip()
+        summary = str(item.get("summary") or "").strip()[:300]
+        if not name:
+            continue
+        lines.append(f"- {name}（{source or '来源未注明'}，{archetype or '原型'}）：{summary}")
+    return "\n".join(lines) if len(lines) > 1 else ""
+
+
 def chapter_plan_length_prompt(limits: dict | None) -> str:
     """章节规划摘要的字数硬约束：正文目标的 1/5—2/5。"""
     if not isinstance(limits, dict):
@@ -886,6 +915,8 @@ def build_prompt(role: WritingRole, context: dict) -> tuple[str, str]:
               f"\n资料和用户要求：{json.dumps(context, ensure_ascii=False)}")
     prompt += style_baseline_prompt(context)
     prompt += voice_anchor(role, context)
+    if role in (CORE_CHARACTERS, SUPPORTING_CHARACTERS):
+        prompt += character_template_prompt(context.get("character_templates"))
     if role in (PLAN, PLAN_CHAPTER):
         prompt += chapter_plan_length_prompt(context.get("chapter_plan_summary"))
         # 开篇策略只影响全书第 1—3 章，后续章节不再重复注入。

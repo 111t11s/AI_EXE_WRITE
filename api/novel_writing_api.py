@@ -47,6 +47,7 @@ from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
 from db import character_aliases as alias_db
+from db import character_templates as character_template_db
 from db import facts as facts_db
 from db import health_reports
 from agents.writing_agents import compact_style_baseline
@@ -358,6 +359,11 @@ async def create_characters(project_id, outline_id, payload, user, engine):
                 previous_volume = next(row for row in context["volumes"] if row["id"] == scene["volume_id"])
                 if not any(row["character_id"] == character["id"] for row in previous_volume["cast"]):
                     legacy_assignments.append((scene["volume_id"], character["id"], scene["scenes"]))
+    context["character_templates"] = await run_in_threadpool(
+        character_template_db.list_templates, engine, user.id, "", 12)
+    if context["character_templates"]:
+        await run_in_threadpool(character_template_db.mark_injected, engine, user.id,
+                                [item["id"] for item in context["character_templates"]])
     artifact = await generate(agents.CORE_CHARACTERS if core else agents.SUPPORTING_CHARACTERS, context, payload)
     if core:
         mode = payload.protagonist_mode or await run_in_threadpool(project_protagonist_mode, engine, project_id)

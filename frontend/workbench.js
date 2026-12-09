@@ -4271,6 +4271,103 @@ function characterDetailDialog(row) {
   overviewParameterDialog(`角色 · ${row.name}`, body);
 }
 
+let characterTemplateResults = [];
+let characterTemplateSaved = [];
+let characterTemplateQuery = '';
+
+function characterTemplateSavedPanel() {
+  if (!characterTemplateSaved.length) return muted('模板库还是空的。检索并保存后，生成角色时会自动参考。');
+  return panel(`已保存模板（${characterTemplateSaved.length}）`, stack(
+    ...characterTemplateSaved.map(item => element('div', {class: 'character-template-row'},
+      element('div', {class: 'character-template-check'},
+        element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
+        item.archetype ? pill(item.archetype) : null),
+      item.summary ? prose(item.summary) : null,
+      actions(button('删除', () => deleteCharacterTemplate(item.id), 'danger'))))));
+}
+
+function characterTemplateResultsPanel() {
+  if (!characterTemplateResults.length) return muted('没有检索结果。');
+  return panel('检索结果', stack(
+    ...characterTemplateResults.map((item, index) => element('label', {class: 'character-template-row'},
+      element('div', {class: 'character-template-check'},
+        element('input', {type: 'checkbox', checked: true, 'data-template-index': String(index)}),
+        element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
+        item.archetype ? pill(item.archetype) : null),
+      item.summary ? prose(item.summary) : null,
+      item.arc ? muted(`弧线：${item.arc}`) : null,
+      item.source_url ? muted(item.source_url) : null)),
+    actions(button('保存选中模板', saveSelectedCharacterTemplates, 'primary'))));
+}
+
+async function characterTemplateDialog() {
+  setBusy('正在读取角色模板…');
+  try {
+    const data = await api('/character-templates', {filters: {limit: 200}});
+    characterTemplateSaved = data.items || [];
+  } catch (error) {
+    characterTemplateSaved = [];
+  } finally {
+    setBusy();
+  }
+  openAction({
+    title: '角色模板库',
+    description: '联网检索经典网文人物原型，保存后生成角色时会自动参考；只参考功能位、动机与成长弧线，不照搬姓名和原文。',
+    submit: '联网检索',
+    pending: '正在联网检索并整理…',
+    wide: true,
+    fields: [
+      {name: 'query', label: '检索关键词', value: characterTemplateQuery || '经典网文 角色 原型 反派 成长', maxlength: 100},
+      {name: 'genre', label: '题材（可选）', value: state.project?.genre || '', maxlength: 40},
+    ],
+    extra: stack(characterTemplateSavedPanel(), characterTemplateResultsPanel()),
+    send: async data => {
+      characterTemplateQuery = data.query;
+      const result = await post('/character-templates/search', {
+        query: data.query,
+        genre: data.genre || '',
+        ...(state.modelChoice ? {model: state.modelChoice} : {}),
+      });
+      characterTemplateResults = result.templates || [];
+      return {count: characterTemplateResults.length};
+    },
+    success: receipt => `检索到 ${receipt.count} 个模板，请勾选后保存。`,
+    after: () => { void characterTemplateDialog(); },
+  });
+}
+
+async function saveSelectedCharacterTemplates() {
+  const selected = [];
+  document.querySelectorAll('[data-template-index]:checked').forEach(input => {
+    const item = characterTemplateResults[Number(input.dataset.templateIndex)];
+    if (item) selected.push(item);
+  });
+  if (!selected.length) {
+    notify('请先勾选要保存的模板。', 'error');
+    return;
+  }
+  try {
+    const data = await post('/character-templates', {templates: selected});
+    characterTemplateSaved = data.items || [];
+    characterTemplateResults = [];
+    notify(`已保存 ${selected.length} 个角色模板。`);
+    await characterTemplateDialog();
+  } catch (error) {
+    notify(`模板保存失败：${error.message}`, 'error');
+  }
+}
+
+async function deleteCharacterTemplate(id) {
+  if (!window.confirm('确定删除这个角色模板吗？')) return;
+  try {
+    await api(`/character-templates/${id}`, {method: 'DELETE'});
+    notify('角色模板已删除。');
+    await characterTemplateDialog();
+  } catch (error) {
+    notify(`删除失败：${error.message}`, 'error');
+  }
+}
+
 function characterView() {
   const outlineId = state.characterOutlineId || state.outlines[0]?.id;
   const hasProtagonists = (state.characters || []).some(row => row.role.startsWith('主角'));
@@ -4285,6 +4382,7 @@ function characterView() {
       mutationButton('重新生成角色档案', characterRegeneratePicker, 'secondary', state.busy || !(state.characters || []).length),
       mutationButton('新增角色关系', () => characterRelationshipDialog(), 'secondary', state.busy || (state.characters || []).length < 2),
       mutationButton('新建势力', createFactionDialog, 'secondary', state.busy || state.worlds.length !== 1),
+      button('角色模板库', characterTemplateDialog, 'secondary', state.busy),
       button('刷新角色', loadCharacters, 'secondary', state.characterLoading)),
     muted('正文生成和重写只保存正文；批量生成会在全部章节完成后统一分析人物进展。也可打开已保存章节单独分析；手动修改正文会清除该章旧进展，需重新分析。'),
     state.worlds.length !== 1 ? muted('请先设置唯一的当前世界观。') : null,
