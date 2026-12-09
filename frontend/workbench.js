@@ -155,7 +155,45 @@ async function api(path, {method = 'GET', data, filters} = {}) {
 
 const post = (path, data = {}) => api(path, {method: 'POST', data});
 
-const progressGeneration = createGenerationView($('task-progress-stream'));
+let progressChapterCache = {projectId: null, map: new Map()};
+let progressChapterLoading = false;
+
+function chapterLabelForId(id) {
+  const item = progressChapterCache.map.get(Number(id));
+  if (!item) return '';
+  return `第 ${item.chapter_number} 章${item.title ? `《${item.title}》` : ''}`;
+}
+
+function humanizeChapterIds(text) {
+  if (!text || !progressChapterCache.map.size) return text;
+  return String(text).replace(/(["']?chapter_id["']?\s*[:=]\s*)(\d+)/g, (match, prefix, id) => {
+    const label = chapterLabelForId(id);
+    return label ? `${prefix}${id}（${label}）` : match;
+  });
+}
+
+async function ensureProgressChapterMap(projectId) {
+  if (!projectId || progressChapterCache.projectId === projectId || progressChapterLoading) return;
+  progressChapterLoading = true;
+  try {
+    const map = new Map();
+    let offset = 0;
+    for (let page = 0; page < 10; page += 1) {
+      const data = await api('/chapters', {filters: {project_id: projectId, limit: 100, offset}});
+      const items = data.items || [];
+      items.forEach(item => map.set(Number(item.id), item));
+      offset += items.length;
+      if (!items.length || offset >= (data.total || 0)) break;
+    }
+    progressChapterCache = {projectId, map};
+  } catch (error) {
+    progressChapterCache = {projectId, map: new Map()};
+  } finally {
+    progressChapterLoading = false;
+  }
+}
+
+const progressGeneration = createGenerationView($('task-progress-stream'), {transformThinking: humanizeChapterIds});
 $('toggle-thinking')?.addEventListener('click', () => {
   const details = document.querySelector('#task-progress-stream .generation-thinking');
   if (!details || details.hidden) {
@@ -1414,7 +1452,7 @@ function renderPlanTaskResult(job, result) {
     tabs,
     element('div', {class: 'plan-result-scroll'}, ...planResultBody(job, result, candidates))))];
   const thinking = String(job?.thinking || '').trim();
-  if (thinking) content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinking)));
+  if (thinking) content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, humanizeChapterIds(thinking))));
   $('task-progress-result').replaceChildren(...content);
 }
 
@@ -1634,7 +1672,7 @@ function renderTaskResult(job, result) {
   // 结构化任务正文不展示，但思考过程值得回看：有就折叠展示，没有就说明原因并给重试入口。
   const thinkingText = String(job?.thinking || '').trim();
   if (thinkingText) {
-    content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, thinkingText),
+    content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, humanizeChapterIds(thinkingText)),
       '模型返回的推理内容，只用于核对思路，不参与保存。'));
   } else if (job?.status === 'completed' || job?.status === 'failed') {
     content.push(muted('本次没有收到思考内容：可能是左侧「深度思考」开关关闭，或当前模型不返回推理内容。'));
@@ -1838,6 +1876,7 @@ async function openProgress(id) {
   $('task-progress-title').textContent = job.title || '正在打开任务…';
   setProgressStatus('连接中');
   void applyProgressTitle(job);
+  void ensureProgressChapterMap(job.project_id || job.resource_id);
   renderTaskFlow(job);
   $('task-flow-detail').hidden = false;
   $('task-flow-toggle').textContent = '收起';
@@ -1858,6 +1897,7 @@ async function openProgress(id) {
         $('task-progress-title').textContent = data.title;
         setProgressStatus(jobStatuses[data.status] || '进行中', data.status === 'failed');
         void applyProgressTitle(data);
+        void ensureProgressChapterMap(data.project_id || data.resource_id);
         renderTaskFlow(data);
       }
       progressGeneration.event(event, data);

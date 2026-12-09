@@ -95,7 +95,7 @@ export async function watchGeneration(url, onEvent, {signal} = {}) {
 }
 
 // The same incremental view is used by the worldbuilding and writing dialogs.
-export function createGenerationView(root) {
+export function createGenerationView(root, {transformThinking = null} = {}) {
   const output = root.querySelector('.generation-output');
   const thinking = root.querySelector('.generation-thinking');
   const thinkingOutput = thinking?.querySelector('pre');
@@ -124,7 +124,8 @@ export function createGenerationView(root) {
     const isStructured = structured();
     if (thinking && thinkingOutput) {
       thinking.hidden = !thinkingText && !isStructured;
-      render(thinkingOutput, formatThinkingText(thinkingText)
+      const displayed = typeof transformThinking === 'function' ? transformThinking(thinkingText) : thinkingText;
+      render(thinkingOutput, formatThinkingText(displayed)
         || (isStructured ? '正在等待模型思考内容…（未开启深度思考时不会返回）' : ''));
     }
     output.hidden = isStructured;

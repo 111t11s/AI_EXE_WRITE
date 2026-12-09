@@ -212,3 +212,4 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 长文本字段扩容：放宽 novel_character.role/age/arc_stage/appearance/speech_style、novel_faction 类型/领地/领袖/目标、关系类型与 app_generation_job.message 的长度；越界错误会带出具体列名。
 章节规划摘要字数：按本章正文目标的 1/5—2/5 约束（chapter_plan_summary_range），prompt 写入硬性区间，逐章生成不合规会重试并提示具体字数；整卷一次生成时直接拒绝未达标的规划。
 正文创作页：章节规划与事后摘要从正文上方的折叠块改为顶部两个按钮，点击用只读弹窗展示全文，正文区不再被长文本挤占。
+思考内容可读性：任务思考里的 chapter_id 会按当前项目章节表换算成「第 N 章《标题》」（同时保留 ID），找不到时原样显示。
