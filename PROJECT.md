@@ -332,7 +332,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
                               └─ finally：写 app_generation_job（含 request 原文）
 前端 GET /generation-jobs/{id}/events  ← SSE：snapshot + 增量 + 心跳
 
-- 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。
+- 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。任务失败页对已结束任务隐藏「重新连接进度」，改为「重试本步骤」（规划及 `cast_*` 任务可用）。
 ```
 
 - `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 11 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。

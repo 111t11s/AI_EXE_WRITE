@@ -385,7 +385,7 @@ async def start_precast_factions(project_id: int, payload: PrecastFactionsReques
 
     return generation_jobs.store.start(
         account_id=user.id, key=f"precast-factions:{project_id}", kind="cast_factions",
-        title="按简报生成本卷势力", project_id=project_id, resource_id=project_id,
+        title="按简报生成本卷势力", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=operation).summary()
 
 
@@ -436,7 +436,7 @@ async def start_precast_characters(project_id: int, payload: PrecastCharactersRe
 
     return generation_jobs.store.start(
         account_id=user.id, key=f"precast-characters:{project_id}", kind="cast_characters",
-        title="按简报预生成角色", project_id=project_id, resource_id=project_id,
+        title="按简报预生成角色", project_id=project_id, resource_id=project_id, request=payload.model_dump(),
         operation=operation).summary()
 
 

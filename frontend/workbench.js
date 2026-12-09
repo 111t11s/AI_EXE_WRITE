@@ -1130,6 +1130,8 @@ function planRetryPath(job) {
     outline_skeleton: `${base}/skeleton/tasks`,
     outline_requirements: `${base}/requirements/tasks`,
     outline_brief: `${base}/brief/tasks`,
+    cast_factions: `${base}/cast/factions/tasks`,
+    cast_characters: `${base}/cast/characters/tasks`,
   }[job.kind];
 }
 
@@ -1931,21 +1933,28 @@ async function openProgress(id) {
     void loadJobs();
   } catch (error) {
     if (controller.signal.aborted || progressAbort !== controller || account !== requestingAccount) return;
+    let detail = null;
+    try { detail = await api(`/generation-jobs/${id}`); } catch { /* 读不到详情时按连接中断处理 */ }
+    const terminal = Boolean(detail && ['completed', 'failed'].includes(detail.status));
+    const finished = {...job, ...(detail || {})};
     progressGeneration.fail(error.message);
-    setProgressStatus('未完成', true);
-    $('task-progress-result').replaceChildren(failureRecoveryView(job, error.message));
-    $('reconnect-progress').hidden = false;
+    setProgressStatus(terminal && finished.status === 'failed' ? '未完成' : '连接中断', true);
+    $('task-progress-result').replaceChildren(failureRecoveryView(finished, error.message));
+    // 已结束的任务重连只会再次失败；只有连接中断/服务临时不可用才给重连入口。
+    $('reconnect-progress').hidden = terminal;
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);
     taskChildrenTimer = null;
     void loadTaskChildren(id);
     void loadJobs();
+    setBusy();
   }
 }
 
 function failureRecoveryView(job, message) {
   const actionsList = [];
   const stale = /依据已变化|正文发生变化|缺少正文快照/.test(message || "");
-  if (PLAN_TASK_KINDS.includes(job.kind)) {
+  const retryable = PLAN_TASK_KINDS.includes(job.kind) || ['cast_factions', 'cast_characters'].includes(job.kind);
+  if (retryable) {
     actionsList.push(button('重试本步骤', () => retryPlanTask(job), 'primary'));
   }
   if (job.kind === "worldbuilding") {
@@ -1954,7 +1963,7 @@ function failureRecoveryView(job, message) {
   if (job.kind === "consistency_repair" && stale && lastRepairRequest) {
     actionsList.push(button("按当前正文强制修复", forceRepairLast, "primary"));
   }
-  const hint = PLAN_TASK_KINDS.includes(job.kind)
+  const hint = retryable
     ? "可先在左侧切换模型，再点「重试本步骤」；失败步骤的结果仍可保存草稿或下载。"
     : job.kind === "worldbuilding"
       ? "失败任务的原始填写已保存，恢复后会重新打开世界观表单，不会自动覆盖已有项目。"
