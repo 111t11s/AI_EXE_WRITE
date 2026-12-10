@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import insert, select
+from sqlalchemy import insert, select, update
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
@@ -59,7 +59,7 @@ def _project(engine, project_id: int, account_id: int) -> dict:
 
 
 def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) -> dict[str, int]:
-    """把定稿势力/角色写入正式档案；已存在的同名档案直接复用。返回角色名→ID。"""
+    """把定稿势力/角色同步到正式档案；草稿版本变化时更新，未变化时复用。"""
     factions = [item for item in creation_db.list_entities(engine, account_id, plan_id, "faction")
                 if item["locked"]]
     characters = [item for item in creation_db.list_entities(engine, account_id, plan_id, "character")
@@ -68,6 +68,7 @@ def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) 
         raise HTTPException(409, "请先把至少一个势力和一个角色定稿")
     world, faction_table, character_table = (
         tables["novel_world"], tables["novel_faction"], tables["novel_character"])
+    marks = []
     with transaction(engine) as connection:
         world_id = connection.scalar(select(world.c.id).where(
             world.c.project_id == project_id, world.c.is_current.is_(True)).order_by(
@@ -79,48 +80,78 @@ def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) 
             faction_table.c.world_id == world_id)).mappings()}
         for item in factions:
             draft = item["draft"]
-            name = str(draft.get("name") or item["name"]).strip()
-            if not name or name in faction_ids:
+            name = str(draft.get("name") or item["name"]).strip()[:160]
+            if not name:
+                continue
+            formal_id = faction_ids.get(name)
+            unchanged = (formal_id and item.get("finalized_id") == formal_id
+                         and item.get("finalized_version") == item["version"])
+            if unchanged:
+                marks.append((item["id"], formal_id, item["version"]))
                 continue
             relations = "；".join(
                 f"{rel.get('target', '')}：{rel.get('relation', '')}（{rel.get('summary', '')}）"
                 for rel in (draft.get("relations") or []) if isinstance(rel, dict))
-            result = connection.execute(insert(faction_table).values(
-                world_id=world_id, name=name[:160], faction_type="创作工作台",
-                summary=str(draft.get("history") or "")[:20000],
-                goal=str(draft.get("goal") or "")[:4000],
-                leader="", territory="",
-                strengths=str(draft.get("resources") or "")[:20000],
-                weaknesses=str(draft.get("internal_conflicts") or "")[:20000],
-                relationships=relations[:20000]))
-            faction_ids[name] = int(connection.scalar(select(faction_table.c.id).where(
-                faction_table.c.world_id == world_id, faction_table.c.name == name[:160])))
+            values = {
+                "world_id": world_id, "name": name, "faction_type": "创作工作台",
+                "summary": str(draft.get("history") or "")[:20000],
+                "goal": str(draft.get("goal") or "")[:4000],
+                "leader": "", "territory": "",
+                "strengths": str(draft.get("resources") or "")[:20000],
+                "weaknesses": str(draft.get("internal_conflicts") or "")[:20000],
+                "relationships": relations[:20000],
+            }
+            if formal_id:
+                connection.execute(update(faction_table).where(
+                    faction_table.c.id == formal_id).values(**values))
+            else:
+                connection.execute(insert(faction_table).values(**values))
+                formal_id = int(connection.scalar(select(faction_table.c.id).where(
+                    faction_table.c.world_id == world_id, faction_table.c.name == name)))
+                faction_ids[name] = formal_id
+            marks.append((item["id"], formal_id, item["version"]))
         character_ids = {row["name"]: int(row["id"]) for row in connection.execute(select(
             character_table.c.id, character_table.c.name).where(
             character_table.c.project_id == project_id)).mappings()}
         for item in characters:
             draft = item["draft"]
-            name = str(draft.get("name") or item["name"]).strip()
-            if not name or name in character_ids:
+            name = str(draft.get("name") or item["name"]).strip()[:160]
+            if not name:
+                continue
+            formal_id = character_ids.get(name)
+            unchanged = (formal_id and item.get("finalized_id") == formal_id
+                         and item.get("finalized_version") == item["version"])
+            if unchanged:
+                marks.append((item["id"], formal_id, item["version"]))
                 continue
             faction_id = faction_ids.get(str(draft.get("faction") or "").strip())
-            result = connection.execute(insert(character_table).values(
-                project_id=project_id, faction_id=faction_id, name=name[:160],
-                role=str(draft.get("role") or "角色")[:160],
-                summary=f"{draft.get('role') or '角色'}：{str(draft.get('motivation') or '')[:180]}"[:4000],
-                personality=str(draft.get("conflict") or "")[:20000],
-                background=str(draft.get("autobiography") or "")[:20000],
-                goal=str(draft.get("motivation") or "")[:4000],
-                motivation=str(draft.get("motivation") or "")[:4000],
-                weakness=str(draft.get("secret") or "")[:4000],
-                character_arc=str(draft.get("arc") or "")[:4000],
-                abilities="", gender=str(draft.get("gender") or "")[:8],
-                age=str(draft.get("age") or "")[:80],
-                appearance=str(draft.get("appearance") or "")[:4000],
-                speech_style=str(draft.get("speech_style") or "")[:2000]))
-            character_ids[name] = int(connection.scalar(select(character_table.c.id).where(
-                character_table.c.project_id == project_id,
-                character_table.c.name == name[:160])))
+            values = {
+                "project_id": project_id, "faction_id": faction_id, "name": name,
+                "role": str(draft.get("role") or "角色")[:160],
+                "summary": f"{draft.get('role') or '角色'}：{str(draft.get('motivation') or '')[:180]}"[:4000],
+                "personality": str(draft.get("conflict") or "")[:20000],
+                "background": str(draft.get("autobiography") or "")[:20000],
+                "goal": str(draft.get("motivation") or "")[:4000],
+                "motivation": str(draft.get("motivation") or "")[:4000],
+                "weakness": str(draft.get("secret") or "")[:4000],
+                "character_arc": str(draft.get("arc") or "")[:4000],
+                "abilities": "", "gender": str(draft.get("gender") or "")[:8],
+                "age": str(draft.get("age") or "")[:80],
+                "appearance": str(draft.get("appearance") or "")[:4000],
+                "speech_style": str(draft.get("speech_style") or "")[:2000],
+            }
+            if formal_id:
+                connection.execute(update(character_table).where(
+                    character_table.c.id == formal_id).values(**values))
+            else:
+                connection.execute(insert(character_table).values(**values))
+                formal_id = int(connection.scalar(select(character_table.c.id).where(
+                    character_table.c.project_id == project_id,
+                    character_table.c.name == name)))
+                character_ids[name] = formal_id
+            marks.append((item["id"], formal_id, item["version"]))
+    for entity_id, formal_id, version in marks:
+        creation_db.mark_finalized(engine, account_id, entity_id, formal_id, version)
     return character_ids
 
 

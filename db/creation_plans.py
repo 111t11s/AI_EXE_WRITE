@@ -39,6 +39,7 @@ creation_entity = Table(
     Column("version", Integer, nullable=False, default=1),
     Column("locked", Boolean, nullable=False, default=False),
     Column("finalized_id", id_type, nullable=True),
+    Column("finalized_version", Integer, nullable=False, default=0),
     Column("sort_order", Integer, nullable=False, default=0),
     Column("created_at", DateTime, nullable=False, default=utcnow),
     Column("updated_at", DateTime, nullable=False, default=utcnow, onupdate=utcnow),
@@ -103,6 +104,7 @@ def _entity_row(row) -> dict:
         "version": int(row["version"] or 1),
         "locked": bool(row["locked"]),
         "finalized_id": int(row["finalized_id"]) if row["finalized_id"] else None,
+        "finalized_version": int(row["finalized_version"] or 0),
         "sort_order": int(row["sort_order"] or 0),
         "updated_at": str(row["updated_at"]),
     }
@@ -252,6 +254,18 @@ def upsert_entity(engine, account_id: int, plan_id: int, kind: str, name: str, d
         saved = connection.execute(select(creation_entity).where(
             creation_entity.c.id == entity_id)).mappings().one()
     return _entity_row(saved)
+
+
+def mark_finalized(engine, account_id: int, entity_id: int, finalized_id: int,
+                   version: int) -> None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        connection.execute(update(creation_entity).where(
+            creation_entity.c.id == entity_id,
+            creation_entity.c.account_id == account_id).values(
+            finalized_id=int(finalized_id), finalized_version=int(version),
+            updated_at=utcnow()))
 
 
 def get_entity(engine, account_id: int, entity_id: int) -> dict | None:

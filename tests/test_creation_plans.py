@@ -2,6 +2,7 @@ import asyncio
 import json
 
 import pytest
+from sqlalchemy import select
 
 from agents import writing_agents as agents
 from api import generation_jobs
@@ -584,3 +585,50 @@ def test_creation_allocation_fails_when_locked_entity_missing(novel, monkeypatch
     with pytest.raises(Exception) as error:
         asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
     assert "完整性校验" in str(error.value)
+
+
+def test_creation_formal_profile_updates_after_draft_revision(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+
+    async def fake_outline(project_id, payload, user, engine):
+        return {"volume_number": payload.volume_number}
+
+    monkeypatch.setattr(writing_api, "write_outline", fake_outline)
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
+        json={}, headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    character = next(item for item in novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=character",
+        headers=novel["headers"]["writer"]).json()["items"]
+        if item["name"] == "角色0")
+    with novel["engine"].connect() as connection:
+        formal = connection.execute(select(tables["novel_character"]).where(
+            tables["novel_character"].c.project_id == novel["project"],
+            tables["novel_character"].c.name == "角色0")).mappings().one()
+    assert formal["motivation"] == character["draft"]["motivation"]
+    novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{character['id']}/lock",
+        json={"locked": False}, headers=novel["headers"]["writer"])
+    changed = {**character["draft"], "motivation": "改成为旧城复仇"}
+    novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{character['id']}",
+        json={"draft": changed}, headers=novel["headers"]["writer"])
+    novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{character['id']}/lock",
+        json={"locked": True}, headers=novel["headers"]["writer"])
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/2/outline/tasks",
+        json={}, headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    with novel["engine"].connect() as connection:
+        updated = connection.execute(select(tables["novel_character"]).where(
+            tables["novel_character"].c.project_id == novel["project"],
+            tables["novel_character"].c.name == "角色0")).mappings().one()
+    assert updated["motivation"] == "改成为旧城复仇"
