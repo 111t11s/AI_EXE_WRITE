@@ -362,6 +362,18 @@ function activeSection() {
   return 'library';
 }
 
+function renderJobSummary() {
+  const active = state.taskMeta?.running ?? jobList.filter(job => job.status === 'running').length;
+  $('generation-task-count').textContent = String(active);
+  $('generation-task-count').setAttribute('aria-label', `${active} 个任务进行中`);
+  $('generation-task-count').title = `${active} 个任务进行中`;
+  renderTopNav();
+  renderSectionMenu();
+  const summary = $('task-summary');
+  summary.hidden = true;
+  summary.replaceChildren();
+}
+
 function renderTopNav() {
   const section = activeSection();
   for (const [name, id] of topNavSections) {
