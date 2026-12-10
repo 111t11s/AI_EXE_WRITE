@@ -23,7 +23,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList)
+    CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
+    CreationContinuationOptionList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -319,6 +320,16 @@ CREATION_SEED_OPTIONS = WritingRole(
     "候选之间必须在立场、代价或冲突来源上有明显区别，不要只换同义词；遵守用户已确认的 seed 和 instruction，"
     "不要写势力、人物姓名或章节大纲。只返回选项，不解释。输出 CreationSeedOptionList JSON。",
     CreationSeedOptionList, (),
+)
+
+CREATION_CONTINUATION = WritingRole(
+    "创作工作台·上一卷续接",
+    "根据 context.previous（上一卷大纲、剧情节点、已有章节摘要）和 context.project，"
+    "为下一卷生成 3—4 个真正承上启下的方向。每个方向必须：title 写一个短标题；premise 写下一卷的核心局面；"
+    "bridge 明确接住上一卷哪个未了节点/代价/人物关系；hook 写开卷就能使用的具体压力。"
+    "只能使用已有角色、势力和世界观，不要另起炉灶，不要重复上一卷已经解决的主冲突；"
+    "方向之间要在立场、代价或冲突来源上明显不同。输出 CreationContinuationOptionList JSON。",
+    CreationContinuationOptionList, (),
 )
 
 OUTLINE = WritingRole(

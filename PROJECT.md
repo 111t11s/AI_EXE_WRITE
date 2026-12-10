@@ -166,7 +166,7 @@ FastAPI app (main.py)
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
 | `/character-templates` | `character_template_api` | 账号级角色模板库：列表、联网检索（`agents/web_search.py` + `CHARACTER_TEMPLATE_CURATOR`）、保存、删除 |
-| `/creation-plans` | `creation_plan_api` | 创作工作台：计划/世界观种子；实体草稿列表/保存/删除；保存逐题草稿、逐步生成种子选项、后台生成种子（`creation_world_seed`）、势力（`creation_factions`）、角色（`creation_characters`）、剧情分配（`creation_allocation`，含定稿实体覆盖校验）、按分配生成单卷大纲（`creation_outline`/`creation_outline_batch`，工作台简报严格校验失败不落库）、前10章校准（`creation_calibration`）、单实体重写、讨论（`creation_entity_discuss`）、定稿/解锁、版本回退 |
+| `/creation-plans` | `creation_plan_api` | 创作工作台：计划/世界观种子；实体草稿列表/保存/删除；保存逐题草稿、逐步生成种子选项、后台生成种子（`creation_world_seed`）、按上一卷生成续接方向、势力（`creation_factions`）、角色（`creation_characters`）、剧情分配（`creation_allocation`，含定稿实体覆盖校验）、按分配生成单卷大纲（`creation_outline`/`creation_outline_batch`，工作台简报严格校验失败不落库）、前10章校准（`creation_calibration`）、单实体重写、讨论（`creation_entity_discuss`）、定稿/解锁、版本回退 |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）（共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
@@ -557,7 +557,7 @@ description: <中文一句话>
 ### 11.2 导航结构（两级）
 
 - **顶部 `.topnav`**（`index.html` 内、`.topline` 之前）：项目书架 / 文件选题 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
-- **公共书架**是外链，放在左栏「新建小说」上方，不占顶部导航、不产生子菜单。
+- **公共书架**是外链，放在左栏「创作工作台」上方，不占顶部导航、不产生子菜单。
 - **左侧 `#section-submenu`**（原 5 个按钮的位置）：显示当前栏目的子菜单。
   - `activeSection()` 把 `state.screen` 映射为栏目：`trends/document-report/setting-report → files`；`analysis/analysis-report/analysis-library/analysis-review → analysis`；`tasks/progress → tasks`；`approvals`；其余（项目页、回收站、未知状态）→ `library`。
   - 文件选题 → 文件选题 / 历史选题 / 设定补全，由 `state.fileSection`（`compose|history|setting`）控制，`trendsView()` 按它只渲染对应区块。
@@ -565,7 +565,7 @@ description: <中文一句话>
   - 任务中心 → 全部任务 + 各分类，计数来自 `state.taskMeta.counts.category`；顶部的种类/生成状态/日期三项筛选在同一行，条件收进下拉浮层，种类与状态可多选（`state.taskCategoryFilter` / `state.taskStatusFilter` 两个 Set，空集 = 全部），日期为预设单选（`state.taskDatePreset`：今天/昨天/近 7 天/近 30 天/全部/自定义）。
   - 审批中心 → 待审批（带总数）。
   - 项目书架 → 子菜单区隐藏，改用左栏的 `#library-block`（书架标题 + 回收站 + 刷新 + 小说列表），这两块由 `renderSectionMenu()` 互斥显示。
-- **书架页**：`state.project` 为空时主区渲染 `libraryView()`（书名卡片网格 + 新建/回收站/刷新），点顶部「项目书架」调用 `openLibrary()` 清空当前作品回到该页；打开作品后主区换成 `hero + xxxView()`。
+- **书架页**：`state.project` 为空时主区渲染 `libraryView()`（书名卡片网格 + 创作工作台/回收站/刷新），点顶部「项目书架」调用 `openLibrary()` 清空当前作品回到该页；打开作品后主区换成 `hero + xxxView()`。
 - 新增栏目要同时改三处：`topNavSections`、`activeSection()`、`renderSectionMenu()`；菜单渲染挂在 `renderJobSummary()` 里，因此 `render()` 一定会刷新它。
 - **顶栏吸顶**：`.topnav{position:sticky;top:0}` + 不透明背景，内容滚动时从其下方穿过（移动端 620px 以下改回 static）。
 - ⚠️ **`.workspace` 必须是 `margin:0 auto`，不能写 `margin:auto`**：`.shell` 是 grid，垂直方向的 auto 外边距会吸收剩余空间，把内容较短的工作区整体垂直居中——表现就是"打开书架页后顶部菜单掉到页面中部"。
@@ -576,7 +576,7 @@ description: <中文一句话>
 - 全量重绘：`render()` 按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用与滚动位置不保留。
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
-- 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。
+- 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。创作工作台现在同时是「新书入口」和项目内主页面：左栏/书架的空按钮叫「创作工作台」，项目导航里 `workshop` 替换了原来的「章节大纲」入口；大纲页仍可通过工作台的「返回大纲」访问。
 - 新建小说向导会按 `state.preferences` 预填题材/风格/章数（`openCreateWorkDialog()`）；概览页 `preferencesPanel()` 展示合并后的偏好。
 - 大纲页的「规划下一卷」（无大纲时显示「规划第一卷」）（`outlinePlanDialog()`）是任务式规划：方向（可自定义/按补充重生成）、骨架、需求单、简报各自提交后台任务（`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`），提交后进入任务进度页；进度页左侧为「任务流程/当前任务/下一任务」，右侧为「模型思考内容（可收起）/最终生成结果」，结果页提供「保存草稿」「下载结果」和进入下一步的按钮。步骤弹窗仍用于编辑：骨架（`outlineSkeletonDialog`，可逐阶段改目标/阻力/结果）、需求单（`outlineRequirementsDialog`，可增删角色槽位、改人数/职能/归属、增删势力）、简报（`outlineBriefDialog`，提交 `/outline/tasks` 并带 `brief`）。规划状态缓存在 `outlinePlanDraft`，草稿按项目+卷号存入 `app_outline_plan_draft`，刷新或换设备后可继续；任务进度页对所有任务统一为左侧「任务流程/当前任务/下一任务」+ 右侧「模型思考内容（可收起）/最终生成结果」，`TASK_FLOWS` 按任务类型给流程，未知类型用默认四步，非规划任务结果底部提供「下载结果」；子任务列表分页显示，每页 5 条（上一页/下一页），任务进度页隐藏页面滚动条，左侧任务面板可「收起/展开」当前与下一任务（`#task-flow-detail[hidden]` 显式 `display:none`），并提供「最终结果」锚点，标题显示为「《书名》：任务名」且字号缩小，状态并入「生成进度」后；结果页操作按钮固定在一行顶部，方向候选用紧凑标签切换（超长标题省略、可横向滚动），内容区可独立滚动且不横向溢出；需求单任务完成后在结果区直接内嵌可编辑表单（角色槽位/势力需求/生成选项分页），不再打开弹窗；简报弹窗可勾选回收伏笔、填写新埋伏笔（标题｜简介）、调整预生成角色出场阶段和"自动生成角色阶段档案"；需求单弹窗可勾选"先生成角色"（默认开），会在大纲生成前按确认后的清单预生成势力与配角，大纲保存后自动接入本卷戏份。
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件、禁止内容与角色接入情况（`brief_check`）；该结果同时合并回分卷 `plan_brief`，之后在分卷详情里也能看到。
@@ -650,7 +650,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 74 个 `test_*.py`，约 817 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 74 个 `test_*.py`，约 818 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -664,7 +664,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 817 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 818 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

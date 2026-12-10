@@ -66,6 +66,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   creationSeedDraft: null, creationSeedStep: 0, creationSeedOptions: [],
   creationSeedDirection: '', creationSeedOptionLoading: false,
   creationSeedEditing: false, creationSeedSaving: false, creationSeedSaveTimer: null,
+  creationMode: 'seed', creationContinuation: null, creationContinuationOptions: [],
+  creationContinuationLoading: false, creationContinuationSelected: -1,
   creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
@@ -569,12 +571,12 @@ function libraryView() {
   });
   return stack(
     panel('项目书架', muted(projects.length ? `共 ${projects.length} 本小说，点开任意一本继续创作。` : '还没有小说项目。'),
-      actions(button('＋ 新建小说', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'),
+      actions(button('＋ 创作工作台', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'),
         button('回收站', openTrash, 'secondary'),
         button('刷新', () => loadLibrary(), 'secondary'))),
     projects.length ? element('div', {class: 'library-grid'}, ...cards)
       : empty('开始一本新小说', '先和世界观助手聊聊，也可以从左侧打开已有项目。',
-        actions(button('新建小说', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'))));
+        actions(button('创作工作台', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'))));
 }
 
 async function decideEntityApproval(item, action) {
@@ -2856,7 +2858,7 @@ function selectedRow(label, sub, isCurrent, click) {
 }
 
 function hero(project, compact = false) {
-  const pageNames = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', humanize: 'AI 消痕', consistency: '一致性核对'};
+  const pageNames = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', humanize: 'AI 消痕', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
@@ -2880,7 +2882,7 @@ function hero(project, compact = false) {
 const projectPages = [
   ['overview', '作品概览', '查看项目设定与创作进度'],
   ['characters', '角色档案', '人物与阶段记录'],
-  ['outline', '章节大纲', '分卷、剧情节点与规划'],
+  ['workshop', '创作工作台', '世界观、势力、角色与剧情分配'],
   ['chapters', '正文创作', '章节目录与正文编辑'],
   ['health', '全书体检', '筛选检查项并逐条处理'],
   ['humanize', 'AI 消痕', '批量扫描并改写 AI 痕迹'],
@@ -2910,7 +2912,7 @@ function renderProjectNavigation() {
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
-        ({overview: '⌂', characters: '◉', outline: '▤', chapters: '✎', consistency: '✓', foreshadows: '⚑', misc: '✧'})[page]),
+        ({overview: '⌂', workshop: '◇', characters: '◉', outline: '▤', chapters: '✎', consistency: '✓', foreshadows: '⚑', misc: '✧'})[page]),
       element('span', {class: 'project-page-copy'}, element('strong', {}, title), element('small', {}, description)))));
 }
 
@@ -3092,7 +3094,7 @@ function render() {
   $('workspace').classList.toggle('task-workspace', taskScreen);
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
-  const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
+  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
@@ -3135,7 +3137,7 @@ function render() {
     view.replaceChildren(settingReportView());
     return;
   }
-  if (state.screen === 'workshop') {
+  if (state.screen === 'project' && state.tab === 'workshop') {
     view.replaceChildren(workshopView());
     return;
   }
@@ -3161,6 +3163,7 @@ function render() {
 }
 
 async function activate(tab) {
+  if (tab === 'workshop') { await openWorkshop(); return; }
   state.tab = tab;
   render();
   if (state.projectLoading || state.projectError) return;
@@ -4220,7 +4223,8 @@ async function openOutlineMetrics() {
 
 async function openWorkshop() {
   if (!state.project) return;
-  state.screen = 'workshop';
+  state.screen = 'project';
+  state.tab = 'workshop';
   state.creationPlan = null;
   state.creationPlanError = null;
   state.creationPlanLoading = true;
@@ -4229,6 +4233,13 @@ async function openWorkshop() {
     const plan = await api(`/creation-plans/projects/${state.project.id}`);
     const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
     state.creationPlan = plan;
+    const outlines = (state.outlines || []).length
+      ? state.outlines
+      : await api('/outlines', {filters: {project_id: state.project.id}}).then(page => page.items || []).catch(() => []);
+    state.creationMode = outlines.length ? 'continuation' : 'seed';
+    state.creationContinuation = null;
+    state.creationContinuationOptions = [];
+    state.creationContinuationSelected = -1;
     const draft = plan.seed_draft || {};
     const seed = draft.seed || plan.world_seed || {};
     state.creationSeedDraft = {
@@ -4778,12 +4789,67 @@ function creationAllocationPanel() {
     ...(cards.length ? cards : [muted(canAllocate ? '还没有剧情分配。' : '先定稿至少一个势力和一个角色。')])));
 }
 
+async function generateContinuationOptions() {
+  const plan = state.creationPlan;
+  if (!plan || state.creationContinuationLoading) return;
+  state.creationContinuationLoading = true;
+  render();
+  try {
+    const data = await api(`/creation-plans/${plan.id}/continuation/options`, {method: 'POST', data: {}});
+    state.creationContinuation = data.previous || null;
+    state.creationContinuationOptions = data.options || [];
+    state.creationContinuationSelected = -1;
+  } catch (error) {
+    notify(`续接方向生成失败：${error.message}`, 'error');
+  } finally {
+    state.creationContinuationLoading = false;
+    render();
+  }
+}
+
+function useContinuationOption(option) {
+  outlineDialog({
+    volumeTheme: `${option.title}：${option.premise}`,
+    plotProgression: option.bridge,
+    instruction: `承上启下：${option.bridge}
+开篇压力：${option.hook}`,
+  });
+}
+
+function continuationView() {
+  const previous = state.creationContinuation;
+  const options = state.creationContinuationOptions;
+  const cards = options.map((option, index) => element('article', {
+    class: 'creation-card continuation-card',
+    'aria-current': index === state.creationContinuationSelected ? 'true' : null,
+  }, stack(
+    element('div', {class: 'hero-meta'}, element('strong', {}, option.title), pill(`方向 ${index + 1}`)),
+    prose(option.premise),
+    muted(`承上：${option.bridge}`),
+    muted(`开卷压力：${option.hook}`),
+    actions(button('采用此方向生成下一卷大纲', () => useContinuationOption(option), 'primary')))));
+  return element('div', {class: 'workshop continuation-workshop'}, stack(
+    panel('创作工作台 · 续接上一卷', stack(
+      muted('已检测到这本书已有分卷大纲。这里不再从世界观开始，而是读取上一卷的节点、代价和卷末钩子，生成下一卷的承上启下方向。'),
+      actions(button('返回大纲', () => activate('outline'), 'secondary'),
+        button(state.creationContinuationLoading ? '正在分析…' : options.length ? '重新生成方向' : '分析上一卷并生成 3—4 个方向',
+          () => void generateContinuationOptions(), 'primary', state.creationContinuationLoading)))),
+    previous ? panel(`上一卷 · 第 ${previous.volume_number} 卷 ${previous.title || ''}`, stack(
+      muted(`主冲突：${previous.main_conflict || '未记录'}`),
+      muted(`卷末钩子：${previous.ending_hook || '未记录'}`),
+      ...(previous.beats || []).slice(-4).map(beat => muted(`节点：${beat.title} · ${beat.summary}`)))) : null,
+    options.length ? panel('承上启下的方向', stack(
+      muted('选一个方向，填入下一卷主题后进入现有大纲生成流程；也可以先返回大纲自行规划。'),
+      ...cards)) : panel('等待生成', muted('点上方按钮，读取上一卷节点后生成 3—4 个方向。'))));
+}
+
 function workshopView() {
   if (state.creationPlanLoading) return empty('正在读取创作工作台', '请稍候。');
   if (state.creationPlanError) return empty('创作工作台读取失败', state.creationPlanError,
     button('重试', () => void openWorkshop(), 'secondary'));
   const plan = state.creationPlan;
   if (!plan) return empty('创作工作台不可用', '请先打开一个作品。');
+  if (state.creationMode === 'continuation') return continuationView();
   const seed = plan.world_seed || {};
   const stages = [['world_seed', '世界观种子'], ['factions', '势力'], ['characters', '角色'],
     ['discuss', '多轮打磨'], ['allocate', '剧情分配'], ['calibrate', '前10章校准']];
@@ -6113,7 +6179,7 @@ async function outlinePlanDialog() {
   }
 }
 
-async function outlineDialog() {
+async function outlineDialog(prefill = null) {
   const id = state.project.id;
   const requestingAccount = account;
   let selection;
@@ -6130,7 +6196,9 @@ async function outlineDialog() {
       {name: 'volume_ratio', label: '分卷比例（343/352/3223；留空=按总卷数等分）', type: 'text',
         value: ratio, maxlength: 20, placeholder: '例如 343：三卷 30%/40%/30%'},
       numberField('volume_count', '总卷数（无比例时等分）', Math.max(1, nextVolumeNumber), 1, 5),
-      volumeThemeField, plotProgressionField, noteField],
+      {...volumeThemeField, value: prefill?.volumeTheme || ''},
+      {...plotProgressionField, value: prefill?.plotProgression || ''},
+      {...noteField, value: prefill?.instruction || ''}],
     useModel: true,
     extra: element('p', {class: 'notice'}, '本卷预算 = 全书总字数 × 本卷权重 / 权重和，并在 ±5% 内折算章节区间；实际保存到分卷的 target_word_min/max 是本卷预算。大纲只规划剧情结构，伏笔由章节规划写入。'),
     taskPath: `/writing/projects/${id}/outline/tasks`,
@@ -7399,8 +7467,7 @@ function importPreviewDialog(preview, filename, text) {
   });
 }
 
-$('new-project').onclick = openWizard;
-$('topline-new').onclick = openWizard;
+$('new-project').onclick = () => { if (state.project) void openWorkshop(); else openWizard(); };
 $('topline-back').onclick = () => { if (state.screen === 'project') void activate('overview'); };
 document.querySelectorAll('[data-quick-tab]').forEach(item => {
   item.onclick = () => { if (state.screen === 'project') void activate(item.dataset.quickTab); };

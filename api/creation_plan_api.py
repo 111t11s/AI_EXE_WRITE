@@ -796,3 +796,46 @@ async def generate_seed_options(plan_id: int, payload: CreationSeedOptionRequest
     artifact = await _generate(agents.CREATION_SEED_OPTIONS, context, payload)
     return {"options": artifact.options[:payload.count]}
 
+@router.post("/{plan_id}/continuation/options", summary="根据上一卷生成承上启下的下一卷方向")
+async def continuation_options(plan_id: int, payload: WritingInput, user: CurrentAccount,
+                               engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    project_id = plan["project_id"]
+    project = await run_in_threadpool(_project, engine, project_id, user.id)
+    outline, volume, beat, chapter = (tables["novel_outline"], tables["novel_outline_volume"],
+                                      tables["novel_plot_beat"], tables["novel_chapter"])
+    with transaction(engine) as connection:
+        latest = connection.execute(select(outline.c.id, outline.c.version_no).where(
+            outline.c.project_id == project_id).order_by(
+            outline.c.version_no.desc()).limit(1)).mappings().first()
+        if not latest:
+            raise HTTPException(409, "还没有已有大纲，不能生成续接方向")
+        previous = connection.execute(select(volume).where(
+            volume.c.outline_id == latest["id"]).order_by(
+            volume.c.volume_number.desc()).limit(1)).mappings().first()
+        if not previous:
+            raise HTTPException(409, "还没有已生成的分卷，不能生成续接方向")
+        beats = connection.execute(select(beat.c.title, beat.c.summary).where(
+            beat.c.volume_id == previous["id"]).order_by(beat.c.sort_order)).mappings().all()
+        chapters = connection.execute(select(
+            chapter.c.chapter_number, chapter.c.title, chapter.c.actual_summary, chapter.c.summary,
+        ).where(chapter.c.volume_id == previous["id"]).order_by(
+            chapter.c.chapter_number.desc()).limit(5)).mappings().all()
+    previous_payload = {
+        "volume_number": int(previous["volume_number"]),
+        "title": previous["title"],
+        "summary": str(previous["summary"] or "")[:2000],
+        "main_conflict": str(previous["main_conflict"] or "")[:2000],
+        "ending_hook": str(previous["ending_hook"] or "")[:1000],
+        "beats": [{"title": row["title"], "summary": str(row["summary"] or "")[:1000]}
+                  for row in beats],
+        "chapters": [{"chapter_number": row["chapter_number"], "title": row["title"],
+                      "summary": str(row["actual_summary"] or row["summary"] or "")[:1500]}
+                     for row in reversed(chapters)],
+    }
+    context = {"project": project, "previous": previous_payload,
+               "creation_plan": plan}
+    artifact = await _generate(agents.CREATION_CONTINUATION, context, payload)
+    return {"previous": previous_payload,
+            "options": [item.model_dump(mode="json") for item in artifact.options]}
+

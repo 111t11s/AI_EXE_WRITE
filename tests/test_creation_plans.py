@@ -13,7 +13,8 @@ from api.creation_allocation import allocation_brief, allocation_coverage_errors
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
-                                 CreationSeedOptionList,
+                                 CreationSeedOptionList, CreationContinuationOption,
+                                 CreationContinuationOptionList,
                                  CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -723,3 +724,25 @@ def test_world_seed_draft_saves_partial_and_resumes(novel):
         f"/api/v1/creation-plans/{plan['id']}",
         headers=novel["headers"]["writer"]).json()
     assert again["seed_draft"]["direction"] == "更克制"
+
+
+def test_continuation_options_use_previous_volume(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    result = CreationContinuationOptionList(options=[
+        CreationContinuationOption(title="旧债上门", premise="上一卷的停战约到期，债主带人上门。",
+                                   bridge="接住停战约到期与旧债", hook="债主手里有主角父亲的旧印"),
+        CreationContinuationOption(title="灵脉反噬", premise="灵脉井开始反噬，主角必须先救人再查真相。",
+                                   bridge="接住灵脉井异动", hook="第一个倒下的是自己人"),
+        CreationContinuationOption(title="身份暴露", premise="主角的秘密被公开，只能提前摊牌。",
+                                   bridge="接住上一卷隐瞒的身份", hook="公开场合被迫选择立场"),
+    ])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: result)
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/continuation/options", json={},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert len(data["options"]) == 3
+    assert data["previous"]["volume_number"] >= 1
