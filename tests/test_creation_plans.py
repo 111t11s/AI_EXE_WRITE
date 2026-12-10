@@ -19,6 +19,20 @@ from test_character_generation import novel  # noqa: F401 - pytest fixture
 from test_outline_single_volume import artifact as single_volume_artifact
 
 
+def creation_outline_artifact():
+    from api.writing_schemas import BeatDraft, OutlineDraft, VolumeDraft
+    return OutlineDraft(
+        summary="灵脉调查", central_conflict="灵脉反噬", themes="记忆与代价",
+        volumes=[VolumeDraft(
+            title="第1卷", summary="调查灵脉", protagonist_goal="查清灵脉来历",
+            main_conflict="势力争夺", climax="灵脉井暴走", ending_hook="新势力介入",
+            beats=[
+                BeatDraft(title="入局", summary="第1卷目标 灵脉井异动 角色0 势力0", stage_index=1),
+                BeatDraft(title="推进", summary="推进本卷目标 角色0 势力0", stage_index=2),
+                BeatDraft(title="收束", summary="收束本卷 灵脉井异动 角色0 势力0", stage_index=3),
+            ])])
+
+
 SEED = {
     "core_concept": "灵气复苏后，旧城地下埋着会呼吸的灵脉",
     "era": "近未来的旧城，灵气复苏第七年",
@@ -468,7 +482,7 @@ def test_creation_volume_outline_saves_plan_brief(novel, monkeypatch):
         json={"total_word_count": 1_000_000, "volume_ratio": "343"},
         headers=novel["headers"]["writer"]).json()
     asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
-    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: single_volume_artifact())
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: creation_outline_artifact())
     job = novel["client"].post(
         f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
         json={}, headers=novel["headers"]["writer"]).json()
@@ -495,7 +509,7 @@ def test_creation_calibration_applies_future_volume_and_report(novel, monkeypatc
         json={"total_word_count": 1_000_000, "volume_ratio": "343"},
         headers=novel["headers"]["writer"]).json()
     asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
-    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: single_volume_artifact())
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: creation_outline_artifact())
     job = novel["client"].post(
         f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
         json={}, headers=novel["headers"]["writer"]).json()
@@ -632,3 +646,20 @@ def test_creation_formal_profile_updates_after_draft_revision(novel, monkeypatch
             tables["novel_character"].c.project_id == novel["project"],
             tables["novel_character"].c.name == "角色0")).mappings().one()
     assert updated["motivation"] == "改成为旧城复仇"
+
+
+def test_creation_outline_strict_gate_rejects_brief_miss(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: single_volume_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
+        json={}, headers=novel["headers"]["writer"]).json()
+    with pytest.raises(Exception) as error:
+        asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert "严格校验" in str(error.value)

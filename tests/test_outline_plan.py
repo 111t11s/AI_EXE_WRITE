@@ -498,3 +498,15 @@ def test_build_ledger_extracts_previous_volume_state():
     assert ledger["open_items"][0]["title"] == "旧礼单" and ledger["open_items"][0]["planted_chapter"] == 1
     assert ledger["facts"][0]["name"] == "破障术"
     assert ledger["beats"][0]["title"] == "节点一"
+
+
+def test_validate_outline_brief_reports_missing_faction():
+    brief = compose_brief(volume_number=2, direction=DIRECTION, skeleton=SKELETON)
+    brief["faction_requirements"] = [{"mode": "reuse", "name": "盐帮"}]
+    artifact = _artifact(
+        BeatDraft(title="当众使用破障术", summary="主角在旧港当众施术，被监察司记录", stage_index=1),
+        BeatDraft(title="能力被克制", summary="监察司压制他的破障术，身份暴露", stage_index=2),
+    )
+    check = validate_outline_brief(artifact, brief)
+    assert check["missing_factions"] == ["盐帮"]
+    assert check["failed"] is True

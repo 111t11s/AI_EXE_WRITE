@@ -81,6 +81,7 @@ def allocation_brief(volume: dict, characters: list[dict] | None = None) -> dict
         "foreshadow_intent": {"consume": [], "plant": []},
         "ending_hook": str(volume.get("ending_hook") or "")[:1000],
         "word_range": [word_min, word_max],
+        "strict": True,
     }
 
 

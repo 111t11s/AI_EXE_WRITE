@@ -868,6 +868,10 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只生成一卷大纲，模型返回了多个分卷，结果未保存")
+    if (isinstance(payload.brief, dict) and payload.brief.get("strict")
+            and brief_check and brief_check.get("failed")):
+        raise HTTPException(502, "大纲未通过规划简报的严格校验："
+                                 f"{brief_violation_hint(brief_check)}；结果未保存")
     # 大纲只负责剧情结构；伏笔统一由章节规划写入伏笔表并更新状态。
     artifact = artifact.model_copy(update={"volumes": [
         volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})
@@ -1377,6 +1381,10 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
     artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE_REWRITE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只重写一卷大纲，模型返回了多个分卷，重写结果未保存")
+    if (isinstance(payload.brief, dict) and payload.brief.get("strict")
+            and brief_check and brief_check.get("failed")):
+        raise HTTPException(502, "大纲未通过规划简报的严格校验："
+                                 f"{brief_violation_hint(brief_check)}；结果未保存")
     # 伏笔不再在大纲阶段规划，统一由章节规划写入伏笔表。
     artifact = artifact.model_copy(update={"volumes": [
         volume.model_copy(update={"foreshadows": []}) for volume in artifact.volumes]})

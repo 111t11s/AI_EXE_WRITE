@@ -280,7 +280,11 @@ def validate_outline_brief(artifact, brief: dict | None) -> dict | None:
     cast_names = [str(item.get("name") or "").strip() for item in cast]
     cast_names = [name for name in cast_names if name]
     missing_cast = [name for name in cast_names if normalize_text(name) not in haystack]
-    return {
+    faction_names = [str(item.get("name") or "").strip()
+                     for item in (brief.get("faction_requirements") or [])
+                     if isinstance(item, dict) and str(item.get("name") or "").strip()]
+    missing_factions = [name for name in faction_names if normalize_text(name) not in haystack]
+    result = {
         "stage_count": len(expected),
         "stage_covered": len([index for index in expected if index in covered]),
         "missing_stages": missing_stages,
@@ -289,8 +293,12 @@ def validate_outline_brief(artifact, brief: dict | None) -> dict | None:
         "cast_expected": len(cast),
         "missing_cast": missing_cast,
         # 角色没在节点里点名只提示，不触发重试；真正是否接入本卷看 cast_attached。
-        "failed": bool(missing_stages or missing_events or forbidden_hits),
+        "failed": bool(missing_stages or missing_events or forbidden_hits or missing_factions),
     }
+    if faction_names:
+        result["faction_expected"] = len(faction_names)
+        result["missing_factions"] = missing_factions
+    return result
 
 
 def brief_violation_hint(check: dict) -> str:

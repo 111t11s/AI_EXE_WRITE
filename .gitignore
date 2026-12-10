@@ -142,3 +142,5 @@ captures/
 # Capacitor generated assets are excluded by mobile/android/.gitignore.
 /meterials/
 /tests/scripts
+# Local visual-tool artifacts
+.dsh-vision-toolkit/
