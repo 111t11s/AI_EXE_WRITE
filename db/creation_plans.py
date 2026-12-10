@@ -23,6 +23,7 @@ creation_plan = Table(
     Column("total_word_count", Integer, nullable=False, default=0),
     Column("volume_ratio", String(20), nullable=False, default=""),
     Column("world_seed", long_type, nullable=True),
+    Column("allocation", long_type, nullable=True),
     Column("created_at", DateTime, nullable=False, default=utcnow),
     Column("updated_at", DateTime, nullable=False, default=utcnow, onupdate=utcnow),
 )
@@ -86,6 +87,7 @@ def _plan_row(row) -> dict:
         "total_word_count": int(row["total_word_count"] or 0),
         "volume_ratio": row["volume_ratio"] or "",
         "world_seed": _load(row["world_seed"]),
+        "allocation": _load(row["allocation"]),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
     }
@@ -161,6 +163,27 @@ def save_world_seed(engine, account_id: int, plan_id: int, seed: dict) -> dict |
             world_seed=json.dumps(seed, ensure_ascii=False),
             stage="world_seed",
             updated_at=utcnow()))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(creation_plan).where(
+            creation_plan.c.id == plan_id)).mappings().one()
+    return _plan_row(row)
+
+
+def save_allocation(engine, account_id: int, plan_id: int, allocation: dict,
+                    total_word_count: int = 0, volume_ratio: str = "") -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        values = {"allocation": json.dumps(allocation, ensure_ascii=False),
+                  "stage": "allocate", "updated_at": utcnow()}
+        if total_word_count:
+            values["total_word_count"] = int(total_word_count)
+        if volume_ratio:
+            values["volume_ratio"] = volume_ratio
+        result = connection.execute(update(creation_plan).where(
+            creation_plan.c.id == plan_id,
+            creation_plan.c.account_id == account_id).values(**values))
         if not result.rowcount:
             return None
         row = connection.execute(select(creation_plan).where(

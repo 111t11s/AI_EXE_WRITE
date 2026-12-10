@@ -7,7 +7,7 @@ from api import generation_jobs
 
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
-                                 CreationDiscussionReply)
+                                 CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
@@ -334,3 +334,78 @@ def test_creation_discussion_saves_reply_and_revision(novel, monkeypatch):
         headers=novel["headers"]["writer"]).json()["items"][0]
     assert saved["draft"]["goal"] == "改为主动争夺灵脉井"
     assert saved["version"] == 2
+
+
+def allocation_artifact():
+    return CreationAllocation(summary="三卷逐层揭开灵脉来历。", volumes=[
+        CreationVolumePlan(
+            volume_number=index, title=f"第{index}卷", goal=f"第{index}卷目标",
+            main_conflict="灵脉反噬与势力争夺", climax="灵脉井公开暴走", ending_hook="新的势力介入",
+            pacing="前段调查，中段冲突升级，卷末反转",
+            character_arcs=[CreationCharacterArc(character="角色0", stage=f"阶段{index}",
+                                                 change="从逃避到承担", cost="失去一段记忆")],
+            faction_goals=[CreationFactionGoal(faction="势力0", goal="争夺灵脉井",
+                                               obstruction="旧约限制", result="暂时控制")],
+            must_events=["灵脉井异动"])
+        for index in range(1, 4)
+    ])
+
+
+def prepare_locked_plan(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: character_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/characters/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    factions = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"]
+    characters = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=character",
+        headers=novel["headers"]["writer"]).json()["items"]
+    for entity in (factions[0], characters[0]):
+        novel["client"].post(
+            f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/lock",
+            json={"locked": True}, headers=novel["headers"]["writer"])
+    return plan
+
+
+def test_creation_allocation_builds_volume_budgets(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    job = response.json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    volumes = result["allocation"]["volumes"]
+    assert [item["word_budget"] for item in volumes] == [300_000, 400_000, 300_000]
+    assert [item["chapter_target"] for item in volumes] == [100, 133, 100]
+    saved = novel["client"].get(f"/api/v1/creation-plans/{plan['id']}",
+                                headers=novel["headers"]["writer"]).json()
+    assert saved["stage"] == "allocate"
+    assert len(saved["allocation"]["volumes"]) == 3
+
+
+def test_creation_allocation_requires_locked_entities(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks", json={},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 409

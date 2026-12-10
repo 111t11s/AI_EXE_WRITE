@@ -23,7 +23,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply)
+    CreationDiscussionReply, CreationAllocation)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -284,6 +284,18 @@ CREATION_ENTITY_DISCUSS = WritingRole(
     "reply 用中文直接回应用户，questions 最多 3 个真正需要用户决定的问题；不要写全书大纲或章节安排。"
     "输出 CreationDiscussionReply JSON。",
     CreationDiscussionReply, (),
+)
+
+CREATION_ALLOCATION = WritingRole(
+    "创作工作台·剧情分配",
+    "把已定稿的世界观、势力和角色分配到 context.budgets 指定的每一卷，卷数必须与 budgets 完全一致。"
+    "每卷写：title（本卷标题）、goal（本卷可执行目标）、main_conflict、climax、ending_hook、pacing（本卷节奏）、"
+    "character_arcs（只能使用 context.characters 中已有角色，写清阶段、变化与代价）、"
+    "faction_goals（只能使用 context.factions 中已有势力，写清推进目标、阻碍与结果）、must_events。"
+    "角色弧线与势力目标要跨卷推进，不能每卷重复同一状态；前卷结尾必须给后卷留下具体压力。"
+    "不要新增角色、势力或世界观规则；word_budget/target_word_min/target_word_max/chapter_min/chapter_max/"
+    "chapter_target 保持 0，由服务端按总字数与比例回填。输出 CreationAllocation JSON。",
+    CreationAllocation, (),
 )
 
 OUTLINE = WritingRole(

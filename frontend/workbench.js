@@ -4352,6 +4352,57 @@ function creationEntityPanel(kind) {
     ...(cards.length ? cards : [muted(kind === 'faction' ? '还没有势力草稿。' : '还没有角色草稿。')])));
 }
 
+function startCreationAllocation() {
+  const plan = state.creationPlan;
+  if (!state.creationFactions.some(item => item.locked) || !state.creationCharacters.some(item => item.locked)) {
+    notify('请先把至少一个势力和一个角色定稿。', 'error');
+    return;
+  }
+  const ratio = plan.volume_ratio || '';
+  const count = (ratio.match(/[1-9]/g) || []).length || 3;
+  openAction({
+    title: plan.allocation ? '重新生成剧情分配' : '生成剧情分配',
+    description: '只使用已定稿的势力与角色，把他们的目标、冲突和成长阶段分配到各卷；本卷字数预算由全书总字数与比例自动计算。',
+    submit: '生成分配',
+    fields: [
+      numberField('total_word_count', '全书总字数', plan.total_word_count || 300000, 1000, 10000000),
+      {name: 'volume_ratio', label: '分卷比例（343/352/3223；留空=按总卷数等分）', type: 'text',
+        value: ratio, maxlength: 20, placeholder: '例如 343'},
+      numberField('volume_count', '总卷数（无比例时等分）', count, 2, 5),
+      noteField,
+    ],
+    useModel: true,
+    taskPath: `/creation-plans/${plan.id}/allocate/tasks`,
+  });
+}
+
+function creationAllocationPanel() {
+  const allocation = state.creationPlan?.allocation;
+  const volumes = allocation?.volumes || [];
+  const lockedFactions = state.creationFactions.filter(item => item.locked).length;
+  const lockedCharacters = state.creationCharacters.filter(item => item.locked).length;
+  const canAllocate = lockedFactions > 0 && lockedCharacters > 0;
+  const cards = volumes.map(volume => element('article', {class: 'creation-card'}, stack(
+    element('div', {class: 'hero-meta'}, element('strong', {}, `第 ${volume.volume_number} 卷 · ${volume.title || ''}`),
+      pill(`${Number(volume.word_budget || 0).toLocaleString()} 字`),
+      volume.chapter_target ? pill(`约 ${volume.chapter_target} 章`) : null),
+    prose(`目标：${volume.goal}`),
+    prose(`冲突：${volume.main_conflict}`),
+    prose(`高潮：${volume.climax}`),
+    prose(`卷末钩子：${volume.ending_hook}`),
+    (volume.character_arcs || []).length ? muted(`角色弧线：${volume.character_arcs.map(item =>
+      `${item.character}（${item.stage}）`).join('；')}`) : null,
+    (volume.faction_goals || []).length ? muted(`势力推进：${volume.faction_goals.map(item =>
+      `${item.faction}→${item.goal}`).join('；')}`) : null,
+    (volume.must_events || []).length ? muted(`必含事件：${volume.must_events.join('；')}`) : null)));
+  return panel(`剧情分配（${volumes.length} 卷）`, stack(
+    muted(`已定稿：势力 ${lockedFactions} 个、角色 ${lockedCharacters} 个。分配只使用定稿实体；生成后可在下一阶段写入大纲简报。`),
+    allocation?.summary ? prose(`总览：${allocation.summary}`) : null,
+    actions(button(allocation ? '重新生成分配' : '生成剧情分配', startCreationAllocation,
+      'primary', !canAllocate)),
+    ...(cards.length ? cards : [muted(canAllocate ? '还没有剧情分配。' : '先定稿至少一个势力和一个角色。')])));
+}
+
 function workshopView() {
   if (state.creationPlanLoading) return empty('正在读取创作工作台', '请稍候。');
   if (state.creationPlanError) return empty('创作工作台读取失败', state.creationPlanError,
@@ -4385,6 +4436,7 @@ function workshopView() {
     seedPanel,
     creationEntityPanel('faction'),
     creationEntityPanel('character'),
+    creationAllocationPanel(),
     panel('后续阶段', muted('势力目标与历史、角色自传、多轮打磨、剧情分配将在 P3—P5 接入；本页先保存可编辑的世界观种子。'))));
 }
 

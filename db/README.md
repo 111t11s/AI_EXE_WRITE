@@ -123,3 +123,4 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 - migrate_creation_plans.py: creates app_creation_plan and app_creation_entity for the creation workshop (world seed, faction/character drafts, lock state); deployment/creation-plans.sql is the schema-admin migration.
 - creation_plans.py: project-scoped creation plan, world-seed JSON and draft-entity CRUD; only locked entities are intended to participate in later plot allocation.
 - migrate_creation_discussions.py: creates app_creation_entity_version and app_creation_message, and backfills the current snapshot for existing creation entities; deployment/creation-discussions.sql is the schema-admin migration.
+- migrate_creation_allocation.py: adds app_creation_plan.allocation for the volume plot allocation; deployment/creation-allocation.sql is the schema-admin migration.

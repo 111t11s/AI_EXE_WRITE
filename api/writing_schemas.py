@@ -1103,6 +1103,7 @@ class CreationPlanReceipt(BaseModel):
     total_word_count: int = 0
     volume_ratio: str = ""
     world_seed: CreationWorldSeed | None = None
+    allocation: dict[str, object] | None = None
     created_at: str
     updated_at: str
 
@@ -1199,3 +1200,56 @@ class CreationDiscussionReply(Generated):
     reply: str = Field(min_length=1, max_length=3000)
     questions: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=3)
     draft: dict[str, object] | None = None
+
+
+class CreationCharacterArc(Generated):
+    character: str = Field(min_length=1, max_length=80)
+    stage: str = Field(min_length=1, max_length=80)
+    change: str = Field(min_length=2, max_length=500)
+    cost: str = Field(default="", max_length=400)
+
+
+class CreationFactionGoal(Generated):
+    faction: str = Field(min_length=1, max_length=80)
+    goal: str = Field(min_length=2, max_length=500)
+    obstruction: str = Field(default="", max_length=400)
+    result: str = Field(default="", max_length=400)
+
+
+class CreationVolumePlan(Generated):
+    volume_number: int = Field(ge=1, le=20)
+    title: str = Field(min_length=1, max_length=120)
+    goal: str = Field(min_length=2, max_length=800)
+    main_conflict: str = Field(min_length=2, max_length=800)
+    climax: str = Field(min_length=2, max_length=800)
+    ending_hook: str = Field(min_length=2, max_length=600)
+    pacing: str = Field(default="", max_length=600)
+    character_arcs: list[CreationCharacterArc] = Field(min_length=1, max_length=6)
+    faction_goals: list[CreationFactionGoal] = Field(min_length=1, max_length=6)
+    must_events: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=6)
+    # 由服务端按总字数/比例回填，模型输出 0 即可。
+    word_budget: int = 0
+    target_word_min: int = 0
+    target_word_max: int = 0
+    chapter_min: int = 0
+    chapter_max: int = 0
+    chapter_target: int = 0
+
+
+class CreationAllocation(Generated):
+    summary: str = Field(min_length=10, max_length=1200)
+    volumes: list[CreationVolumePlan] = Field(min_length=2, max_length=5)
+
+
+class CreationAllocationRequest(WritingInput):
+    volume_count: int = Field(default=3, ge=2, le=5)
+    total_word_count: int = Field(default=0, ge=0, le=10_000_000)
+    volume_ratio: str = Field(default="", max_length=20)
+
+    @field_validator("volume_ratio")
+    @classmethod
+    def valid_ratio(cls, value: str) -> str:
+        try:
+            return normalize_ratio(value)
+        except VolumeBudgetError as exc:
+            raise ValueError(str(exc)) from exc

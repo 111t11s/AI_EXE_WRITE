@@ -18,7 +18,9 @@ from api.ownership import require_resource
 from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, CreationEntityUpdate,
                                  CreationEntityLock, CreationFactionDraft, CreationPlanReceipt, CreationWorldSeed,
                                  CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
+                                 CreationAllocationRequest,
                                  WritingInput)
+from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
 from pydantic import ValidationError
 from db import creation_plans as creation_db
@@ -375,5 +377,69 @@ async def start_entity_discussion(plan_id: int, entity_id: int, payload: Creatio
         kind="creation_entity_discuss", title=f"创作工作台 · 讨论{entity['name']}",
         project_id=plan["project_id"], resource_id=entity_id,
         request={"entity_id": entity_id, "message": message, "model": payload.model},
+        operation=operation).summary()
+
+@router.post("/{plan_id}/allocate/tasks", status_code=202, summary="把定稿实体分配到各卷")
+async def start_allocation(plan_id: int, payload: CreationAllocationRequest,
+                           user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    seed = _require_seed(plan)
+    factions = [item for item in await run_in_threadpool(
+        _factions, engine, user.id, plan_id) if item["locked"]]
+    characters = [item for item in await run_in_threadpool(
+        creation_db.list_entities, engine, user.id, plan_id, "character") if item["locked"]]
+    if not factions or not characters:
+        raise HTTPException(409, "请先把至少一个势力和一个角色定稿，再生成剧情分配")
+    ratio = payload.volume_ratio or plan.get("volume_ratio") or ""
+    total = int(payload.total_word_count or plan.get("total_word_count") or 0)
+    if not total:
+        raise HTTPException(422, "请先设置全书总字数")
+    count = len(parse_ratio(ratio)) or int(payload.volume_count or 3)
+    try:
+        budgets = [volume_budget(total, number, ratio, count) for number in range(1, count + 1)]
+    except VolumeBudgetError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+
+    async def operation():
+        context = {
+            "project": project, "world_seed": seed,
+            "factions": [item["draft"] for item in factions],
+            "characters": [item["draft"] for item in characters],
+            "budgets": budgets, "total_word_count": total,
+            "volume_ratio": ratio, "volume_count": count,
+            "creation_plan": plan,
+        }
+        emit_generation_event("status", message=f"正在把定稿实体分配到 {count} 卷…")
+        artifact = await _generate(agents.CREATION_ALLOCATION, context, payload)
+        volumes = sorted(artifact.volumes, key=lambda item: item.volume_number)
+        if [item.volume_number for item in volumes] != list(range(1, count + 1)):
+            raise HTTPException(502, f"剧情分配返回的卷号不是 1—{count}，结果未保存，请重试")
+        planned = []
+        for item, budget in zip(volumes, budgets):
+            planned.append(item.model_copy(update={
+                "volume_number": budget["volume_number"],
+                "word_budget": budget["budget"],
+                "target_word_min": budget["min"],
+                "target_word_max": budget["max"],
+                "chapter_min": budget["chapter_min"],
+                "chapter_max": budget["chapter_max"],
+                "chapter_target": budget["chapter_target"],
+            }))
+        allocation = artifact.model_copy(update={"volumes": planned})
+        saved = await run_in_threadpool(
+            creation_db.save_allocation, engine, user.id, plan_id,
+            allocation.model_dump(mode="json"), total, ratio)
+        if not saved:
+            raise HTTPException(404, "创作计划不存在")
+        emit_generation_event("status", message=f"已生成 {count} 卷剧情分配。")
+        return {"allocation": allocation.model_dump(mode="json"), "plan": saved}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"creation-allocation:{plan_id}:{uuid4().hex}",
+        kind="creation_allocation", title="创作工作台 · 剧情分配",
+        project_id=plan["project_id"], resource_id=plan_id,
+        request={"plan_id": plan_id, "volume_count": count, "total_word_count": total,
+                 "volume_ratio": ratio, "model": payload.model},
         operation=operation).summary()
 
