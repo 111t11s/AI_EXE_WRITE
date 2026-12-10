@@ -163,6 +163,17 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
             if any(saved.get(key) != value for key, value in source.items() if key not in {"created_at", "updated_at"}):
                 raise HTTPException(409, "重写期间原大纲或设定发生变化，请重新重写")
         version = (connection.scalar(select(func.max(outline.c.version_no)).where(outline.c.project_id == project_id)) or 0) + 1
+        # 旧库可能还没加 volume_ratio 列：有值且列存在时记住比例，供后续分卷继续使用。
+        project_columns = {column["name"] for column in inspect(connection).get_columns(project.name)}
+        project_values = {}
+        volume_ratio = str(settings.get("volume_ratio") or "").strip()
+        if volume_ratio and "volume_ratio" in project_columns:
+            project_values["volume_ratio"] = volume_ratio
+        total_word_count = int(settings.get("total_word_count") or 0)
+        if total_word_count and "target_word_count" in project_columns:
+            project_values["target_word_count"] = total_word_count
+        if project_values:
+            connection.execute(update(project).where(project.c.id == project_id).values(**project_values))
         # 旧库可能还没加 plan_brief 列：没有就跳过，不阻断大纲保存。
         volume_columns = {column["name"] for column in inspect(connection).get_columns(volume.name)}
         brief = settings.get("plan_brief")
@@ -178,13 +189,17 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
         foreshadow_count = 0
         for number, planned in enumerate(artifact.volumes, 1):
             assigned_number = int(volume_number) + number - 1 if volume_number is not None else number
+            budget = (settings.get("volume_budgets") or {}).get(assigned_number)
+            target_word_min, target_word_max = budget if budget else (
+                int(settings.get("target_word_min") or 0),
+                int(settings.get("target_word_max") or 0))
             volume_id = insert_row(
                 connection, volume, outline_id=outline_id, volume_number=assigned_number,
                 **planned.model_dump(exclude={"beats", "foreshadows"}),
                 min_foreshadows=int(settings.get("min_foreshadows") or 0),
                 foreshadow_categories=settings.get("foreshadow_categories") or [],
-                target_word_min=int(settings.get("target_word_min") or 0),
-                target_word_max=int(settings.get("target_word_max") or 0),
+                target_word_min=int(target_word_min),
+                target_word_max=int(target_word_max),
                 plot_progression=settings.get("plot_progression") or "",
                 **brief_columns)
             volume_ids.append(volume_id)

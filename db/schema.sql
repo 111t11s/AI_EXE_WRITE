@@ -105,6 +105,7 @@ CREATE TABLE IF NOT EXISTS novel_project (
     tone VARCHAR(200) NOT NULL COMMENT '故事基调',
     target_length VARCHAR(120) NOT NULL COMMENT '篇幅规划',
     target_word_count INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '全书预期字数',
+    volume_ratio VARCHAR(20) NOT NULL DEFAULT '' COMMENT '分卷字数权重串，如343/352/3223',
     premise TEXT NULL COMMENT '故事前提或一句话梗概',
     protagonist_goal VARCHAR(500) NOT NULL COMMENT '主角核心目标',
     status ENUM('planning','writing','completed','paused') NOT NULL DEFAULT 'planning' COMMENT '项目状态：规划中/写作中/已完成/暂停',

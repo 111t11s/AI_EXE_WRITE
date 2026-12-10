@@ -26,6 +26,7 @@ This is the new canonical structure for the novel-design workflow. The legacy XM
 - migrate_foreshadow_chapters.py: creates novel_foreshadow_chapter for cross-chapter foreshadow planting links; deployment/foreshadow-chapters.sql is the schema-admin migration.
 - migrate_consistency_approvals.py: creates app_consistency_approval so consistency repair suggestions appear in the approval center; deployment/consistency-approvals.sql is the schema-admin migration.
 - migrate_expected_words.py: adds novel_project.target_word_count for the whole-book expected word budget; deployment/expected-words.sql is the schema-admin migration.
+- migrate_volume_ratio.py: adds novel_project.volume_ratio for 343/352/3223 volume splitting; deployment/volume-ratio.sql is the schema-admin migration.
 - migrate_generation_requests.py: adds app_generation_job.request so failed generation tasks can restore their original form input; deployment/generation-requests.sql is the schema-admin migration.
 - `reset_password.py`: interactive administrator password reset that revokes all sessions.
 

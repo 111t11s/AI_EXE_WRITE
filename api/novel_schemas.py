@@ -2,7 +2,9 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
+
+from api.volume_budget import VolumeBudgetError, normalize_ratio
 
 
 RowId = Annotated[int, Field(gt=0, le=2**64 - 1)]
@@ -26,6 +28,8 @@ class ProjectCreate(RowInput):
     tone: str = Field(min_length=1, max_length=200)
     target_length: str = Field(min_length=1, max_length=120)
     target_word_count: Count = 0
+    # 分卷字数权重串（如 343/352/3223）；空表示按卷数等分。
+    volume_ratio: str = Field(default="", max_length=20)
     premise: str | None = None
     protagonist_goal: str = Field(min_length=1, max_length=500)
     status: Literal["planning", "writing", "completed", "paused"] = "planning"
@@ -33,6 +37,14 @@ class ProjectCreate(RowInput):
     protagonist_mode: Literal["dual", "single_male", "single_female", "ensemble"] = "dual"
     # 全书文风基准：由 STYLE_BASELINE 角色生成，正文生成时注入 prompt。
     style_baseline: dict[str, JsonValue] | None = None
+
+    @field_validator("volume_ratio")
+    @classmethod
+    def valid_volume_ratio(cls, value: str) -> str:
+        try:
+            return normalize_ratio(value)
+        except VolumeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
 
 
 class DesignSessionCreate(RowInput):

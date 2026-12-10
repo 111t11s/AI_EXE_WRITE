@@ -5405,18 +5405,18 @@ async function outlineDialog() {
   catch (error) { if (account === requestingAccount) notify(`大纲技能加载失败：${error.message}`, 'error'); return; }
   if (account !== requestingAccount || state.project?.id !== id) return;
   const nextVolumeNumber = Math.max(0, ...(state.volumes || []).map(row => Number(row.volume_number) || 0)) + 1;
-  // 第一卷按全书预期的 15%—20% 预填，与世界观阶段的规划口径一致；其余卷沿用常用区间。
-  const totalWords = Number(state.project?.target_word_count) || 0;
-  const defaultMin = totalWords ? Math.max(1000, Math.round(totalWords * 0.15)) : 20000;
-  const defaultMax = totalWords ? Math.max(defaultMin, Math.round(totalWords * 0.20)) : 30000;
-  openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。请先规划本卷主题、字数区间和剧情进展；本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
+  const totalWords = Number(state.project?.target_word_count) || 300000;
+  const ratio = state.project?.volume_ratio || '';
+  openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。按全书总字数和分卷比例自动计算本卷预算；比例串的位数就是卷数，卷号决定取第几段权重。本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
     submit: '生成并保存本卷',
     fields: [numberField('volume_number', '卷号', nextVolumeNumber, 1, 1000),
-      numberField('target_word_min', '总体字数下限', defaultMin, 1000, 10000000),
-      numberField('target_word_max', '总体字数上限', defaultMax, 1000, 10000000),
+      numberField('total_word_count', '全书总字数', totalWords, 1000, 10000000),
+      {name: 'volume_ratio', label: '分卷比例（343/352/3223；留空=按总卷数等分）', type: 'text',
+        value: ratio, maxlength: 20, placeholder: '例如 343：三卷 30%/40%/30%'},
+      numberField('volume_count', '总卷数（无比例时等分）', Math.max(1, nextVolumeNumber), 1, 5),
       volumeThemeField, plotProgressionField, noteField],
     useModel: true,
-    extra: element('p', {class: 'notice'}, '大纲只规划本卷剧情结构，不设置伏笔数量；伏笔由章节规划根据剧情写入伏笔表。'),
+    extra: element('p', {class: 'notice'}, '本卷预算 = 全书总字数 × 本卷权重 / 权重和，并在 ±5% 内折算章节区间；实际保存到分卷的 target_word_min/max 是本卷预算。大纲只规划剧情结构，伏笔由章节规划写入。'),
     taskPath: `/writing/projects/${id}/outline/tasks`,
   });
   attachOutlineSuggestButton(id, nextVolumeNumber);
@@ -5608,13 +5608,18 @@ function exportDialog() {
 async function outlineRewriteDialog(outline) {
   const currentVolume = state.volume || state.volumes?.[0];
   const volumeNumber = currentVolume?.volume_number || 1;
-  openAction({title: '重写本卷大纲', description: `基于大纲 v${outline.version_no}、当前分卷和现有角色重写这一卷，结果保存为新版本。原大纲、已有章节和原卷戏份保留在原版本中。`,
+  const totalWords = Number(state.project?.target_word_count) || (Number(currentVolume?.target_word_max) * 3) || 300000;
+  const ratio = state.project?.volume_ratio || '';
+  openAction({title: '重写本卷大纲', description: `基于大纲 v${outline.version_no}、当前分卷和现有角色重写这一卷，结果保存为新版本。按全书总字数和分卷比例重算本卷预算。`,
     submit: '重写并保存本卷', fields: [numberField('volume_number', '卷号', volumeNumber, 1, 1000),
-      numberField('target_word_min', '总体字数下限', currentVolume?.target_word_min || 20000, 1000, 10000000),
-      numberField('target_word_max', '总体字数上限', currentVolume?.target_word_max || 30000, 1000, 10000000),
+      numberField('total_word_count', '全书总字数', totalWords, 1000, 10000000),
+      {name: 'volume_ratio', label: '分卷比例（343/352/3223；留空=按总卷数等分）', type: 'text',
+        value: ratio, maxlength: 20, placeholder: '例如 343：三卷 30%/40%/30%'},
+      numberField('volume_count', '总卷数（无比例时等分）', Math.max(1, volumeNumber), 1, 5),
       volumeThemeField, plotProgressionField,
       {...noteField, label: '重写要求（可选）', placeholder: '例如：保留主线，加强本卷冲突，调整结尾'}],
     useModel: true,
+    extra: element('p', {class: 'notice'}, '重写会按当前全书总字数和比例重算本卷预算，并写入新版分卷；旧版本的分卷预算不变。'),
     taskPath: `/writing/outlines/${outline.id}/rewrite/tasks`});
 }
 

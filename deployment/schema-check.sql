@@ -121,6 +121,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'target_word_count' AS c
     UNION ALL
+    SELECT 'novel_project' AS t, 'volume_ratio' AS c
+    UNION ALL
     SELECT 'novel_project' AS t, 'is_public' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'style_baseline' AS c

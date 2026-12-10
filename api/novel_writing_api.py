@@ -50,6 +50,7 @@ from db import character_templates as character_template_db
 from db import facts as facts_db
 from db import health_reports
 from agents.writing_agents import compact_style_baseline
+from api.volume_budget import VolumeBudgetError, volume_budget as split_volume_budget
 from api.writing_schemas import (
     ChapterPlanReceipt, ChapterPlanRequest, DraftReceipt, DraftRequest, OutlineDraft, OutlineReceipt, OutlineRequest,
     OutlineSuggestRequest,
@@ -812,13 +813,49 @@ async def generate_outline_with_brief(role, payload: OutlineRequest, context: di
     return artifact, check
 
 
+def resolved_volume_budget(payload, project: dict, volume_number: int) -> dict | None:
+    """按全书总字数与比例串解析本卷预算；未提供总字数/比例时返回 None（沿用旧口径）。"""
+    ratio = str(payload.volume_ratio or project.get("volume_ratio") or "").strip()
+    total = int(payload.total_word_count or 0)
+    if not total and ratio:
+        total = int(project.get("target_word_count") or 0)
+    if not total:
+        return None
+    if not ratio and int(payload.volume_count or 1) <= 1 and not payload.total_word_count:
+        return None
+    try:
+        return split_volume_budget(total, volume_number, ratio, int(payload.volume_count or 1))
+    except VolumeBudgetError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def apply_volume_budget(payload: OutlineRequest, budget: dict | None) -> OutlineRequest:
+    """把解析出的本卷预算写回请求，后续 prompt/保存都只看到本卷区间。"""
+    if not budget:
+        return payload
+    return payload.model_copy(update={"target_word_min": budget["min"], "target_word_max": budget["max"]})
+
+
 @router.post("/projects/{project_id}/outline", response_model=OutlineReceipt, status_code=201, summary="生成并保存单卷小说大纲")
 async def write_outline(project_id: RowId, payload: OutlineRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
     volume_number = payload.volume_number or await run_in_threadpool(next_volume_number, engine, project_id)
     context = await load_context(project_context, project_id)
+    budget = resolved_volume_budget(payload, context.get("project") or {}, volume_number)
+    payload = apply_volume_budget(payload, budget)
     context["volume_plan"] = {"volume_number": volume_number,
                               "theme": payload.volume_theme.strip() or payload.instruction.strip()}
+    if budget:
+        context["volume_plan"].update({
+            "volume_count": budget["volume_count"],
+            "word_budget": budget["budget"],
+            "chapter_estimate": f"{budget['chapter_min']}—{budget['chapter_max']} 章",
+        })
+        emit_generation_event(
+            "status",
+            message=f"全书 {int(payload.total_word_count or (context.get('project') or {}).get('target_word_count') or 0):,} 字，"
+                    f"按 {payload.volume_ratio} 分卷；本卷第 {volume_number} 卷预算 {budget['budget']:,} 字"
+                    f"（约 {budget['chapter_target']} 章）。")
     context["outline_plan"] = {
         "target_word_min": payload.target_word_min,
         "target_word_max": payload.target_word_max,
@@ -837,6 +874,10 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
     emit_generation_event("status", message="单卷大纲校验通过，正在保存大纲与分卷…")
     settings = payload.model_dump(include={"target_word_min", "target_word_max", "plot_progression"})
     settings["plan_brief"] = payload.brief
+    settings["volume_ratio"] = payload.volume_ratio or str((context.get("project") or {}).get("volume_ratio") or "")
+    settings["total_word_count"] = int(payload.total_word_count or 0)
+    if budget:
+        settings["volume_budgets"] = {volume_number: (budget["min"], budget["max"])}
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, (),
                                       volume_number, settings)
     attached_ids = []
@@ -1309,8 +1350,21 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
     project_id = await run_in_threadpool(task_project, engine, "novel_outline", outline_id, user.id)
     volume_number = payload.volume_number or await run_in_threadpool(outline_volume_number, engine, outline_id)
     context, sources = await load_context(character_context, project_id, outline_id)
+    budget = resolved_volume_budget(payload, context.get("project") or {}, volume_number)
+    payload = apply_volume_budget(payload, budget)
     context["volume_plan"] = {"volume_number": volume_number,
                               "theme": payload.volume_theme.strip() or payload.instruction.strip()}
+    if budget:
+        context["volume_plan"].update({
+            "volume_count": budget["volume_count"],
+            "word_budget": budget["budget"],
+            "chapter_estimate": f"{budget['chapter_min']}—{budget['chapter_max']} 章",
+        })
+        emit_generation_event(
+            "status",
+            message=f"本卷第 {volume_number} 卷预算 {budget['budget']:,} 字"
+                    f"（全书 {int(payload.total_word_count or (context.get('project') or {}).get('target_word_count') or 0):,} 字，"
+                    f"比例 {payload.volume_ratio or (context.get('project') or {}).get('volume_ratio') or '等分'}）。")
     context["outline_plan"] = {
         "target_word_min": payload.target_word_min,
         "target_word_max": payload.target_word_max,
@@ -1329,6 +1383,10 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
     emit_generation_event("status", message="单卷大纲校验通过，正在保存新版…")
     settings = payload.model_dump(include={"target_word_min", "target_word_max", "plot_progression"})
     settings["plan_brief"] = payload.brief
+    settings["volume_ratio"] = payload.volume_ratio or str((context.get("project") or {}).get("volume_ratio") or "")
+    settings["total_word_count"] = int(payload.total_word_count or 0)
+    if budget:
+        settings["volume_budgets"] = {volume_number: (budget["min"], budget["max"])}
     receipt = await run_in_threadpool(save_outline, engine, project_id, artifact, sources, volume_number, settings)
     if brief_check is not None:
         if receipt.volume_ids:

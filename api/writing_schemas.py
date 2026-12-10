@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api.novel_schemas import RowId, Sequence
+from api.volume_budget import VolumeBudgetError, normalize_ratio, parse_ratio
 
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
@@ -54,6 +55,9 @@ class OutlineRequest(WritingInput):
     foreshadow_categories: list[str] = Field(default_factory=list, max_length=3)
     target_word_min: int = Field(default=0, ge=0, le=10_000_000)
     target_word_max: int = Field(default=0, ge=0, le=10_000_000)
+    # 全书总字数与分卷比例：两者都给时按比例覆盖本卷 target_word_min/max。
+    total_word_count: int = Field(default=0, ge=0, le=10_000_000)
+    volume_ratio: str = Field(default="", max_length=20)
     plot_progression: str = Field(default="", max_length=4000)
     consume_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=30)
     plant_foreshadow_ids: list[RowId] = Field(default_factory=list, max_length=30)
@@ -78,10 +82,22 @@ class OutlineRequest(WritingInput):
             raise ValueError("存在不支持的伏笔类型")
         return values
 
+    @field_validator("volume_ratio")
+    @classmethod
+    def valid_volume_ratio(cls, value: str) -> str:
+        try:
+            return normalize_ratio(value)
+        except VolumeBudgetError as exc:
+            raise ValueError(str(exc)) from exc
+
     @model_validator(mode="after")
     def validate_outline_plan(self):
         if self.target_word_min and self.target_word_max and self.target_word_max < self.target_word_min:
             raise ValueError("大纲总体字数上限不能小于下限")
+        if self.total_word_count:
+            count = len(parse_ratio(self.volume_ratio)) or self.volume_count
+            if self.total_word_count < count * 1000:
+                raise ValueError(f"总字数至少需要 {count * 1000:,} 字才能切成 {count} 卷")
         return self
 
     @field_validator("consume_foreshadow_ids", "plant_foreshadow_ids")
