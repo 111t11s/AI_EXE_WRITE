@@ -7,7 +7,7 @@ from agents import writing_agents as agents
 from api import generation_jobs
 from api import novel_writing_api as writing_api
 from api.novel_tables import tables
-from api.creation_allocation import allocation_brief
+from api.creation_allocation import allocation_brief, allocation_coverage_errors
 
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
@@ -550,3 +550,37 @@ def test_creation_batch_outlines_creates_child_per_volume(novel, monkeypatch):
     assert seen == [1, 2, 3]
     assert [item["volume_number"] for item in result["items"]] == [1, 2, 3]
     assert result["failed"] == []
+
+
+def test_allocation_coverage_errors_reports_missing_and_unknown():
+    artifact = allocation_artifact().model_dump(mode="json")
+    errors = allocation_coverage_errors(artifact, ["势力0", "势力9"], ["角色0", "角色9"])
+    assert any("势力9" in item for item in errors)
+    assert any("角色9" in item for item in errors)
+    assert allocation_coverage_errors(artifact, ["势力0"], ["角色0"]) == []
+    unknown = allocation_artifact().model_dump(mode="json")
+    unknown["volumes"][0]["character_arcs"][0]["character"] = "编造角色"
+    errors = allocation_coverage_errors(unknown, ["势力0"], ["角色0"])
+    assert any("编造角色" in item for item in errors)
+
+
+def test_creation_allocation_fails_when_locked_entity_missing(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    factions = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"]
+    characters = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=character",
+        headers=novel["headers"]["writer"]).json()["items"]
+    for entity in (factions[1], characters[1]):
+        novel["client"].post(
+            f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/lock",
+            json={"locked": True}, headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    with pytest.raises(Exception) as error:
+        asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert "完整性校验" in str(error.value)

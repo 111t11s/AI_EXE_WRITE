@@ -21,7 +21,7 @@ from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, 
                                  CreationAllocationRequest, CreationCalibration,
                                  CreationCalibrationRequest,
                                  WritingInput)
-from api.creation_allocation import allocation_brief
+from api.creation_allocation import allocation_brief, allocation_coverage_errors
 from api.outline_plan import build_ledger, save_ledger_snapshot
 from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
@@ -475,12 +475,29 @@ async def start_allocation(plan_id: int, payload: CreationAllocationRequest,
             "project": project, "world_seed": seed,
             "factions": [item["draft"] for item in factions],
             "characters": [item["draft"] for item in characters],
+            "faction_names": [item["name"] for item in factions],
+            "character_names": [item["name"] for item in characters],
             "budgets": budgets, "total_word_count": total,
             "volume_ratio": ratio, "volume_count": count,
             "creation_plan": plan,
         }
         emit_generation_event("status", message=f"正在把定稿实体分配到 {count} 卷…")
         artifact = await _generate(agents.CREATION_ALLOCATION, context, payload)
+        errors = allocation_coverage_errors(
+            artifact.model_dump(mode="json"), [item["name"] for item in factions],
+            [item["name"] for item in characters])
+        if errors:
+            retry_payload = payload.model_copy(update={
+                "instruction": (f"{payload.instruction}\n上一版分配未通过完整性校验："
+                                f"{'；'.join(errors)}。每个定稿势力和角色必须至少进入一卷，"
+                                "且不得使用未定稿实体；请重新输出完整分配。").strip()[:2000]})
+            emit_generation_event("status", message=f"分配未覆盖全部定稿实体（{'；'.join(errors)}），正在重试一次…")
+            artifact = await _generate(agents.CREATION_ALLOCATION, context, retry_payload)
+            errors = allocation_coverage_errors(
+                artifact.model_dump(mode="json"), [item["name"] for item in factions],
+                [item["name"] for item in characters])
+        if errors:
+            raise HTTPException(502, "剧情分配未通过完整性校验：" + "；".join(errors))
         volumes = sorted(artifact.volumes, key=lambda item: item.volume_number)
         if [item.volume_number for item in volumes] != list(range(1, count + 1)):
             raise HTTPException(502, f"剧情分配返回的卷号不是 1—{count}，结果未保存，请重试")

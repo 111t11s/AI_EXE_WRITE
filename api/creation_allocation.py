@@ -82,3 +82,35 @@ def allocation_brief(volume: dict, characters: list[dict] | None = None) -> dict
         "ending_hook": str(volume.get("ending_hook") or "")[:1000],
         "word_range": [word_min, word_max],
     }
+
+
+def allocation_coverage_errors(allocation, faction_names: list[str],
+                               character_names: list[str]) -> list[str]:
+    """校验分配是否覆盖全部定稿实体，且没有编造未定稿的势力/角色。"""
+    expected_factions = {str(name).strip() for name in faction_names if str(name).strip()}
+    expected_characters = {str(name).strip() for name in character_names if str(name).strip()}
+    seen_factions, seen_characters = set(), set()
+    unknown = set()
+    for volume in (allocation.get("volumes") or []):
+        for goal in (volume.get("faction_goals") or []):
+            name = str((goal or {}).get("faction") or "").strip()
+            if name:
+                seen_factions.add(name)
+                if name not in expected_factions:
+                    unknown.add(f"势力「{name}」")
+        for arc in (volume.get("character_arcs") or []):
+            name = str((arc or {}).get("character") or "").strip()
+            if name:
+                seen_characters.add(name)
+                if name not in expected_characters:
+                    unknown.add(f"角色「{name}」")
+    errors = []
+    missing_factions = sorted(expected_factions - seen_factions)
+    missing_characters = sorted(expected_characters - seen_characters)
+    if missing_factions:
+        errors.append("未覆盖定稿势力：" + "、".join(missing_factions))
+    if missing_characters:
+        errors.append("未覆盖定稿角色：" + "、".join(missing_characters))
+    if unknown:
+        errors.append("出现未定稿实体：" + "、".join(sorted(unknown)))
+    return errors
