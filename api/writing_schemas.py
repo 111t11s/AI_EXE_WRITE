@@ -1170,3 +1170,32 @@ class CreationEntityUpdate(BaseModel):
     """手动保存实体草稿；具体字段由服务端按 kind 校验。"""
 
     draft: dict[str, object]
+
+
+class CreationEntityLock(BaseModel):
+    locked: bool
+
+
+class CreationEntityVersionReceipt(BaseModel):
+    version: int
+    draft: dict[str, object] = Field(default_factory=dict)
+    source: str = "manual"
+    created_at: str
+
+
+class CreationMessageReceipt(BaseModel):
+    id: int
+    entity_id: int
+    role: str
+    content: str
+    created_at: str
+
+
+class CreationMessageRequest(WritingInput):
+    message: str = Field(min_length=1, max_length=4000)
+
+
+class CreationDiscussionReply(Generated):
+    reply: str = Field(min_length=1, max_length=3000)
+    questions: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=3)
+    draft: dict[str, object] | None = None

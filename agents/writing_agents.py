@@ -22,7 +22,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
-    CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList)
+    CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
+    CreationDiscussionReply)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -272,6 +273,17 @@ CREATION_CHARACTER_REWRITE = WritingRole(
     "动机、冲突、弧线、秘密、关系与自传可以联动修改；autobiography 保持 800—1500 字，只写会进剧情的部分。"
     "输出 CreationCharacterDraft JSON。",
     CreationCharacterDraft, (),
+)
+
+CREATION_ENTITY_DISCUSS = WritingRole(
+    "创作工作台·实体讨论",
+    "围绕 context.entity 这一份势力或角色草稿与用户讨论；结合 context.world_seed、context.factions "
+    "和 context.messages 回答用户的问题。只有用户要求修改，或讨论中发现了必须修正的矛盾时，才在 draft 中返回"
+    "修改后的完整草稿（保持 name 不变；势力写目标/历史/资源/矛盾/关系/钩子，角色写动机/冲突/弧线/秘密/关系/"
+    "800—1500 字自传），不要只返回改动片段；不需要修改时 draft 返回 null。"
+    "reply 用中文直接回应用户，questions 最多 3 个真正需要用户决定的问题；不要写全书大纲或章节安排。"
+    "输出 CreationDiscussionReply JSON。",
+    CreationDiscussionReply, (),
 )
 
 OUTLINE = WritingRole(

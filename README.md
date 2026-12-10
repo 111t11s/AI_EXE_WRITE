@@ -213,3 +213,5 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 创作工作台（P2）：大纲页新增「创作工作台」，按项目保存阶段、全书总字数、分卷比例与世界观种子 JSON；可手动编辑种子，也可后台生成（`creation_world_seed`）。新增 `app_creation_plan` / `app_creation_entity` 表，为下一步势力、角色草稿和多轮打磨预留版本与定稿锁。部署前需执行 `deployment/creation-plans.sql`。
 
 创作工作台（P3）：世界观种子之后可生成 3—5 个势力草稿与 4—7 个角色自传草稿；势力包含目标、部分历史、资源、内部矛盾与钩子，角色自传 800—1500 字并绑定势力。草稿可逐条编辑、删除或单实体重写，版本号递增；已定稿实体拒绝修改。无需新增数据库表，沿用 P2 的 `app_creation_plan` / `app_creation_entity`。
+
+创作工作台（P4）：实体草稿支持多轮讨论（`creation_entity_discuss`），AI 可只回答或在讨论中返回修订稿；每次保存、重写、生成、讨论修订和回退都写入 `app_creation_entity_version`，可查看历史并回退（回退生成新版本，不删旧版本）。新增定稿/解锁：定稿实体拒绝编辑、重写、讨论和回退，只有定稿实体进入后续剧情分配。部署前执行 `deployment/creation-discussions.sql`。

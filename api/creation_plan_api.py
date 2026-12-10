@@ -16,7 +16,9 @@ from api.database import Database, transaction
 from api.novel_tables import tables
 from api.ownership import require_resource
 from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, CreationEntityUpdate,
-                                 CreationFactionDraft, CreationPlanReceipt, CreationWorldSeed, WritingInput)
+                                 CreationEntityLock, CreationFactionDraft, CreationPlanReceipt, CreationWorldSeed,
+                                 CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
+                                 WritingInput)
 from core.models import ModelProfileError, resolve_profile
 from pydantic import ValidationError
 from db import creation_plans as creation_db
@@ -259,7 +261,7 @@ async def start_entity_rewrite(plan_id: int, entity_id: int, payload: WritingInp
         draft["name"] = entity["name"]
         draft = _validate_entity(entity["kind"], draft)
         saved = await run_in_threadpool(
-            creation_db.save_entity_draft, engine, user.id, entity_id, draft)
+            creation_db.save_entity_draft, engine, user.id, entity_id, draft, "rewrite")
         return {"item": saved}
 
     return generation_jobs.store.start(
@@ -267,5 +269,111 @@ async def start_entity_rewrite(plan_id: int, entity_id: int, payload: WritingInp
         kind="creation_entity_rewrite", title=f"创作工作台 · 重写{entity['name']}",
         project_id=plan["project_id"], resource_id=entity_id,
         request={"entity_id": entity_id, "instruction": payload.instruction, "model": payload.model},
+        operation=operation).summary()
+
+@router.post("/{plan_id}/entities/{entity_id}/lock", response_model=CreationEntityReceipt,
+             summary="定稿或解锁创作实体")
+async def lock_entity(plan_id: int, entity_id: int, payload: CreationEntityLock,
+                      user: CurrentAccount, engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    entity = await run_in_threadpool(creation_db.get_entity, engine, user.id, entity_id)
+    if not entity or entity["plan_id"] != plan_id:
+        raise HTTPException(404, "实体草稿不存在")
+    if payload.locked:
+        _validate_entity(entity["kind"], entity["draft"])
+    saved = await run_in_threadpool(
+        creation_db.set_locked, engine, user.id, entity_id, payload.locked)
+    if not saved:
+        raise HTTPException(404, "实体草稿不存在")
+    return CreationEntityReceipt(**saved)
+
+
+@router.get("/{plan_id}/entities/{entity_id}/versions", summary="读取实体版本历史")
+async def entity_versions(plan_id: int, entity_id: int, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    entity = await run_in_threadpool(creation_db.get_entity, engine, user.id, entity_id)
+    if not entity or entity["plan_id"] != plan_id:
+        raise HTTPException(404, "实体草稿不存在")
+    items = await run_in_threadpool(creation_db.list_versions, engine, user.id, entity_id)
+    return {"items": [CreationEntityVersionReceipt(**item) for item in items]}
+
+
+@router.post("/{plan_id}/entities/{entity_id}/versions/{version}/restore",
+             response_model=CreationEntityReceipt, summary="回退实体到历史版本")
+async def restore_entity_version(plan_id: int, entity_id: int, version: int,
+                                 user: CurrentAccount, engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    entity = await run_in_threadpool(creation_db.get_entity, engine, user.id, entity_id)
+    if not entity or entity["plan_id"] != plan_id:
+        raise HTTPException(404, "实体草稿不存在")
+    try:
+        saved = await run_in_threadpool(
+            creation_db.restore_version, engine, user.id, entity_id, version)
+    except PermissionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    if not saved:
+        raise HTTPException(404, "实体草稿不存在")
+    return CreationEntityReceipt(**saved)
+
+
+@router.get("/{plan_id}/entities/{entity_id}/messages", summary="读取实体讨论记录")
+async def entity_messages(plan_id: int, entity_id: int, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    entity = await run_in_threadpool(creation_db.get_entity, engine, user.id, entity_id)
+    if not entity or entity["plan_id"] != plan_id:
+        raise HTTPException(404, "实体草稿不存在")
+    items = await run_in_threadpool(creation_db.list_messages, engine, user.id, entity_id)
+    return {"items": [CreationMessageReceipt(**item) for item in items]}
+
+
+@router.post("/{plan_id}/entities/{entity_id}/messages/tasks", status_code=202,
+             summary="与实体讨论并可选修订草稿")
+async def start_entity_discussion(plan_id: int, entity_id: int, payload: CreationMessageRequest,
+                                  user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    entity = await run_in_threadpool(creation_db.get_entity, engine, user.id, entity_id)
+    if not entity or entity["plan_id"] != plan_id:
+        raise HTTPException(404, "实体草稿不存在")
+    if entity["locked"]:
+        raise HTTPException(409, "实体已定稿，需先解锁再讨论修改")
+    if entity["kind"] not in ENTITY_MODELS:
+        raise HTTPException(422, "不支持的实体类型")
+    seed = _require_seed(plan)
+    factions = await run_in_threadpool(_factions, engine, user.id, plan_id)
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    message = payload.message.strip()
+
+    async def operation():
+        await run_in_threadpool(
+            creation_db.add_message, engine, user.id, plan_id, entity_id, "user", message)
+        history = await run_in_threadpool(
+            creation_db.list_messages, engine, user.id, entity_id)
+        context = {"project": project, "world_seed": seed, "factions": factions,
+                   "entity": entity, "messages": history, "creation_plan": plan}
+        emit_generation_event("status", message="正在结合草稿与讨论记录回答…")
+        artifact = await _generate(agents.CREATION_ENTITY_DISCUSS, context, payload)
+        reply = artifact.reply.strip()
+        questions = [item.strip() for item in artifact.questions if item.strip()]
+        content = reply + (("\n\n待确认：" + "；".join(questions)) if questions else "")
+        await run_in_threadpool(
+            creation_db.add_message, engine, user.id, plan_id, entity_id, "assistant", content)
+        changed = False
+        saved = entity
+        if artifact.draft is not None:
+            draft = artifact.model_dump(mode="json")["draft"]
+            draft["name"] = entity["name"]
+            draft = _validate_entity(entity["kind"], draft)
+            saved = await run_in_threadpool(
+                creation_db.save_entity_draft, engine, user.id, entity_id, draft, "discussion")
+            changed = True
+        return {"reply": reply, "questions": questions, "entity": saved, "changed": changed}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"creation-discuss:{entity_id}:{uuid4().hex}",
+        kind="creation_entity_discuss", title=f"创作工作台 · 讨论{entity['name']}",
+        project_id=plan["project_id"], resource_id=entity_id,
+        request={"entity_id": entity_id, "message": message, "model": payload.model},
         operation=operation).summary()
 

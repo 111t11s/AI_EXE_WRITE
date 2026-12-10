@@ -111,6 +111,10 @@ SELECT 'app_account' AS t
     SELECT 'app_creation_plan' AS t
     UNION ALL
     SELECT 'app_creation_entity' AS t
+    UNION ALL
+    SELECT 'app_creation_entity_version' AS t
+    UNION ALL
+    SELECT 'app_creation_message' AS t
 ) AS n
 LEFT JOIN information_schema.tables AS tb
        ON tb.table_schema = DATABASE() AND tb.table_name = n.t

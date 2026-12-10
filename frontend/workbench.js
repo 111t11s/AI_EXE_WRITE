@@ -4264,6 +4264,65 @@ function startCreationEntities(kind) {
   });
 }
 
+async function toggleCreationLock(entity) {
+  try {
+    await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/lock`,
+      {method: 'POST', data: {locked: !entity.locked}});
+    notify(entity.locked ? `已解锁${entity.name}。` : `已定稿${entity.name}；定稿后进入剧情分配。`);
+    await openWorkshop();
+  } catch (error) {
+    notify(`操作失败：${error.message}`, 'error');
+  }
+}
+
+async function openCreationVersions(entity) {
+  try {
+    const data = await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/versions`);
+    const items = data.items || [];
+    const body = stack(
+      muted('回退会用历史草稿生成一个新版本，不会删除已有版本；已定稿实体需要先解锁。'),
+      ...(items.length ? items.map(item => element('article', {class: 'creation-card'}, stack(
+        element('div', {class: 'hero-meta'}, strong(`v${item.version}`), pill(item.source || 'manual')),
+        prose((item.draft.autobiography || item.draft.history || item.draft.goal || '').slice(0, 220)),
+        actions(button('回退到此版本', async () => {
+          try {
+            await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/versions/${item.version}/restore`,
+              {method: 'POST'});
+            document.querySelector('#action-dialog')?.close();
+            notify(`已回退到 v${item.version}，并生成新版本。`);
+            await openWorkshop();
+          } catch (error) {
+            notify(`回退失败：${error.message}`, 'error');
+          }
+        }, 'secondary', entity.locked))))) : [muted('还没有版本记录。')]));
+    overviewParameterDialog(`版本历史 · ${entity.name}`, body);
+  } catch (error) {
+    notify(`版本读取失败：${error.message}`, 'error');
+  }
+}
+
+async function openCreationDiscussion(entity) {
+  try {
+    const data = await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/messages`);
+    const items = data.items || [];
+    const history = items.length ? stack(...items.map(item => element('div', {class: 'creation-card'},
+      element('strong', {}, item.role === 'user' ? '你' : 'AI'),
+      prose(item.content)))) : muted('还没有讨论记录；可以先问一个具体问题，或要求修改某个设定。');
+    openAction({
+      title: `讨论 · ${entity.name}`,
+      description: '可以追问设定，也可以要求修改目标、历史、动机或自传；AI 若返回修改稿会自动保存为新版本，可在「历史」里回退。',
+      submit: '发送讨论',
+      fields: [{name: 'message', label: '你想讨论或修改什么', type: 'textarea', rows: 4,
+        required: true, placeholder: '例如：这个势力的目标太被动，改成主动争夺灵脉井'}],
+      extra: stack(history),
+      useModel: true,
+      taskPath: `/creation-plans/${state.creationPlan.id}/entities/${entity.id}/messages/tasks`,
+    });
+  } catch (error) {
+    notify(`讨论记录读取失败：${error.message}`, 'error');
+  }
+}
+
 function creationEntityPanel(kind) {
   const items = kind === 'faction' ? state.creationFactions : state.creationCharacters;
   const title = kind === 'faction' ? `势力草稿（${items.length}）` : `角色草稿（${items.length}）`;
@@ -4278,7 +4337,10 @@ function creationEntityPanel(kind) {
     kind === 'character' && entity.draft.autobiography
       ? prose(`自传：${entity.draft.autobiography.slice(0, 240)}${entity.draft.autobiography.length > 240 ? '…' : ''}`) : null,
     (entity.draft.hooks || []).length ? muted(`钩子：${entity.draft.hooks.join('；')}`) : null,
-    actions(button('编辑', () => editCreationEntity(entity), 'secondary'),
+    actions(button('讨论', () => openCreationDiscussion(entity), 'secondary', entity.locked),
+      button(entity.locked ? '解锁' : '定稿', () => void toggleCreationLock(entity), 'secondary'),
+      button('历史', () => void openCreationVersions(entity), 'secondary'),
+      button('编辑', () => editCreationEntity(entity), 'secondary', entity.locked),
       button('重写', () => rewriteCreationEntity(entity), 'secondary', entity.locked),
       button('删除', () => void deleteCreationEntity(entity), 'secondary', entity.locked)))));
   return panel(title, stack(

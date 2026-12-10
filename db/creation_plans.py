@@ -44,6 +44,29 @@ creation_entity = Table(
 )
 
 
+creation_entity_version = Table(
+    "app_creation_entity_version", metadata,
+    Column("id", id_type, primary_key=True, autoincrement=True),
+    Column("account_id", account_id_type, ForeignKey("app_account.id", ondelete="CASCADE"), nullable=False),
+    Column("entity_id", id_type, ForeignKey("app_creation_entity.id", ondelete="CASCADE"), nullable=False),
+    Column("version", Integer, nullable=False),
+    Column("draft", long_type, nullable=False),
+    Column("source", String(20), nullable=False, default="manual"),
+    Column("created_at", DateTime, nullable=False, default=utcnow),
+)
+
+creation_message = Table(
+    "app_creation_message", metadata,
+    Column("id", id_type, primary_key=True, autoincrement=True),
+    Column("account_id", account_id_type, ForeignKey("app_account.id", ondelete="CASCADE"), nullable=False),
+    Column("plan_id", id_type, ForeignKey("app_creation_plan.id", ondelete="CASCADE"), nullable=False),
+    Column("entity_id", id_type, ForeignKey("app_creation_entity.id", ondelete="CASCADE"), nullable=False),
+    Column("role", String(20), nullable=False),
+    Column("content", long_type, nullable=False),
+    Column("created_at", DateTime, nullable=False, default=utcnow),
+)
+
+
 def _load(value):
     if not value:
         return None
@@ -81,6 +104,13 @@ def _entity_row(row) -> dict:
         "sort_order": int(row["sort_order"] or 0),
         "updated_at": str(row["updated_at"]),
     }
+
+
+def _insert_version(connection, account_id: int, entity_id: int, version: int,
+                    draft: dict, source: str = "manual") -> None:
+    connection.execute(creation_entity_version.insert().values(
+        account_id=account_id, entity_id=entity_id, version=version,
+        draft=json.dumps(draft, ensure_ascii=False), source=source, created_at=utcnow()))
 
 
 def get_or_create(engine, account_id: int, project_id: int) -> dict:
@@ -180,19 +210,21 @@ def upsert_entity(engine, account_id: int, plan_id: int, kind: str, name: str, d
         if row and row["locked"]:
             raise PermissionError("实体已定稿，需先解锁再修改")
         if row:
+            version = int(row["version"] or 1) + 1
             connection.execute(update(creation_entity).where(
                 creation_entity.c.id == row["id"]).values(
-                draft=json.dumps(draft, ensure_ascii=False),
-                version=int(row["version"] or 1) + 1,
+                draft=json.dumps(draft, ensure_ascii=False), version=version,
                 sort_order=sort_order or int(row["sort_order"] or 0),
                 updated_at=utcnow()))
             entity_id = int(row["id"])
+            _insert_version(connection, account_id, entity_id, version, draft, "manual")
         else:
             result = connection.execute(creation_entity.insert().values(
                 account_id=account_id, plan_id=plan_id, kind=kind, name=name,
                 draft=json.dumps(draft, ensure_ascii=False), version=1,
                 locked=False, sort_order=sort_order, created_at=utcnow(), updated_at=utcnow()))
             entity_id = int(result.inserted_primary_key[0])
+            _insert_version(connection, account_id, entity_id, 1, draft, "generated")
         saved = connection.execute(select(creation_entity).where(
             creation_entity.c.id == entity_id)).mappings().one()
     return _entity_row(saved)
@@ -208,7 +240,8 @@ def get_entity(engine, account_id: int, entity_id: int) -> dict | None:
     return _entity_row(row) if row else None
 
 
-def save_entity_draft(engine, account_id: int, entity_id: int, draft: dict) -> dict | None:
+def save_entity_draft(engine, account_id: int, entity_id: int, draft: dict,
+                      source: str = "manual") -> dict | None:
     """手动保存一个实体草稿；已定稿实体拒绝修改。"""
     from api.database import transaction
 
@@ -220,11 +253,12 @@ def save_entity_draft(engine, account_id: int, entity_id: int, draft: dict) -> d
             return None
         if row["locked"]:
             raise PermissionError("实体已定稿，需先解锁再修改")
+        version = int(row["version"] or 1) + 1
         connection.execute(update(creation_entity).where(
             creation_entity.c.id == entity_id).values(
-            draft=json.dumps(draft, ensure_ascii=False),
-            version=int(row["version"] or 1) + 1,
+            draft=json.dumps(draft, ensure_ascii=False), version=version,
             updated_at=utcnow()))
+        _insert_version(connection, account_id, entity_id, version, draft, source)
         saved = connection.execute(select(creation_entity).where(
             creation_entity.c.id == entity_id)).mappings().one()
     return _entity_row(saved)
@@ -250,17 +284,19 @@ def replace_entities(engine, account_id: int, plan_id: int, kind: str, drafts: l
                 continue
             current = next((row for row in existing if row["name"] == name and not row["locked"]), None)
             if current:
+                version = int(current["version"] or 1) + 1
                 connection.execute(update(creation_entity).where(
                     creation_entity.c.id == current["id"]).values(
-                    draft=json.dumps(draft, ensure_ascii=False),
-                    version=int(current["version"] or 1) + 1,
-                    sort_order=index,
-                    updated_at=utcnow()))
+                    draft=json.dumps(draft, ensure_ascii=False), version=version,
+                    sort_order=index, updated_at=utcnow()))
+                _insert_version(connection, account_id, current["id"], version, draft, "generated")
             else:
-                connection.execute(creation_entity.insert().values(
+                result = connection.execute(creation_entity.insert().values(
                     account_id=account_id, plan_id=plan_id, kind=kind, name=name,
                     draft=json.dumps(draft, ensure_ascii=False), version=1,
                     locked=False, sort_order=index, created_at=utcnow(), updated_at=utcnow()))
+                _insert_version(connection, account_id, int(result.inserted_primary_key[0]), 1,
+                                draft, "generated")
         # 删除本次生成中已经消失、且未定稿的旧实体；锁定实体始终保留。
         for row in existing:
             if not row["locked"] and row["name"] not in keep_names:
@@ -282,3 +318,101 @@ def delete_entity(engine, account_id: int, entity_id: int) -> bool:
             creation_entity.c.id == entity_id,
             creation_entity.c.account_id == account_id))
         return bool(result.rowcount)
+
+
+def _version_row(row) -> dict:
+    return {
+        "version": int(row["version"]),
+        "draft": _load(row["draft"]) or {},
+        "source": row["source"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def list_versions(engine, account_id: int, entity_id: int) -> list[dict]:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        rows = connection.execute(select(creation_entity_version).where(
+            creation_entity_version.c.entity_id == entity_id,
+            creation_entity_version.c.account_id == account_id).order_by(
+            creation_entity_version.c.version.desc())).mappings().all()
+    return [_version_row(row) for row in rows]
+
+
+def restore_version(engine, account_id: int, entity_id: int, version: int) -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        entity = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id,
+            creation_entity.c.account_id == account_id)).mappings().first()
+        if not entity:
+            return None
+        if entity["locked"]:
+            raise PermissionError("实体已定稿，需先解锁再回退")
+        snapshot = connection.execute(select(creation_entity_version).where(
+            creation_entity_version.c.entity_id == entity_id,
+            creation_entity_version.c.account_id == account_id,
+            creation_entity_version.c.version == int(version))).mappings().first()
+        if not snapshot:
+            raise LookupError("版本不存在")
+        draft = _load(snapshot["draft"]) or {}
+        new_version = int(entity["version"] or 1) + 1
+        connection.execute(update(creation_entity).where(
+            creation_entity.c.id == entity_id).values(
+            draft=json.dumps(draft, ensure_ascii=False), version=new_version,
+            updated_at=utcnow()))
+        _insert_version(connection, account_id, entity_id, new_version, draft, "restore")
+        saved = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id)).mappings().one()
+    return _entity_row(saved)
+
+
+def set_locked(engine, account_id: int, entity_id: int, locked: bool) -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        result = connection.execute(update(creation_entity).where(
+            creation_entity.c.id == entity_id,
+            creation_entity.c.account_id == account_id).values(
+            locked=bool(locked), updated_at=utcnow()))
+        if not result.rowcount:
+            return None
+        saved = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id)).mappings().one()
+    return _entity_row(saved)
+
+
+def _message_row(row) -> dict:
+    return {
+        "id": int(row["id"]),
+        "entity_id": int(row["entity_id"]),
+        "role": row["role"],
+        "content": row["content"],
+        "created_at": str(row["created_at"]),
+    }
+
+
+def list_messages(engine, account_id: int, entity_id: int, limit: int = 100) -> list[dict]:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        rows = connection.execute(select(creation_message).where(
+            creation_message.c.entity_id == entity_id,
+            creation_message.c.account_id == account_id).order_by(
+            creation_message.c.id).limit(limit)).mappings().all()
+    return [_message_row(row) for row in rows]
+
+
+def add_message(engine, account_id: int, plan_id: int, entity_id: int, role: str,
+                content: str) -> dict:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        result = connection.execute(creation_message.insert().values(
+            account_id=account_id, plan_id=plan_id, entity_id=entity_id, role=role,
+            content=content, created_at=utcnow()))
+        row = connection.execute(select(creation_message).where(
+            creation_message.c.id == int(result.inserted_primary_key[0]))).mappings().one()
+    return _message_row(row)

@@ -122,3 +122,4 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 不存在的记录返回 `404`，重复序号、版本号或无效关联返回 `409`，请求字段校验失败返回 `422`，数据库不可用时返回 `503`。`/novel-assistant` 的问答会话仍保存在内存中；确认生成后，助手通过 MCP 将验证通过的项目和世界观写入数据库。
 - migrate_creation_plans.py: creates app_creation_plan and app_creation_entity for the creation workshop (world seed, faction/character drafts, lock state); deployment/creation-plans.sql is the schema-admin migration.
 - creation_plans.py: project-scoped creation plan, world-seed JSON and draft-entity CRUD; only locked entities are intended to participate in later plot allocation.
+- migrate_creation_discussions.py: creates app_creation_entity_version and app_creation_message, and backfills the current snapshot for existing creation entities; deployment/creation-discussions.sql is the schema-admin migration.

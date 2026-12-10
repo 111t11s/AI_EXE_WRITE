@@ -6,7 +6,8 @@ from agents import writing_agents as agents
 from api import generation_jobs
 
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
-                                 CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed)
+                                 CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
+                                 CreationDiscussionReply)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
@@ -242,4 +243,94 @@ def test_creation_entity_rewrite_task_updates_version(novel, monkeypatch):
         f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
         headers=novel["headers"]["writer"]).json()["items"][0]
     assert saved["draft"]["goal"] == "改为守住灵脉井"
+    assert saved["version"] == 2
+
+
+def test_creation_version_history_and_restore(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    entity = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    versions = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/versions",
+        headers=novel["headers"]["writer"]).json()["items"]
+    assert len(versions) == 1 and versions[0]["version"] == 1
+    changed = {**entity["draft"], "goal": "改为守住灵脉井"}
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}",
+                        json={"draft": changed}, headers=novel["headers"]["writer"])
+    restored = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/versions/1/restore",
+        headers=novel["headers"]["writer"])
+    assert restored.status_code == 200, restored.text
+    assert restored.json()["draft"]["goal"] == entity["draft"]["goal"]
+    assert restored.json()["version"] == 3
+
+
+def test_creation_lock_blocks_edit_and_unlock_restores(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    entity = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    locked = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/lock",
+        json={"locked": True}, headers=novel["headers"]["writer"])
+    assert locked.status_code == 200 and locked.json()["locked"] is True
+    blocked = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}",
+        json={"draft": entity["draft"]}, headers=novel["headers"]["writer"])
+    assert blocked.status_code == 409
+    unlocked = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/lock",
+        json={"locked": False}, headers=novel["headers"]["writer"])
+    assert unlocked.status_code == 200 and unlocked.json()["locked"] is False
+
+
+def test_creation_discussion_saves_reply_and_revision(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    entity = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    changed = {**entity["draft"], "goal": "改为主动争夺灵脉井"}
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationDiscussionReply(
+        reply="可以把目标改得更主动。", questions=[], draft=changed))
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/messages/tasks",
+        json={"message": "目标改主动"}, headers=novel["headers"]["writer"]).json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert result["changed"] is True and result["reply"]
+    messages = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/messages",
+        headers=novel["headers"]["writer"]).json()["items"]
+    assert [item["role"] for item in messages] == ["user", "assistant"]
+    saved = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    assert saved["draft"]["goal"] == "改为主动争夺灵脉井"
     assert saved["version"] == 2
