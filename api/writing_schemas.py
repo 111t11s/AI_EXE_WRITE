@@ -43,17 +43,6 @@ class WritingInput(BaseModel):
     model: str | None = Field(default=None, max_length=40)
     # False = 请求模型尽量不输出思考过程（前端「深度思考」开关关闭时发送）。
     thinking: bool | None = None
-    # 用户从写作技法知识库选择的技法，最多 5 条。
-    technique_ids: list[int] = Field(default_factory=list, max_length=5)
-
-    @field_validator("technique_ids")
-    @classmethod
-    def valid_technique_ids(cls, values):
-        if any(value <= 0 for value in values):
-            raise ValueError("技法编号必须为正整数")
-        if len(values) != len(set(values)):
-            raise ValueError("不能重复选择同一技法")
-        return values
 
 
 class OutlineRequest(WritingInput):
@@ -126,8 +115,6 @@ class ChapterPlanRequest(WritingInput):
 
 class DraftRequest(WritingInput):
     target_characters: int = Field(default=2000, ge=300, le=6000)
-    # 是否注入参考技法；关掉可以省 prompt，生成过程也更可控。
-    use_techniques: bool = True
 
 
 class BatchDraftRequest(DraftRequest):
@@ -394,10 +381,6 @@ class ChapterPlanDraft(Generated):
     chapters: list[ChapterPlan] = Field(min_length=1, max_length=80)
 
 
-class TechniqueSelection(Generated):
-    technique_ids: list[RowId] = Field(default_factory=list, max_length=5)
-
-
 class CharacterChapterUpdate(Generated):
     character_id: RowId
     actions: str = Field(min_length=1, max_length=1600)
@@ -497,20 +480,10 @@ class ReviewScores(Generated):
         return sum(self.model_dump().values())
 
 
-class TechniqueUsage(Generated):
-    """审读对一条注入技法的落地判断；name 由服务端按 ID 补上。"""
-    technique_id: RowId
-    name: str = Field(default="", max_length=80)
-    adopted: Literal["yes", "partial", "no"]
-    evidence: str = Field(default="", max_length=600)
-
-
 class ReviewReport(Generated):
     verdict: Literal["ready", "revise"]
     summary: Detail
     issues: list[ReviewIssue] = Field(max_length=12)
-    # 本章注入过技法时，逐条判断是否真的落地；没有注入时为空数组。
-    technique_usage: list[TechniqueUsage] = Field(default_factory=list, max_length=8)
     # 模型自评；允许缺省（旧调用/模型未给），缺失时不参与判定。
     scores: ReviewScores | None = None
 
@@ -954,71 +927,6 @@ class TrendReceipt(TrendReport):
 AnalysisDimensionName = Literal["character", "profession", "world", "plot", "prose"]
 
 
-class NovelAnalysisEvidence(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    quote: str = Field(min_length=2, max_length=600)
-    note: str = Field(default="", max_length=300)
-
-
-class NovelAnalysisTechnique(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    dimension: str = Field(min_length=1, max_length=40)
-    dimension_label: str = Field(default="", max_length=40)
-    name: str = Field(min_length=1, max_length=80)
-    summary: str = Field(min_length=1, max_length=600)
-    mechanism: str = Field(default="", max_length=1200)
-    reuse: str = Field(default="", max_length=1000)
-    evidence: list[NovelAnalysisEvidence] = Field(min_length=1, max_length=4)
-    confidence: Literal["high", "medium", "low"] = "medium"
-    applicable_genres: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
-
-
-class NovelAnalysisDimension(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    dimension: str = Field(min_length=1, max_length=40)
-    label: str = Field(default="", max_length=40)
-    available: bool = False
-    summary: str = Field(default="", max_length=800)
-    techniques: list[NovelAnalysisTechnique] = Field(default_factory=list, max_length=4)
-    missing: str = Field(default="", max_length=600)
-
-
-class NovelAnalysisCandidate(BaseModel):
-    """不属于固定五维、等待用户审核的新维度技法。"""
-
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    dimension: str = Field(min_length=1, max_length=40)
-    dimension_label: str = Field(min_length=1, max_length=40)
-    dimension_reason: str = Field(default="", max_length=600)
-    name: str = Field(min_length=1, max_length=80)
-    summary: str = Field(min_length=1, max_length=600)
-    mechanism: str = Field(default="", max_length=1200)
-    reuse: str = Field(default="", max_length=1000)
-    evidence: list[NovelAnalysisEvidence] = Field(min_length=1, max_length=4)
-    confidence: Literal["high", "medium", "low"] = "medium"
-    applicable_genres: list[Annotated[str, Field(max_length=20)]] = Field(default_factory=list, max_length=8)
-
-
-class NovelAnalysisReport(BaseModel):
-    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
-
-    overview: str = Field(min_length=1, max_length=1000)
-    source_summary: str = Field(default="", max_length=800)
-    dimensions: list[NovelAnalysisDimension] = Field(min_length=1, max_length=10)
-    extra_techniques: list[NovelAnalysisCandidate] = Field(default_factory=list, max_length=5)
-    limitations: list[str] = Field(default_factory=list, max_length=10)
-
-
-class NovelAnalysisReceipt(NovelAnalysisReport):
-    file_names: list[str] = Field(default_factory=list)
-    generated_at: str
-    record_id: int | None = None
-
-
 class SettingExpansionReport(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
@@ -1072,8 +980,6 @@ class DraftReceipt(BaseModel):
     chapter_id: RowId
     status: Literal["draft"] = "draft"
     word_count: int
-    # 本次注入了多少条参考技法（0 表示没有技法库或已关闭开关）。
-    technique_count: int = 0
     # 字数未落在分卷预算折算出的区间时给出的提示；为空表示无需处理。
     warning: str = ""
 
@@ -1091,7 +997,6 @@ class BatchDraftChapterReceipt(BaseModel):
     title: str
     word_count: int
     progress_count: int
-    technique_count: int = 0
 
 
 class BatchDraftReceipt(BaseModel):

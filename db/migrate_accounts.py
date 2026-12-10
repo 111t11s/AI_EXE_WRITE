@@ -14,13 +14,15 @@ from sqlalchemy import inspect, insert, or_, select, update
 
 from api.account_api import Registration
 from api.novel_tables import tables
-from db.accounts import account, hash_password, metadata
+from db.accounts import account, auth_session, hash_password, metadata
 from db.connection import get_engine
 from db.migrate_admin import migrate_schema as migrate_admin_schema
 
 
 def migrate_schema(engine):
-    metadata.create_all(engine)
+    # 只建账号相关表；metadata 同时被小说/伏笔等模块共用，全量 create_all 会因
+    # 依赖 novel_outline 等由 db/schema.sql 管理的表而失败。
+    metadata.create_all(engine, tables=[account, auth_session])
     migrate_admin_schema(engine)
     for name, index, constraint in (
         ("novel_project", "idx_project_account", "fk_project_account"),

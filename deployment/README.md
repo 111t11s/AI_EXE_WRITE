@@ -3,7 +3,7 @@
 网页地址为 http://49.232.132.111/，Android 使用同一台服务器的 /api/v1。后端只监听本机 8000，经 Nginx 的 80 端口提供服务。推荐 Ubuntu 24.04、Python 3.12、MySQL 8。安装脚本面向 systemd 系统，不会自动连接或修改远程服务器。其他 Ubuntu 版本的软件源可能没有 python3.12；脚本会在需要时通过 uv 下载项目独立的 Python 3.12，不替换系统 Python。当前 CrewAI 依赖要求 Python 3.10–3.13，不支持直接使用 Python 3.14。
 
 
-## 更新文件选题与小说拆解（2026-11-26）
+## 更新文件选题与设定补全（2026-11-26）
 
 ```bash
 sudo systemctl stop aitxt
@@ -11,7 +11,6 @@ sudo unzip -o /home/ubuntu/<更新包>.zip -d /opt
 cd /opt/aitxt
 sudo .venv/bin/pip install python-multipart==0.0.27
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/document-topics.sql
-sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/novel-analysis.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/setting-expansion.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/entity-reviews.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/story-notes.sql
@@ -26,8 +25,7 @@ sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl start aitxt
 ```
 
-如果上一版已经建过 app_analysis_dimension 但还没有 category 列，再由数据库管理员执行 deployment/novel-analysis-category.sql；全新安装不要执行。
-本次新增文件上传和文本粘贴（文件选题与小说拆解的粘贴上限均为 25,000 字符），分析结果写入 app_document_topic（文件选题）和 app_novel_analysis（小说拆解）；固定维度技法写入 app_analysis_technique，新维度候选写入 app_analysis_candidate，审核通过后再写入技法表和 app_analysis_dimension；设定补全稿写入 app_setting_expansion；一致性核对发现的新角色/势力待审核写入 app_entity_review；必须安装 python-multipart，并由数据库管理员执行上面的建表 SQL（应用账号 aitxt 通常没有 CREATE 权限）；仓库的 deployment/nginx.conf 已将 client_max_body_size 调整为 55MB，如果使用自定义 Nginx 配置，请同样调大，否则上传会被 413 拦截。前端有更新，部署后页面 Ctrl+F5。
+本次新增文件上传和文本粘贴（文件选题的粘贴上限为 25,000 字符），分析结果写入 app_document_topic；设定补全稿写入 app_setting_expansion；一致性核对发现的新角色/势力待审核写入 app_entity_review；必须安装 python-multipart，并由数据库管理员执行上面的建表 SQL（应用账号 aitxt 通常没有 CREATE 权限）；仓库的 deployment/nginx.conf 已将 client_max_body_size 调整为 55MB，如果使用自定义 Nginx 配置，请同样调大，否则上传会被 413 拦截。前端有更新，部署后页面 Ctrl+F5。
 
 ## 安装
 

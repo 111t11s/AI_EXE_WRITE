@@ -18,12 +18,10 @@
 --   novel_outline_volume 的 5 个规划列        python -m db.migrate_foreshadow_planning / deployment/foreshadow-planning.sql
 --   novel_outline_volume 的章节规划区间列      python -m db.migrate_chapter_plan_range / deployment/chapter-plan-range.sql
 --   app_generation_job.request               python -m db.migrate_generation_requests / deployment/generation-requests.sql
---   app_analysis_dimension.category          python -m db.migrate_novel_analysis / deployment/novel-analysis-category.sql
 --   app_account / app_auth_session           python -m db.migrate_accounts（老库首次升级必跑）
 --   app_generation_job                       python -m db.migrate_generation_jobs / deployment/generation-jobs.sql
 --   app_document_topic                       python -m db.migrate_document_topics / deployment/document-topics.sql
 --   app_setting_expansion                    python -m db.migrate_setting_expansion / deployment/setting-expansion.sql
---   app_novel_analysis / app_analysis_*      python -m db.migrate_novel_analysis / deployment/novel-analysis.sql
 --   app_entity_review                        python -m db.migrate_entity_reviews / deployment/entity-reviews.sql
 --   app_consistency_approval                 python -m db.migrate_consistency_approvals / deployment/consistency-approvals.sql
 --   novel_foreshadow / novel_misc_note       python -m db.migrate_story_notes / deployment/story-notes.sql
@@ -36,7 +34,6 @@
 --   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
 --   novel_chapter 形态三列                     python -m db.migrate_chapter_plan_shape / deployment/chapter-plan-shape.sql
---   novel_chapter.technique_ids + 技法计数      python -m db.migrate_technique_feedback / deployment/technique-feedback.sql
 --   novel_chapter.fact_conflicts               python -m db.migrate_chapter_fact_conflicts / deployment/chapter-fact-conflicts.sql
 --   角色策略（主角模式/人物声音/关系状态/别名表）  python -m db.migrate_character_strategy / deployment/character-strategy.sql
 --   novel_project.author（TXT 导入的作者署名）       python -m db.migrate_project_author / deployment/project-author.sql
@@ -54,14 +51,6 @@ SELECT 'app_account' AS t
     SELECT 'app_document_topic' AS t
     UNION ALL
     SELECT 'app_setting_expansion' AS t
-    UNION ALL
-    SELECT 'app_novel_analysis' AS t
-    UNION ALL
-    SELECT 'app_analysis_dimension' AS t
-    UNION ALL
-    SELECT 'app_analysis_candidate' AS t
-    UNION ALL
-    SELECT 'app_analysis_technique' AS t
     UNION ALL
     SELECT 'novel_project' AS t
     UNION ALL
@@ -176,17 +165,10 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'novel_chapter' AS t, 'hook_strength' AS c
     UNION ALL
-    SELECT 'novel_chapter' AS t, 'technique_ids' AS c
-    UNION ALL
     SELECT 'novel_chapter' AS t, 'fact_conflicts' AS c
-    UNION ALL
-    SELECT 'app_analysis_technique' AS t, 'injected_count' AS c
-    UNION ALL
-    SELECT 'app_analysis_technique' AS t, 'adopted_count' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL
-    SELECT 'app_analysis_dimension' AS t, 'category' AS c
 ) AS n
 LEFT JOIN information_schema.columns AS col
        ON col.table_schema = DATABASE() AND col.table_name = n.t AND col.column_name = n.c

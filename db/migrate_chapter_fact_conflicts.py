@@ -14,7 +14,7 @@ def migrate(engine) -> bool:
     if name in existing:
         return False
     with engine.begin() as connection:
-        connection.execute(text(f"ALTER TABLE novel_chapter ADD COLUMN {name} {definition} AFTER technique_ids"))
+        connection.execute(text(f"ALTER TABLE novel_chapter ADD COLUMN {name} {definition} AFTER actual_summary"))
     return True
 
 

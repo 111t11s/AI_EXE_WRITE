@@ -373,8 +373,7 @@ def require_empty_plan(chapter):
         raise HTTPException(409, "只能给尚无正文的计划章节生成初稿")
 
 
-def save_draft(engine, chapter_id: int, content: str, original: dict, character_updates=(),
-               technique_ids=None) -> DraftReceipt:
+def save_draft(engine, chapter_id: int, content: str, original: dict, character_updates=()) -> DraftReceipt:
     """Save正文; ``character_updates`` is accepted only for legacy callers."""
     chapter = tables["novel_chapter"]
     count = sum(not character.isspace() for character in content)
@@ -387,9 +386,6 @@ def save_draft(engine, chapter_id: int, content: str, original: dict, character_
             raise HTTPException(409, "生成期间章节计划发生变化，请重新生成")
         # 正文落库与人物档案解耦；人物档案由后续分析/一致性核对处理。
         values = {"content": content, "word_count": count, "status": "draft"}
-        if technique_ids is not None:
-            # 记录本章注入了哪些技法，审读时据此判断是否真的落地。
-            values["technique_ids"] = [int(value) for value in technique_ids]
         connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
             **storage_values(values, json_columns)))
         return DraftReceipt(chapter_id=chapter_id, word_count=count)

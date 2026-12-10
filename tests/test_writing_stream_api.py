@@ -21,13 +21,13 @@ CASES = [
     ("/projects/2/outline", {"volume_count": 1},
      {"summary": "寻找灵脉", "central_conflict": "灵气枯竭", "themes": "守护", "volumes": [VOLUME]},
      "save_outline", {"project_id": 2, "outline_id": 3, "version_no": 1, "volume_ids": [4], "plot_beat_count": 1}),
-    ("/volumes/4/chapter-plan", {"chapter_count": 1},
+    ("/volumes/4/chapter-plan", {},
      {"chapters": [{"title": "启程", "summary": "少年离家寻找灵脉"}]},
      "save_chapter_plan", {"project_id": 2, "volume_id": 4, "chapters": [{"chapter_id": 5, "chapter_number": 1, "title": "启程"}]}),
     ("/chapters/5/draft", {}, {"content": "少年循着灵脉，踏上了远行的路。" * 20, "character_updates": []},
      "save_draft", {"chapter_id": 5, "status": "draft", "word_count": 300}),
     ("/chapters/5/review", {}, {"verdict": "ready", "summary": "人物与设定一致", "issues": []},
-     None, {"verdict": "ready", "summary": "人物与设定一致", "issues": []}),
+     None, {"verdict": "ready", "summary": "人物与设定一致", "issues": [], "checks": [], "scores": None}),
     ("/outlines/3/rewrite", {"volume_count": 1, "instruction": "加强冲突"},
      {"summary": "寻找灵脉", "central_conflict": "灵气枯竭", "themes": "守护", "volumes": [VOLUME]},
      "save_outline", {"project_id": 2, "outline_id": 6, "version_no": 2, "volume_ids": [7], "plot_beat_count": 1}),
@@ -55,6 +55,9 @@ def test_all_writing_endpoints_stream_then_validate_and_save(monkeypatch, path, 
     monkeypatch.setattr(api, "next_volume_number", Mock(return_value=1))
     monkeypatch.setattr(api, "outline_volume_number", Mock(return_value=1))
     monkeypatch.setattr(api.foreshadow_db, "list_for_volume", Mock(return_value=[]))
+    monkeypatch.setattr(api.foreshadow_db, "list_for_project", Mock(return_value=[]))
+    monkeypatch.setattr(api, "load_plan_brief", Mock(return_value={}))
+    monkeypatch.setattr(api, "set_planned_range", Mock())
     context = {
         "project": {"id": 2}, "world": {"rules": "施法消耗灵气"}, "chapter": {"id": 5}, "characters": [{"name": "少年"}],
     }

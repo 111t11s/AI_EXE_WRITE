@@ -1,4 +1,4 @@
-"""统一审批中心：聚合待审核的新角色/势力与技法维度。"""
+"""统一审批中心：聚合待审核的新角色/势力与一致性意见。"""
 
 import json
 from typing import Literal
@@ -11,7 +11,6 @@ from starlette.concurrency import run_in_threadpool
 from api.account_api import CurrentAccount
 from api.database import Database, transaction
 from api.novel_tables import tables
-from db import novel_analysis as analysis_db
 from db import consistency_approvals as consistency_db
 from db.entity_reviews import entity_review
 
@@ -46,10 +45,6 @@ def _entity_reviews(engine, account_id: int) -> list[dict]:
     } for row in rows]
 
 
-def _technique_candidates(engine, account_id: int) -> list[dict]:
-    return analysis_db.list_candidates(engine, account_id, "pending")
-
-
 def _consistency_issues(engine, account_id: int) -> list[dict]:
     items = consistency_db.list_pending(engine, account_id)
     project, chapter = tables["novel_project"], tables["novel_chapter"]
@@ -82,15 +77,12 @@ class ConsistencyApprovalStatus(BaseModel):
 @router.get("", summary="查询当前账号所有待审批任务")
 async def list_approvals(user: CurrentAccount, engine: Database) -> dict:
     entities = await run_in_threadpool(_entity_reviews, engine, user.id)
-    techniques = await run_in_threadpool(_technique_candidates, engine, user.id)
     consistency = await run_in_threadpool(_consistency_issues, engine, user.id)
     return {
         "entity_reviews": entities,
-        "technique_candidates": techniques,
         "consistency_issues": consistency,
-        "counts": {"entity_reviews": len(entities), "technique_candidates": len(techniques),
-                   "consistency_issues": len(consistency),
-                   "total": len(entities) + len(techniques) + len(consistency)},
+        "counts": {"entity_reviews": len(entities), "consistency_issues": len(consistency),
+                   "total": len(entities) + len(consistency)},
     }
 
 

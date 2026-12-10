@@ -60,7 +60,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   volumeIndex: null, consistencyReport: null,
   entityReviews: null, entityReviewsLoading: false, entityCharacters: [], entityFactions: [],
   approvals: null, approvalsLoading: false, approvalsBusy: false,
-  approvalSelection: new Set(), approvalTechniqueCategories: new Map(),
+  approvalSelection: new Set(),
   projectStats: null,
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
@@ -72,9 +72,6 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   fileSection: 'compose', documentHistory: null, documentReport: null,
   settingHistory: null, settingReport: null, settingLoading: false,
   expansionNote: '保留已有核心概念和力量来源，只补充细节，不要重新拆题。',
-  analysisFiles: [], analysisHistory: null, analysisReport: null, analysisLibrary: null,
-  analysisLoading: false, analysisError: null, analysisNote: '重点看剧情结构、人物动机、情节转折、情绪和人物描写',
-  analysisText: '', analysisCandidates: [], analysisCategory: 'all',
   trendSearchLoading: false, trendsGenre: '都市、玄幻、言情、悬疑等网文类型', trendsAudience: '关注热门网络小说的读者',
   trendsNote: '根据上传文本提炼可写题材；不得照搬原文、原有人物或情节。',
   taskCategoryFilter: new Set(), taskProjectId: 'all', taskStatusFilter: new Set(), taskPage: 1, taskPageSize: 5,
@@ -109,7 +106,7 @@ const button = (text, click, style = 'secondary', disabled = false) =>
   element('button', {type: 'button', class: `button ${style}`, click, disabled}, text);
 const readOnlyProject = () => Boolean(account?.is_admin && state.project && state.project.account_id !== account.id);
 const importedBook = () => Boolean(state.project?.imported_from);
-// 导入的作品只能拆解分析：所有写操作按钮统一隐藏（拆解按钮用普通 button 保留）。
+// 导入的作品只开放阅读：所有写操作按钮统一隐藏。
 const mutationButton = (...args) => readOnlyProject() || importedBook() ? null : button(...args);
 const projectOwner = project => project.owner_username ?
   `${project.owner_display_name || project.owner_username}（${project.owner_username}）` :
@@ -124,7 +121,7 @@ const key = (name) => (sequence[name] = (sequence[name] ?? 0) + 1);
 const current = (name, token) => sequence[name] === token;
 
 // 这些前缀的接口都是生成类任务，支持「深度思考」开关（thinking 字段）。
-const generationPathPrefixes = ['/writing/', '/trends/', '/novel-analysis/', '/document-topics/'];
+const generationPathPrefixes = ['/writing/', '/trends/', '/document-topics/'];
 const isGenerationPath = path => generationPathPrefixes.some(prefix => path.startsWith(prefix));
 
 async function api(path, {method = 'GET', data, filters} = {}) {
@@ -215,7 +212,7 @@ $('task-flow-result')?.addEventListener('click', () => {
 });
 const jobStatuses = {running: '生成中', completed: '已完成', failed: '未完成'};
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
-  ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['analysis', '拆解'], ['other', '其他']];
+  ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['consistency', '一致性核对'], ['topics', '选题'], ['setting', '设定'], ['other', '其他']];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'consistency' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
@@ -357,8 +354,7 @@ const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['se
 function activeSection() {
   const screen = state.screen;
   if (['trends', 'document-report', 'setting-report'].includes(screen)) return 'files';
-  // 小说拆解已并入作品（按章节区间拆解），不再单独占顶部菜单。
-  if (['tasks', 'progress'].includes(screen)) return 'tasks';
+    if (['tasks', 'progress'].includes(screen)) return 'tasks';
   if (screen === 'approvals') return 'approvals';
   // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
   return 'library';
@@ -417,136 +413,10 @@ function openFileSection(name) {
   render();
 }
 
-function openAnalysisSection(name) {
-  if (name === 'analysis') return openAnalysis();
-  if (name === 'analysis-library') return void openAnalysisLibrary();
-  return void openAnalysisReview();
-}
-
-function renderJobSummary() {
-  const active = state.taskMeta?.running ?? jobList.filter(job => job.status === 'running').length;
-  $('generation-task-count').textContent = String(active);
-  $('generation-task-count').setAttribute('aria-label', `${active} 个任务进行中`);
-  $('generation-task-count').title = `${active} 个任务进行中`;
-  renderTopNav();
-  renderSectionMenu();
-  const summary = $('task-summary');
-  summary.hidden = true;
-  summary.replaceChildren();
-}
-
-async function loadJobs(quiet = true) {
-  if (!account || jobsLoading) return;
-  const requestingAccount = account;
-  const request = key('jobs');
-  jobsLoading = true;
-  const limit = state.taskPageSize;
-  const filters = {category: [...state.taskCategoryFilter].join(',') || 'all', project_id: state.taskProjectId,
-    status: [...state.taskStatusFilter].join(',') || 'all', limit, offset: (state.taskPage - 1) * limit,
-    ...taskDateWindow()};
-  try {
-    let page = await api('/generation-jobs', {filters});
-    if (account !== requestingAccount || !current('jobs', request)) return;
-    if (!page.items.length && page.total > 0 && filters.offset > 0) {
-      // 删除或筛选后页码可能超出范围，退回最后一页重新读取。
-      state.taskPage = Math.max(1, Math.ceil(page.total / limit));
-      page = await api('/generation-jobs', {filters: {...filters, offset: (state.taskPage - 1) * limit}});
-      if (account !== requestingAccount || !current('jobs', request)) return;
-    }
-    const changed = !state.tasksLoaded || state.tasksError || JSON.stringify(jobList) !== JSON.stringify(page.items);
-    const completed = state.tasksLoaded && (page.completed || 0) > state.completedTotal;
-    const previous = new Map(jobList.map(job => [job.id, job]));
-    if (state.tasksLoaded) {
-      for (const job of page.items) {
-        // 草稿任务刚完成时，本章旧审读建议已失效。
-        if (job.kind === 'draft' && job.status === 'completed' &&
-            previous.get(job.id)?.status !== 'completed') state.reviews.delete(job.resource_id);
-      }
-    }
-    jobList = page.items;
-    state.taskMeta = page;
-    state.completedTotal = page.completed || 0;
-    state.tasksLoaded = true;
-    if (state.taskProjectId !== 'all' &&
-        !(page.projects || []).some(row => String(row.project_id ?? 'unassigned') === String(state.taskProjectId))) {
-      state.taskProjectId = 'all';
-      state.taskPage = 1;
-    }
-    if (state.tasksError && state.screen === 'tasks') notify();
-    state.tasksError = null;
-    if (completed) { notify('任务完成，请去任务中心查看。', '', 3000); void loadApprovals(); }
-    renderJobSummary();
-    if (changed && (state.screen === 'tasks' || (state.screen === 'progress' && consistencyProgress) ||
-        (state.screen === 'project' && state.tab === 'consistency' && state.consistencyReport?.issues.some(issue => issue.repair_job_id)))) render();
-  } catch (error) {
-    if (account === requestingAccount) {
-      state.tasksError = error.message;
-      if (state.screen === 'tasks') render();
-      if (!quiet) notify(`任务列表读取失败：${error.message}`, 'error');
-    }
-  } finally { if (account === requestingAccount) jobsLoading = false; }
-}
-
-function recordJob(job) {
-  key('jobs');
-  jobList = [job, ...jobList.filter(item => item.id !== job.id)];
-  renderJobSummary();
-  if (state.screen === 'tasks') render();
-  void loadJobs();
-}
-
-const sameSet = (left, right) => left.size === right.size && [...left].every(value => right.has(value));
-
-function openTasks(category = undefined, projectId = state.taskProjectId) {
-  stopProgress();
-  const categories = category === undefined ? state.taskCategoryFilter
-    : category === 'all' ? new Set() : new Set([category]);
-  if (!sameSet(categories, state.taskCategoryFilter) || String(projectId) !== String(state.taskProjectId)) {
-    state.taskPage = 1;
-  }
-  state.taskCategoryFilter = categories;
-  state.taskProjectId = projectId;
-  state.openTaskFilter = null;
-  state.screen = 'tasks';
-  render();
-  void loadJobs(false);
-}
-
-function updateApprovalCount() {
-  const total = state.approvals?.counts?.total || 0;
-  $('approval-count').textContent = String(total);
-  $('approval-count').setAttribute('aria-label', `${total} 项待审批`);
-}
-
-async function loadApprovals(quiet = true) {
-  if (!account || state.approvalsLoading) return;
-  state.approvalsLoading = true;
-  try {
-    state.approvals = await api('/approvals');
-    const validKeys = new Set([
-      ...(state.approvals.entity_reviews || []).map(item => approvalKey('entity', item.id)),
-      ...(state.approvals.technique_candidates || []).map(item => approvalKey('technique', item.id)),
-      ...(state.approvals.consistency_issues || []).map(item => approvalKey('consistency', item.id)),
-    ]);
-    state.approvalSelection = new Set([...state.approvalSelection].filter(key => validKeys.has(key)));
-    updateApprovalCount();
-    if (state.screen === 'approvals') render();
-  } catch (error) {
-    if (!quiet) notify(`审批列表读取失败：${error.message}`, 'error');
-    if (state.screen === 'approvals') {
-      state.approvals = {entity_reviews: [], technique_candidates: [], consistency_issues: [], counts: {total: 0}};
-      render();
-    }
-  } finally {
-    state.approvalsLoading = false;
-  }
-}
-
 function openApprovals() {
   stopProgress();
   state.screen = 'approvals';
   state.approvalSelection = new Set();
-  state.approvalTechniqueCategories = new Map();
   render();
   void loadApprovals(false);
 }
@@ -611,11 +481,6 @@ function selectedEntityApprovals() {
     state.approvalSelection.has(approvalKey('entity', item.id)));
 }
 
-function selectedTechniqueApprovals() {
-  return (state.approvals?.technique_candidates || []).filter(item =>
-    state.approvalSelection.has(approvalKey('technique', item.id)));
-}
-
 function selectedConsistencyApprovals() {
   return (state.approvals?.consistency_issues || []).filter(item =>
     state.approvalSelection.has(approvalKey('consistency', item.id)));
@@ -641,10 +506,6 @@ function selectAllApprovals(checked) {
     const key = approvalKey('entity', item.id);
     if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
   }
-  for (const item of data.technique_candidates || []) {
-    const key = approvalKey('technique', item.id);
-    if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
-  }
   for (const item of data.consistency_issues || []) {
     const key = approvalKey('consistency', item.id);
     if (checked) state.approvalSelection.add(key); else state.approvalSelection.delete(key);
@@ -655,19 +516,13 @@ function selectAllApprovals(checked) {
 async function batchApprove(action) {
   if (state.approvalsBusy) return;
   const entities = selectedEntityApprovals();
-  const techniques = selectedTechniqueApprovals();
   const consistency = selectedConsistencyApprovals();
-  if (!entities.length && !techniques.length && !consistency.length) return;
+  if (!entities.length && !consistency.length) return;
   state.approvalsBusy = true;
   render();
   const requests = [
     ...entities.map(item => post(
       `/writing/projects/${item.project_id}/entity-reviews/${item.id}/${action}`, {})),
-    ...techniques.map(item => {
-      const category = state.approvalTechniqueCategories.get(item.id) || 'outline';
-      const suffix = action === 'approve' ? `?category=${encodeURIComponent(category)}` : '';
-      return post(`/novel-analysis/candidates/${item.id}/${action}${suffix}`, {});
-    }),
     ...(action === 'reject' ? consistency.map(item => post(
       `/approvals/consistency/${item.id}/status`, {status: 'rejected'})) : []),
   ];
@@ -693,7 +548,7 @@ async function batchApprove(action) {
       }
     }
   }
-  if (consistency.length && !requests.length && !entities.length && !techniques.length && action === 'approve' && !ok) {
+  if (consistency.length && !requests.length && !entities.length && action === 'approve' && !ok) {
     failed = consistency.length;
   }
   state.approvalsBusy = false;
@@ -724,19 +579,6 @@ async function decideConsistencyApproval(item, action) {
   }
 }
 
-async function decideTechniqueApproval(item, action, category = 'outline') {
-  try {
-    const suffix = action === 'approve' ? `?category=${encodeURIComponent(category)}` : '';
-    await post(`/novel-analysis/candidates/${item.id}/${action}${suffix}`, {});
-    notify(action === 'approve' ? `已通过技法：${item.name}` : `已拒绝技法：${item.name}`);
-    state.analysisCandidates = [];
-    state.approvals = null;
-    await loadApprovals();
-  } catch (error) {
-    notify(`审批失败：${error.message}`, 'error');
-  }
-}
-
 function approvalEntityCard(item) {
   const details = item.details || {};
   const checked = state.approvalSelection.has(approvalKey('entity', item.id));
@@ -754,35 +596,6 @@ function approvalEntityCard(item) {
     item.evidence?.length ? element('blockquote', {class: 'prose consistency-quote'}, item.evidence[0].quote) : null,
     actions(button('通过并写入档案', () => decideEntityApproval(item, 'approve'), 'primary'),
       button('忽略', () => decideEntityApproval(item, 'reject'), 'secondary')));
-}
-
-function approvalTechniqueCard(item) {
-  const checked = state.approvalSelection.has(approvalKey('technique', item.id));
-  const check = element('input', {type: 'checkbox', checked,
-    'aria-label': `选择技法 ${item.name}`});
-  check.addEventListener('change', () => toggleApprovalSelection('technique', item.id, check.checked));
-  const savedCategory = state.approvalTechniqueCategories.get(item.id) || 'outline';
-  const category = element('select', {'aria-label': `技法分类：${item.name}`}, [
-    element('option', {value: 'outline', selected: savedCategory === 'outline'}, '大纲技法'),
-    element('option', {value: 'worldbuilding', selected: savedCategory === 'worldbuilding'}, '世界观构造技法'),
-    element('option', {value: 'prose', selected: savedCategory === 'prose'}, '正文技法'),
-  ]);
-  category.addEventListener('change', () => {
-    state.approvalTechniqueCategories.set(item.id, category.value);
-  });
-  return element('article', {class: 'approval-item'},
-    element('div', {class: 'approval-item-head'},
-      check,
-      element('strong', {}, item.name),
-      pill(item.dimension_label || item.dimension || '新维度', true),
-      pill('待审核')),
-    item.summary ? prose(item.summary) : null,
-    item.mechanism ? muted(`机制：${item.mechanism}`) : null,
-    item.reuse ? muted(`复用：${item.reuse}`) : null,
-    item.evidence?.length ? element('blockquote', {class: 'prose consistency-quote'}, item.evidence[0].quote) : null,
-    element('div', {class: 'approval-actions'}, category,
-      button('通过', () => decideTechniqueApproval(item, 'approve', category.value), 'primary'),
-      button('拒绝', () => decideTechniqueApproval(item, 'reject'), 'secondary')));
 }
 
 function approvalConsistencyCard(item) {
@@ -810,7 +623,6 @@ function approvalsView() {
   if (!data) return stack(panel('审批中心', muted('正在读取待审批任务…')));
   const entities = data.entity_reviews || [];
   const consistency = data.consistency_issues || [];
-  const techniques = data.technique_candidates || [];
   const books = new Map();
   const bookGroup = item => {
     const key = String(item.project_id || 'unknown');
@@ -836,24 +648,16 @@ function approvalsView() {
       }
       render();
     });
-    return panel(
-      `书籍 · ${group.title}（${all.length}）`,
-      stack(
-        element('label', {class: 'approval-select-all'}, groupCheck, `选择本书全部（${all.length} 项）`),
-        muted('角色/势力通过后写入档案；一致性修复意见采纳后会直接开始修复任务。'),
-        ...group.entities.map(approvalEntityCard),
-        ...group.consistency.map(approvalConsistencyCard)));
+    return panel(`书籍 · ${group.title}（${all.length}）`, stack(
+      element('label', {class: 'approval-select-all'}, groupCheck, `选择本书全部（${all.length} 项）`),
+      muted('角色/势力通过后写入档案；一致性修复意见采纳后会直接开始修复任务。'),
+      ...group.entities.map(approvalEntityCard),
+      ...group.consistency.map(approvalConsistencyCard)));
   });
   const selectedCount = approvalSelectionCount();
-  const techAllSelected = techniques.length && techniques.every(item =>
-    state.approvalSelection.has(approvalKey('technique', item.id)));
-  const techCheck = element('input', {type: 'checkbox', checked: techAllSelected,
-    'aria-label': '选择全部通用技法待审批'});
-  techCheck.addEventListener('change', () =>
-    selectApprovalGroup(techniques, 'technique', techCheck.checked));
   return element('div', {class: 'approval-center'}, stack(
     panel('审批中心', stack(
-      muted('这里按书籍集中处理需要人工确认的任务：新角色/势力、一致性修复意见，以及不绑定单本书的技法维度。'),
+      muted('这里按书籍集中处理需要人工确认的任务：新角色/势力与一致性修复意见。'),
       actions(button('刷新审批', () => loadApprovals(false), 'secondary'),
         button('全选', () => selectAllApprovals(true), 'secondary', !data.counts?.total),
         button('清空选择', () => selectAllApprovals(false), 'secondary', !selectedCount),
@@ -863,12 +667,7 @@ function approvalsView() {
           !selectedCount || state.approvalsBusy)),
       data.counts?.total ? muted(`当前共 ${data.counts.total} 项待审批，涉及 ${books.size} 本书。`) : null)),
     ...bookSections,
-    !bookSections.length ? panel('书籍审批（0）', muted('暂无待审批的角色、势力或一致性修复意见。')) : null,
-    panel(`通用技法审批（${techniques.length}）`, techniques.length
-      ? stack(element('label', {class: 'approval-select-all'}, techCheck, `选择全部技法（${techniques.length} 项）`),
-        muted('技法拆解不绑定单本小说；通过后进入写作技法库，可用于后续大纲或正文参考。'),
-        ...techniques.map(approvalTechniqueCard))
-      : muted('暂无待审批的技法维度。'))));
+    !bookSections.length ? panel('书籍审批（0）', muted('暂无待审批的角色、势力或一致性修复意见。')) : null));
 }
 
 // 任务中心筛选下拉：一个触发器 + 一个浮层。种类/状态可多选，日期为预设单选。
@@ -1087,7 +886,6 @@ const TASK_FLOWS = {
   style_baseline: ['读取样章', '归纳文风', '保存'],
   trends: ['抓取榜单', '过滤', '分析', '生成报告'],
   topics: ['抓取选题', '过滤', '分析', '生成报告'],
-  analysis: ['读取区间', '拆解', '提取技法', '保存'],
   setting: ['读取表单', '补全字段', '保存'],
   import: ['解析文本', '拆分章节', '保存'],
 };
@@ -1475,7 +1273,6 @@ function renderTaskResult(job, result) {
     void loadApprovals();
   }
   else if (job.kind === 'trends' || job.kind === 'topics') content.push(trendReportView(result));
-  else if (job.kind === 'analysis') content.push(analysisReportView(result));
   else if (job.kind === 'setting') content.push(settingExpansionView(result));
   else if (job.kind === 'consistency_stage') {
     const chunks = Array.isArray(result.facts) ? result.facts.length : 0;
@@ -1529,8 +1326,7 @@ function renderTaskResult(job, result) {
     content.push(panel('本章正文', stack(
       prose(`本章正文已保存 ${Number(result?.word_count || 0).toLocaleString()} 字。`),
       element('div', {class: 'hero-meta'}, pill(`人物进展 ${result?.progress_count || 0} 条`),
-        result?.technique_count ? pill(`参考技法 ${result.technique_count}`) : null),
-      result?.warning ? muted(result.warning) : null)));
+        result?.warning ? muted(result.warning) : null))));
   }
   else if (job.kind === 'world_template') {
     const template = result.template || {};
@@ -1587,8 +1383,7 @@ function renderTaskResult(job, result) {
       message = job.title?.startsWith('润色') ? `正文已润色并保存，共 ${result.word_count} 字。` :
         job.title?.startsWith('续写') ? `续写内容已追加，正文共 ${result.word_count} 字。` :
           `正文已保存，共 ${result.word_count} 字；人物正文进展可另行分析。`;
-      if (result.technique_count) message += ` 本次注入 ${result.technique_count} 条参考技法。`;
-      if (result.warning) message += ` ${result.warning}`;
+        if (result.warning) message += ` ${result.warning}`;
     }
     if (job.kind === 'consistency_repair') {
       for (const row of result.chapters) state.reviews.delete(row.chapter_id);
@@ -1597,9 +1392,6 @@ function renderTaskResult(job, result) {
     }
     if (job.kind === 'batch_draft') {
       message = `已按顺序保存 ${result.completed_count} 章正文。`;
-      if (result.chapters?.[0]?.technique_count) {
-        message += `每章注入 ${result.chapters[0].technique_count} 条参考技法。`;
-      }
       if (result.failed_count) message += ` 有 ${result.failed_count} 章生成失败已跳过：${result.warning || ''}`;
       else if (result.warning) message += '部分章节的人物进展未保存，详见下方提示。';
       else message += '全部正文生成后已统一分析人物进展。';
@@ -2240,82 +2032,6 @@ function openTrends() {
   void loadSettingHistory();
 }
 
-function openAnalysis() {
-  stopProgress();
-  state.screen = 'analysis';
-  state.analysisError = null;
-  state.analysisReport = null;
-  render();
-  void loadAnalysisHistory();
-  void loadAnalysisCandidates();
-}
-
-async function loadAnalysisHistory() {
-  if (!account) return;
-  try {
-    const data = await api('/novel-analysis', {filters: {limit: 8}});
-    state.analysisHistory = data.items || [];
-  } catch (error) {
-    state.analysisHistory = [];
-    if (state.screen === 'analysis') notify(`拆解历史读取失败：${error.message}`, 'error');
-  }
-  if (state.screen === 'analysis') render();
-}
-
-async function loadAnalysisCandidates() {
-  if (!account) return;
-  try {
-    const data = await api('/novel-analysis/candidates', {filters: {status: 'pending'}});
-    state.analysisCandidates = data.items || [];
-  } catch (error) {
-    state.analysisCandidates = [];
-  }
-  if (state.screen === 'analysis' || state.screen === 'analysis-review') render();
-}
-
-async function openAnalysisReview() {
-  await loadAnalysisCandidates();
-  state.screen = 'analysis-review';
-  render();
-}
-
-async function reviewCandidate(id, action, category = 'outline') {
-  try {
-    const suffix = action === 'approve' ? `?category=${encodeURIComponent(category)}` : '';
-    await api(`/novel-analysis/candidates/${id}/${action}${suffix}`, {method: 'POST'});
-    notify(action === 'approve' ? '已通过，技法已进入对应知识库分类，并成为后续拆解维度。' : '已拒绝该候选技法。');
-    state.analysisLibrary = null;
-    await loadAnalysisCandidates();
-    state.approvals = null;
-    void loadApprovals();
-    render();
-  } catch (error) {
-    notify(`审核失败：${error.message}`, 'error');
-  }
-}
-
-async function openAnalysisReport(id) {
-  try {
-    const data = await api(`/novel-analysis/${id}`);
-    state.analysisReport = {...data, report: {...data.report, record_id: data.id}};
-    state.screen = 'analysis-report';
-    render();
-  } catch (error) {
-    notify(`拆解报告读取失败：${error.message}`, 'error');
-  }
-}
-
-async function openAnalysisLibrary() {
-  try {
-    const data = await api('/novel-analysis/techniques');
-    state.analysisLibrary = data;
-    state.screen = 'analysis-library';
-    render();
-  } catch (error) {
-    notify(`技法库读取失败：${error.message}`, 'error');
-  }
-}
-
 async function loadDocumentHistory() {
   if (!account) return;
   try {
@@ -2693,239 +2409,6 @@ function settingReportView() {
     settingExpansionView(data.report));
 }
 
-function analysisFileSize(bytes) {
-  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-}
-
-async function analyzeNovel() {
-  if (state.busy || state.analysisLoading) return;
-  if (!state.analysisFiles.length && !state.analysisText.trim()) {
-    notify('请选择章节文件或粘贴章节文本。', 'error');
-    return;
-  }
-  const form = new FormData();
-  for (const file of state.analysisFiles) form.append('files', file, file.name);
-  if (state.analysisText.trim()) form.append('text', state.analysisText);
-  form.append('instruction', state.analysisNote.trim());
-  if (state.modelChoice) form.append('model', state.modelChoice);
-  state.analysisLoading = true;
-  state.analysisError = null;
-  render();
-  try {
-    const job = await api('/novel-analysis/analyze/tasks', {method: 'POST', data: form});
-    state.analysisFiles = [];
-    state.analysisText = '';
-    recordJob(job);
-    void openProgress(job.id);
-  } catch (error) {
-    state.analysisError = error.message;
-    notify(`小说拆解提交失败：${error.message}`, 'error');
-  } finally {
-    state.analysisLoading = false;
-    render();
-  }
-}
-
-const analysisDimensionLabels = {plot: '剧情构造', character: '人物构造', story: '情节构造',
-  emotion: '情绪刻画', description: '人物描述', profession: '职介构造', world: '世界构造', prose: '文笔写法'};
-const analysisConfidenceLabels = {high: '证据充分', medium: '线索明确', low: '仅作候选'};
-
-function analysisView() {
-  const picker = element('input', {type: 'file', multiple: true,
-    accept: '.txt,.md,.markdown,.docx,text/plain,application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
-  picker.addEventListener('change', () => {
-    const known = new Set(state.analysisFiles.map(file => `${file.name}:${file.size}:${file.lastModified}`));
-    for (const file of [...picker.files]) {
-      if (state.analysisFiles.length >= 5) {
-        notify('一次最多选择 5 个文件。', 'error');
-        break;
-      }
-      const key = `${file.name}:${file.size}:${file.lastModified}`;
-      if (!known.has(key)) { state.analysisFiles.push(file); known.add(key); }
-    }
-    render();
-  });
-  const fileList = state.analysisFiles.length ? stack(
-    ...state.analysisFiles.map((file, index) => element('div', {class: 'document-file'},
-      element('span', {}, element('strong', {}, file.name), muted(` ${analysisFileSize(file.size)}`)),
-      button('移除', () => { state.analysisFiles.splice(index, 1); render(); }, 'secondary'))),
-    actions(button('清空文件', () => { state.analysisFiles = []; render(); }, 'secondary'))) :
-    muted('还没有选择章节文件。');
-  const note = element('textarea', {maxlength: 2000, rows: 3,
-    placeholder: '可指定重点，例如：重点看剧情结构、人物动机、情节转折、情绪和人物描写'}, state.analysisNote);
-  note.addEventListener('input', event => { state.analysisNote = event.target.value; });
-  const pasted = element('textarea', {maxlength: 25000, rows: 8,
-    placeholder: '也可以直接粘贴章节正文，最多 25,000 字符'}, state.analysisText);
-  const pastedCount = muted(`${state.analysisText.length} / 25000 字符`);
-  pasted.addEventListener('input', event => {
-    state.analysisText = event.target.value;
-    pastedCount.textContent = `${state.analysisText.length} / 25000 字符`;
-    submit.disabled = state.busy || state.analysisLoading ||
-      !(state.analysisFiles.length || state.analysisText.trim());
-  });
-  const hasInput = state.analysisFiles.length > 0 || Boolean(state.analysisText.trim());
-  const submit = button(state.analysisLoading ? '正在上传并拆解…' : '拆解并提取技法', analyzeNovel,
-    'primary', state.busy || state.analysisLoading || !hasInput);
-  const history = panel('拆解历史', state.analysisHistory === null ? muted('正在读取拆解历史…') :
-    state.analysisHistory.length ? stack(...state.analysisHistory.map(item => element('div', {class: 'document-file'},
-      element('span', {}, element('strong', {}, (item.file_names || []).join('、') || '章节文件'),
-        muted(` · ${item.technique_count || 0} 个技法${item.candidate_count ? ` · ${item.candidate_count} 条候选` : ''} · ${new Date(item.created_at).toLocaleString()}`)),
-      button('查看', () => openAnalysisReport(item.id), 'secondary')))) :
-    muted('还没有保存的拆解报告。'), '报告会保存到数据库，可在技法库中复用。');
-  const uploadPanel = panel('上传章节', stack(
-    muted('支持 TXT、Markdown、DOCX；最多 5 个文件，单个不超过 10MB。'),
-    element('div', {class: 'document-drop'}, element('strong', {}, '选择章节文件'), picker,
-      muted('可以只上传一章或几章，系统会按文本实际内容做局部拆解。')),
-    fileList,
-    element('div', {class: 'document-paste'}, element('strong', {}, '或粘贴章节正文'), pasted, pastedCount),
-    element('label', {class: 'control'}, '拆解要求（可选，最多 2000 字）', note),
-    state.analysisError ? prose(`读取失败：${state.analysisError}`) : null),
-    null, actions(button('返回书架', () => { state.screen = 'project'; render(); }, 'secondary')));
-  const outputPanel = panel('输出', stack(
-    muted('每个剧情/人物/情节/情绪/人物描述技法都会给出：写法总结、原文证据、可复用操作。'),
-    actions(submit,
-      button(`技法审核${state.analysisCandidates.length ? ` (${state.analysisCandidates.length})` : ''}`,
-        openAnalysisReview, 'secondary'),
-      button('写作技法库', openAnalysisLibrary, 'secondary')),
-    muted('不属于五个固定维度的写法会进入待审核候选；审核通过后进入技法表，并成为后续拆解的新维度。')), '给出可直接复用的写法。');
-  return element('div', {}, stack(
-    panel('小说拆解', stack(
-      element('h2', {class: 'analysis-headline'}, '把好写法，拆成能复用的技法'),
-      muted('上传小说章节或直接粘贴正文，系统主要从以下五个维度提取有原文证据的写法；材料不足的维度会明确标注，不臆造设定。'),
-      element('div', {class: 'hero-meta analysis-dimensions'}, ...['剧情构造', '人物构造', '情节构造', '情绪刻画', '人物描述'].map(label => pill(label))))),
-    element('div', {class: 'layout'}, uploadPanel, outputPanel),
-    history));
-}
-
-function analysisTechniqueView(technique) {
-  return element('section', {class: 'analysis-technique'},
-    element('div', {class: 'hero-meta'}, pill(technique.dimension_label || analysisDimensionLabels[technique.dimension] || technique.dimension),
-      pill(analysisConfidenceLabels[technique.confidence] || technique.confidence, true)),
-    element('h3', {}, technique.name),
-    prose(technique.summary),
-    technique.mechanism ? prose(`怎么写的：${technique.mechanism}`) : null,
-    technique.reuse ? prose(`怎么复用：${technique.reuse}`) : null,
-    technique.applicable_genres?.length ? muted(`适合类型：${technique.applicable_genres.join('、')}`) : null,
-    ...(technique.evidence || []).map(item => stack(
-      element('blockquote', {class: 'prose consistency-quote'}, item.quote),
-      item.note ? muted(item.note) : null)),
-    actions(button('复制写法', async () => {
-      try {
-        await navigator.clipboard.writeText(`${technique.name}\n${technique.summary}\n复用：${technique.reuse}`);
-        notify('写法已复制，可粘贴到新小说的补充要求中。');
-      } catch (error) {
-        notify('复制失败，请手动选择文本。', 'error');
-      }
-    }, 'secondary')));
-}
-
-function analysisReportView(report) {
-  const order = Object.keys(analysisDimensionLabels);
-  const rank = (key) => order.includes(key) ? order.indexOf(key) : 100;
-  const dimensions = (report.dimensions || []).slice().sort(
-    (left, right) => rank(left.dimension) - rank(right.dimension));
-  const extras = report.extra_techniques || [];
-  return stack(
-    panel('小说拆解报告', stack(
-      prose(report.overview),
-      report.source_summary ? muted(`文本范围：${report.source_summary}`) : null,
-      report.record_id ? muted('已保存到拆解历史；标准维度技法已进入技法表，新维度技法待审核。') : null,
-      report.limitations?.length ? details(['分析边界', report.limitations.join('\n')]) : null)),
-    ...dimensions.map(dimension => panel(
-      dimension.label || analysisDimensionLabels[dimension.dimension] || dimension.dimension,
-      dimension.available ? stack(
-        dimension.summary ? prose(dimension.summary) : null,
-        ...(dimension.techniques || []).map(analysisTechniqueView)) :
-        muted(dimension.missing || '本次文本没有足够内容分析这个维度。'),
-      dimension.available ? `${dimension.techniques?.length || 0} 个技法` : '材料不足',
-      null)),
-    extras.length ? panel('新维度候选', stack(
-      muted('以下写法不属于固定五维，已存入候选；审核通过后会进入技法表，并成为后续拆解的维度。'),
-      ...extras.map(candidate => element('section', {class: 'analysis-technique'},
-        element('div', {class: 'hero-meta'}, pill(candidate.dimension_label || candidate.dimension),
-          pill('候选', true)),
-        element('h3', {}, candidate.name),
-        prose(candidate.summary),
-        candidate.dimension_reason ? muted(`为什么单列：${candidate.dimension_reason}`) : null,
-        candidate.reuse ? prose(`怎么复用：${candidate.reuse}`) : null,
-        ...(candidate.evidence || []).map(item => element('blockquote',
-          {class: 'prose consistency-quote'}, item.quote))))), `${extras.length} 条待审核`) : null);
-}
-
-function analysisLibraryView() {
-  const data = state.analysisLibrary;
-  if (!data) return empty('正在读取写作技法库', '请稍候。');
-  const labels = data.dimensions || analysisDimensionLabels;
-  const categories = data.categories || {worldbuilding: '世界观构造', outline: '大纲', prose: '正文'};
-  const active = state.analysisCategory || 'all';
-  const items = (data.items || []).filter(item => active === 'all' || item.category === active);
-  const groups = {};
-  for (const item of items) (groups[item.dimension] ||= []).push(item);
-  const tabs = element('div', {class: 'actions'},
-    ...[['all', '全部'], ...Object.entries(categories)].map(([key, label]) =>
-      button(label, () => { state.analysisCategory = key; render(); },
-        active === key ? 'primary' : 'secondary')));
-  return stack(
-    panel('写作技法库', stack(
-      muted('这里汇总所有已保存的拆解技法，按世界观构造、大纲、正文分类；新建大纲或正文时可选择参考。'),
-      tabs,
-      actions(button('返回小说拆解', () => { state.screen = 'analysis'; render(); }, 'secondary')))),
-    ...Object.entries(labels).filter(([key]) => groups[key]?.length).map(([key, label]) => {
-      const groupItems = groups[key];
-      return panel(label, stack(...groupItems.map(item => stack(
-        element('div', {class: 'hero-meta'}, pill(item.category_label || categories[item.category] || '大纲'),
-          pill(label), pill(analysisConfidenceLabels[item.confidence] || item.confidence, true)),
-        element('h3', {}, item.name), prose(item.summary),
-        item.reuse ? prose(`怎么复用：${item.reuse}`) : null,
-        muted(`来源：${(item.file_names || []).join('、')}`),
-        actions(button('复制写法', async () => {
-          try {
-            await navigator.clipboard.writeText(`${item.name}\n${item.summary}\n复用：${item.reuse}`);
-            notify('写法已复制。');
-          } catch (error) {
-            notify('复制失败，请手动选择文本。', 'error');
-          }
-        }, 'secondary'))))), `${groupItems.length} 个技法`);
-    }),
-    items.length ? null : panel('暂无技法', muted(active === 'all' ? '知识库还是空的，先拆解几章小说吧。' : '这个分类还没有审核通过的技法。')));
-}
-
-function analysisReviewView() {
-  return stack(
-    panel('技法审核', muted('通过后，候选技法会写入技法表，其维度也会加入后续拆解的可用维度；拒绝则只保留在候选历史中。'),
-      actions(button('返回小说拆解', () => { state.screen = 'analysis'; render(); }, 'secondary'))),
-    state.analysisCandidates.length ? stack(...state.analysisCandidates.map(candidate => {
-      const category = element('select', {}, [
-        element('option', {value: 'outline', selected: true}, '大纲技法'),
-        element('option', {value: 'worldbuilding'}, '世界观构造技法'),
-        element('option', {value: 'prose'}, '正文技法'),
-      ]);
-      return element('section', {class: 'analysis-technique'},
-        element('div', {class: 'hero-meta'}, pill(candidate.dimension_label || candidate.dimension),
-          pill('新维度候选', true)),
-        element('h3', {}, candidate.name),
-        prose(candidate.summary),
-        candidate.dimension_reason ? prose(`为什么单列：${candidate.dimension_reason}`) : null,
-        candidate.mechanism ? prose(`怎么写的：${candidate.mechanism}`) : null,
-        candidate.reuse ? prose(`怎么复用：${candidate.reuse}`) : null,
-        ...(candidate.evidence || []).map(item => element('blockquote',
-          {class: 'prose consistency-quote'}, item.quote)),
-        element('label', {class: 'control'}, '归入知识库分类', category),
-        actions(button('通过并加入技法表', () => reviewCandidate(candidate.id, 'approve', category.value), 'primary'),
-          button('拒绝', () => reviewCandidate(candidate.id, 'reject'), 'secondary')));
-    })) :
-      panel('暂无待审核', muted('当前没有新维度候选。固定五维技法会直接进入技法表。')));
-}
-
-const foreshadowCategoryFallback = {
-  identity: '身份秘密', treasure: '秘宝奇物', event: '事件真相', relationship: '关系伏笔',
-  ability: '能力来历', world: '世界规则', prophecy: '预言征兆', debt: '人情仇恨',
-  location: '地点秘密', other: '其他',
-};
-const foreshadowStatusFallback = {planned: '待预埋', planted: '已预埋', consumed: '已消费', abandoned: '已废弃'};
-const miscTypeFallback = {event: '关键事件', item: '独特物品', beast: '灵兽', passerby: '路人角色',
-  technique: '功法技能', location: '地点场所', custom: '其他'};
-
 async function loadForeshadows(page = 1) {
   if (!state.project || state.foreshadowLoading) return;
   state.foreshadowLoading = true;
@@ -3268,7 +2751,7 @@ function hero(project, compact = false) {
       pill(project.is_public ? '已发布到公共书架' : '未发布'),
       project.tone ? pill(project.tone) : null,
       account?.is_admin ? pill(`所属账号：${projectOwner(project)}`) : null),
-    importedBook() ? muted('导入的作品只支持「拆解分析」：可阅读正文、按章节区间拆解写作技法与人物刻画；续写、润色、生成、一致性核对等功能已禁用。') : null,
+    importedBook() ? muted('导入的作品只支持阅读正文；续写、润色、生成、一致性核对等功能已禁用。') : null,
     readOnlyProject() ? muted('管理员只读查看：可阅读和导出，编辑与生成由所属账号操作。') : null,
     heroActions);
 }
@@ -3455,32 +2938,13 @@ function renderToplineAction() {
       state.busy || state.worlds.length !== 1)
     : null;
   const health = onChapters ? button('全书体检', () => activate('health'), 'secondary', state.busy) : null;
-  // 小说拆解并入作品：这是导入作品唯一开放的功能，用普通 button 保证始终可见。
-  const digest = onChapters ? button('拆解所选章节', rangeAnalysisDialog, 'secondary', state.busy) : null;
-  slot.hidden = !batch && !digest;
-  slot.replaceChildren(...[health, digest, style, batch].filter(Boolean));
+  slot.hidden = !batch;
+  slot.replaceChildren(...[health, style, batch].filter(Boolean));
 }
 
 function hasStyleBaseline() {
   const baseline = state.project?.style_baseline;
   return Boolean(baseline && (baseline.fingerprint || (baseline.samples || []).length));
-}
-
-function rangeAnalysisDialog() {
-  const items = state.page?.items || [];
-  const numbers = items.map(row => Number(row.chapter_number)).filter(Number.isFinite);
-  const first = numbers.length ? Math.min(...numbers) : 1;
-  const last = numbers.length ? Math.max(...numbers) : first;
-  openAction({
-    title: '拆解所选章节',
-    description: '选中一段已写正文，按剧情构造、人物构造、情节构造、情绪刻画、人物描述五个维度提取可复用技法与人物刻画，并归类总结；结果会存进技法库与拆解历史。单次最多约 5.5 万字，超过请缩小范围。',
-    submit: '后台拆解',
-    fields: [numberField('start_chapter', '起始章号', first, 1, 4294967295),
-      numberField('end_chapter', '结束章号', last, 1, 4294967295),
-      {...noteField, label: '拆解侧重（可选）', placeholder: '例如：重点看伏笔回收和反派塑造'}],
-    useModel: true,
-    taskPath: `/writing/projects/${state.project.id}/analysis-range/tasks`,
-  });
 }
 
 function styleBaselineDialog() {
@@ -3509,7 +2973,7 @@ function render() {
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'project' ?
-    (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'analysis' ? '小说拆解' : state.screen === 'analysis-report' ? '拆解报告' : state.screen === 'analysis-library' ? '写作技法库' : state.screen === 'analysis-review' ? '技法审核' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
+    (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
   // 快捷入口只对打开的作品有意义，书架页隐藏。
   $('workspace').querySelector('.topline-quick').hidden = state.screen === 'project' && !state.project;
@@ -3548,22 +3012,6 @@ function render() {
   }
   if (state.screen === 'setting-report') {
     view.replaceChildren(settingReportView());
-    return;
-  }
-  if (state.screen === 'analysis') {
-    view.replaceChildren(analysisView());
-    return;
-  }
-  if (state.screen === 'analysis-report') {
-    view.replaceChildren(analysisReportView(state.analysisReport?.report || {}));
-    return;
-  }
-  if (state.screen === 'analysis-library') {
-    view.replaceChildren(analysisLibraryView());
-    return;
-  }
-  if (state.screen === 'analysis-review') {
-    view.replaceChildren(analysisReviewView());
     return;
   }
   view.setAttribute('aria-busy', String(Boolean(state.projectLoading)));
@@ -4760,7 +4208,6 @@ async function openChapterContract(chapter) {
 function reviewView(report) {
   const checks = report.checks || [];
   const scores = report.scores;
-  const usageNames = {yes: '已落地', partial: '部分落地', no: '未见落地'};
   const scoreNames = [['opening', '开头'], ['plot', '情节'], ['character', '人物'], ['dialogue', '对话'],
     ['suspense', '悬念'], ['rhythm', '节奏'], ['showing', '展示'], ['language', '语言']];
   const total = scores ? scoreNames.reduce((sum, [key]) => sum + Number(scores[key] || 0), 0) : 0;
@@ -4768,11 +4215,6 @@ function reviewView(report) {
     scores ? element('div', {class: 'hero-meta'},
       ...scoreNames.map(([key, name]) => pill(`${name} ${scores[key] ?? 0}`)),
       pill(`总分 ${total}/80`, total < 60)) : null,
-    (report.technique_usage || []).length ? element('div', {class: 'report-checks'},
-      ...report.technique_usage.map(usage => element('div', {class: 'report-issue'},
-        pill(`技法：${usage.name || `#${usage.technique_id}`}`, usage.adopted === 'no'),
-        pill(usageNames[usage.adopted] || usage.adopted, usage.adopted === 'no'),
-        usage.evidence ? prose(`依据：${usage.evidence}`) : null))) : null,
     checks.length ? element('div', {class: 'report-checks'}, ...checks.map(check =>
       element('div', {class: 'report-issue'},
         pill(check.level === 'fix' ? '必须处理' : '机器建议', true), prose(check.message)))) : null,
@@ -5322,40 +4764,6 @@ const numberField = (name, label, value, min, max) => ({name, label, value, min,
 const modelChoices = () => state.modelOptions.map(item => ({value: item.id, label: item.model}));
 
 const knowledgeCategoryLabels = {worldbuilding: '世界观构造', outline: '大纲', prose: '正文'};
-
-async function techniquePicker(categories) {
-  let items = [];
-  try {
-    const data = await api('/novel-analysis/techniques');
-    items = (data.items || []).filter(item => categories.includes(item.category) && Number.isInteger(item.id));
-  } catch (error) {
-    notify(`技法库读取失败：${error.message}`, 'error');
-  }
-  const selected = new Set();
-  const list = element('div', {class: 'technique-picker-list'});
-  if (!items.length) {
-    list.append(muted('知识库里还没有适用的技法。可以先到「小说拆解」提取技法，并在「技法审核」中通过。'));
-  }
-  for (const item of items) {
-    const check = element('input', {type: 'checkbox', value: String(item.id)});
-    check.addEventListener('change', () => {
-      if (check.checked && selected.size >= 5) {
-        check.checked = false;
-        notify('一次最多选择 5 条参考技法。', 'error');
-        return;
-      }
-      if (check.checked) selected.add(item.id); else selected.delete(item.id);
-    });
-    list.append(element('label', {class: 'technique-choice'}, check,
-      element('span', {}, element('strong', {}, item.name),
-        muted(` ${item.category_label || knowledgeCategoryLabels[item.category] || ''} · ${item.dimension_label} · ${item.summary}`))));
-  }
-  return {
-    extra: element('fieldset', {class: 'technique-picker'}, element('legend', {}, '参考技法（可选）'),
-      muted('选择后会把知识库技法注入本次生成，只借鉴写法，不照搬原文。'), list),
-    ids: () => [...selected],
-  };
-}
 
 function closeActionThen(callback) {
   const dialog = $('action-dialog');
@@ -6001,7 +5409,7 @@ async function outlineDialog() {
   const totalWords = Number(state.project?.target_word_count) || 0;
   const defaultMin = totalWords ? Math.max(1000, Math.round(totalWords * 0.15)) : 20000;
   const defaultMax = totalWords ? Math.max(defaultMin, Math.round(totalWords * 0.20)) : 30000;
-  openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。请先规划本卷主题、字数区间和剧情进展；AI 会根据这些规划自动选择参考技法。本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
+  openAction({title: '生成本卷大纲', description: `每次只生成一卷，已有大纲会保留。请先规划本卷主题、字数区间和剧情进展；本卷将作为大纲 v${state.outlines.length + 1} 保存。${selection.notice}。`,
     submit: '生成并保存本卷',
     fields: [numberField('volume_number', '卷号', nextVolumeNumber, 1, 1000),
       numberField('target_word_min', '总体字数下限', defaultMin, 1000, 10000000),
@@ -6198,7 +5606,6 @@ function exportDialog() {
 }
 
 async function outlineRewriteDialog(outline) {
-  const picker = await techniquePicker(['worldbuilding', 'outline']);
   const currentVolume = state.volume || state.volumes?.[0];
   const volumeNumber = currentVolume?.volume_number || 1;
   openAction({title: '重写本卷大纲', description: `基于大纲 v${outline.version_no}、当前分卷和现有角色重写这一卷，结果保存为新版本。原大纲、已有章节和原卷戏份保留在原版本中。`,
@@ -6208,8 +5615,6 @@ async function outlineRewriteDialog(outline) {
       volumeThemeField, plotProgressionField,
       {...noteField, label: '重写要求（可选）', placeholder: '例如：保留主线，加强本卷冲突，调整结尾'}],
     useModel: true,
-    extra: picker.extra,
-    payload: data => ({...data, technique_ids: picker.ids()}),
     taskPath: `/writing/outlines/${outline.id}/rewrite/tasks`});
 }
 
@@ -6444,16 +5849,13 @@ async function humanizeDialog(chapter) {
 async function draftDialog(chapter, mode = 'draft') {
   // 导入的书可能没有角色档案：润色/重写只改已有正文，不强制先建角色。
   if (mode === 'draft' && !await ensureChapterCharacters(chapter)) return;
-  const picker = mode === 'draft' ? null : await techniquePicker(['prose']);
   if (mode === 'rewrite') {
     openAction({title: '重写正文', description: `基于第 ${chapter.chapter_number} 章原文、角色和剧情资料重写。成功后替换当前正文并设为草稿，原审读建议清除；失败或期间章节被修改时保留原文。`,
       submit: '重写并替换正文', fields: [numberField('target_characters', '目标篇幅（字符）',
         Math.min(6000, Math.max(300, chapter.word_count || 2000)), 300, 6000),
         {...noteField, label: '重写要求（可选）', placeholder: '例如：保留情节，加强人物对话，减少重复描写'}],
       useModel: true,
-      extra: picker.extra,
-      payload: data => ({...data, technique_ids: picker.ids()}),
-      taskPath: `/writing/chapters/${chapter.id}/rewrite/tasks`});
+          taskPath: `/writing/chapters/${chapter.id}/rewrite/tasks`});
     return;
   }
   if (mode === 'polish') {
@@ -6462,14 +5864,12 @@ async function draftDialog(chapter, mode = 'draft') {
         Math.min(6000, Math.max(300, chapter.word_count || 2000)), 300, 6000),
         {...noteField, label: '润色侧重（可选）', placeholder: '例如：减少重复表达，让对话更自然，保留原有文风'}],
       useModel: true,
-      extra: picker.extra,
-      payload: data => ({...data, technique_ids: picker.ids()}),
-      taskPath: `/writing/chapters/${chapter.id}/polish/tasks`});
+          taskPath: `/writing/chapters/${chapter.id}/polish/tasks`});
     return;
   }
   openAction({title: '生成正文', description: `角色信息已就绪，为第 ${chapter.chapter_number} 章生成初稿。正文保存后，可单独分析本章人物进展。`,
     submit: '写作并保存', fields: [numberField('target_characters', '目标篇幅（字符）', 2000, 300, 6000), noteField,
-      {name: 'use_techniques', label: '参考技法（最多注入 2 条，只借方法不搬句式）', type: 'checkbox', value: true}],
+      ],
     useModel: true,
     taskPath: `/writing/chapters/${chapter.id}/draft/tasks`,
   });
@@ -6478,14 +5878,11 @@ async function continueChapterDialog(chapter) {
   const hasCharacters = (state.characters || []).length > 0;
   if (!hasCharacters && !await ensureChapterCharacters(chapter)) return;
   const available = Math.max(300, 30000 - chapter.content.length);
-  const picker = await techniquePicker(['prose']);
   openAction({title: '续写本章', description: `从第 ${chapter.chapter_number} 章正文结尾接着写，只生成新增内容并追加到原文。续写会沿用当前视角与场景，遵守章节规划和人物设定；章节原文发生变化时会取消追加。`,
     submit: '续写并追加', fields: [numberField('target_characters', '续写篇幅（字符）',
       Math.min(1600, available), 300, 6000),
       {...noteField, label: '续写要求（可选）', placeholder: '例如：让主角先确认来信来源，再进入下一场对话'}],
     useModel: true,
-    extra: picker.extra,
-    payload: data => ({...data, technique_ids: picker.ids()}),
     taskPath: `/writing/chapters/${chapter.id}/continue/tasks`,
   });
 }
@@ -6583,8 +5980,8 @@ async function batchDraftDialog() {
     description: `从已有章节规划中选择多章，系统会先按章号生成并保存全部正文，再统一分析和更新各章人物进展。`,
     submit: '后台开始批量写作', wide: true,
     fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField,
-      {name: 'use_techniques', label: '参考技法（每章最多注入 2 条）', type: 'checkbox', value: true}],
-    extra: element('div', {}, choices, element('p', {class: 'notice'}, '参考技法按题材命中排序，取前 2 条；不再为选技法额外调用模型。')),
+      ],
+    extra: element('div', {}, choices),
     useModel: true,
     taskPath: `/writing/projects/${projectId}/chapters/batch-draft/tasks`,
     payload: data => {
@@ -7279,7 +6676,6 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 });
 $('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
-// 小说拆解入口已并入作品页（拆分区间拆解），顶部导航不再挂载。
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

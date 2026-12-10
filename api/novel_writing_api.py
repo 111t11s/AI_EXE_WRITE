@@ -43,7 +43,6 @@ from api.outline_plan import (attach_cast_to_volume, brief_plot_progression, bri
 from api.database import transaction
 from sqlalchemy import func, select, update
 from db.connection import legacy_json_columns
-from db import novel_analysis as analysis_db
 from db import foreshadows as foreshadow_db
 from db import chapter_characters as chapter_cast_db
 from db import character_aliases as alias_db
@@ -72,8 +71,6 @@ from core.models import ModelProfileError, endpoint_host, resolve_profile, safe_
 
 router = APIRouter(prefix="/writing", tags=["小说写作智能体"])
 logger = get_logger("novel_writing")
-OUTLINE_TECHNIQUE_CATEGORIES = {"worldbuilding", "outline"}
-PROSE_TECHNIQUE_CATEGORIES = {"prose"}
 
 
 async def read(session, table, record_id):
@@ -667,7 +664,7 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
         raise HTTPException(409, "尚未生成角色信息，请先在角色页面设置数量并生成角色，再生成正文")
     if len(chapter["summary"]) > 8000:
         raise HTTPException(422, "章节摘要超过单次写作上限 8000 字符")
-    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength", "technique_ids") if key in chapter}
+    context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength") if key in chapter}
     context["previous_chapter"] = await previous_chapter(session, chapter["project_id"], chapter["chapter_number"])
     context["character_progress"] = []
     while True:
@@ -815,46 +812,6 @@ async def generate_outline_with_brief(role, payload: OutlineRequest, context: di
     return artifact, check
 
 
-async def apply_techniques(context: dict, payload: WritingInput, user: CurrentAccount, engine,
-                           categories: set[str]) -> dict:
-    """把用户选中的知识库技法注入生成上下文；只借鉴写法，不改既定事实。"""
-    ids = list(payload.technique_ids)
-    if not ids:
-        return context
-    rows = await run_in_threadpool(analysis_db.get_techniques, engine, user.id, ids)
-    if len(rows) != len(ids):
-        raise HTTPException(404, "所选技法不存在或已删除，请重新选择")
-    invalid = [row["name"] for row in rows if row.get("category") not in categories]
-    if invalid:
-        raise HTTPException(422, f"以下技法分类不适用于本次任务：{'、'.join(invalid)}")
-    if categories == PROSE_TECHNIQUE_CATEGORIES:
-        rows = rows[:MAX_PROSE_TECHNIQUES]
-    context["techniques"] = rows
-    budget = MAX_TECHNIQUE_CHARS
-    lines = ["\n【参考技法】（优先级：用户明确要求 > 本书文风基准 > 参考技法；只借方法，不搬句式，"
-             "不得改变已确定的人物、世界观、大纲和正文事实）"]
-    used = 0
-    for row in rows:
-        entry = (f"- 〔{row.get('category_label', '')}·{row.get('dimension_label', '')}〕"
-                 f"{row.get('name', '')}：{str(row.get('summary') or '')[:200]}")
-        if row.get("reuse"):
-            entry += f"（复用：{str(row['reuse'])[:220]}）"
-        if used + len(entry) > budget:
-            entry = entry[:max(0, budget - used)]
-        if not entry:
-            break
-        lines.append(entry)
-        used += len(entry)
-        if used >= budget:
-            break
-    lines.append("新建内容时用这些技法组织表达；重写、续写或润色时在当前内容基础上融入技法，"
-                 "保留原有情节、人物关系、视角和结果，不另起故事。")
-    context["technique_prompt"] = "\n".join(lines)
-    context["technique_count"] = len(rows)
-    emit_generation_event("status", message=f"已加载 {len(rows)} 条写作技法参考。")
-    return context
-
-
 @router.post("/projects/{project_id}/outline", response_model=OutlineReceipt, status_code=201, summary="生成并保存单卷小说大纲")
 async def write_outline(project_id: RowId, payload: OutlineRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
@@ -871,11 +828,6 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
         context["plan_brief"] = payload.brief
         if not payload.plot_progression:
             context["outline_plan"]["plot_progression"] = brief_plot_progression(payload.brief)
-    selected_techniques = await auto_select_techniques(
-        engine, user, context, payload, OUTLINE_TECHNIQUE_CATEGORIES)
-    technique_payload = payload.model_copy(update={
-        "technique_ids": [row["id"] for row in selected_techniques]})
-    context = await apply_techniques(context, technique_payload, user, engine, OUTLINE_TECHNIQUE_CATEGORIES)
     artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只生成一卷大纲，模型返回了多个分卷，结果未保存")
@@ -1109,129 +1061,6 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
                               warnings=warnings[:10])
 
 
-async def auto_select_techniques(engine, user, context, payload, categories):
-    try:
-        rows = await run_in_threadpool(analysis_db.list_techniques, engine, user.id)
-    except Exception:
-        logger.warning("写作技法库读取失败；本次不注入参考技法", exc_info=True)
-        return []
-    candidates = [row for row in rows if row.get("category") in categories][:80]
-    if not candidates:
-        return []
-    selection_context = {
-        "chapter": context.get("chapter"),
-        "volume": context.get("volume"),
-        "plot_beats": context.get("plot_beats"),
-        "characters": context.get("characters"),
-        "project": context.get("project"),
-        "world": context.get("world"),
-        "volume_plan": context.get("volume_plan"),
-        "outline_plan": context.get("outline_plan"),
-        "available_techniques": [{
-            "id": row["id"], "name": row.get("name", ""),
-            "dimension_label": row.get("dimension_label", ""),
-            "summary": (row.get("summary") or "")[:500],
-            "reuse": (row.get("reuse") or "")[:400],
-        } for row in candidates],
-    }
-    try:
-        selected = await generate(agents.TECHNIQUE_SELECTOR, selection_context,
-                                  WritingInput(model=payload.model, thinking=payload.thinking))
-        valid = {row["id"] for row in candidates}
-        ids = list(dict.fromkeys(int(value) for value in selected.technique_ids
-                                 if int(value) in valid))[:5]
-    except Exception:
-        logger.warning("AI 写作技法选配失败；本次不注入参考技法", exc_info=True)
-        return []
-    if not ids:
-        return []
-    chosen = await run_in_threadpool(analysis_db.get_techniques, engine, user.id, ids)
-    emit_generation_event("status", message=f"AI 已选择 {len(chosen)} 条参考技法。")
-    return chosen
-
-
-MAX_PROSE_TECHNIQUES = 2
-MAX_TECHNIQUE_CHARS = 800
-CONFIDENCE_RANK = {"high": 3.0, "medium": 2.0, "low": 1.0}
-
-
-def technique_confidence(row) -> float:
-    """技法表里 confidence 是 high/medium/low 字符串，这里换成可排序的分值。"""
-    value = row.get("confidence")
-    if isinstance(value, (int, float)):
-        return float(value)
-    return CONFIDENCE_RANK.get(str(value or "").strip().lower(), 0.0)
-
-
-def rank_prose_techniques(engine, user, context, payload) -> list[dict]:
-    """按题材命中、信心和新鲜度给正文技法排序；纯规则，不调模型。
-
-    小库（几十条）下模型选择的价值低于成本，所以这里直接排序取前两条：
-    同一本书同一卷的结果稳定，也不会每章多一次模型调用。
-    """
-    try:
-        rows = analysis_db.list_techniques(engine, user.id)
-    except Exception:
-        logger.warning("写作技法库读取失败；本次不注入参考技法", exc_info=True)
-        return []
-    candidates = [row for row in rows if row.get("category") in PROSE_TECHNIQUE_CATEGORIES]
-    if not candidates:
-        return []
-    if payload.technique_ids:
-        wanted = [int(value) for value in payload.technique_ids]
-        chosen = [row for value in wanted for row in candidates if int(row["id"]) == value]
-        return chosen[:MAX_PROSE_TECHNIQUES]
-    genre = str((context.get("project") or {}).get("genre") or "")
-    hook_strength = int((context.get("chapter") or {}).get("hook_strength") or 0)
-
-    def score(row) -> tuple:
-        genres = [str(item) for item in (row.get("applicable_genres") or [])]
-        genre_hit = 1 if genre and any(item and (item in genre or genre in item) for item in genres) else 0
-        strength_hit = 1 if hook_strength >= 4 and "紧张" in str(row.get("summary") or "") else 0
-        injected = int(row.get("injected_count") or 0)
-        adopted = int(row.get("adopted_count") or 0)
-        # 连续注入却从没落地过的技法往后排，长期不吃灰的优先。
-        dead = 1 if injected >= 3 and adopted == 0 else 0
-        ratio = adopted / injected if injected else 0.0
-        return (1 - dead, genre_hit, strength_hit, ratio, technique_confidence(row),
-                -int(row.get("id") or 0))
-
-    return sorted(candidates, key=score, reverse=True)[:MAX_PROSE_TECHNIQUES]
-
-
-def inject_prose_techniques(context, rows) -> dict:
-    """把选中的技法写进 prompt；数量与总字数都有上限，并声明优先级。"""
-    if not rows:
-        return context
-    budget = MAX_TECHNIQUE_CHARS
-    lines = ["\n【参考技法】（优先级：用户明确要求 > 本书文风基准 > 参考技法；只借方法，不搬句式，不改既定事实）"]
-    used = 0
-    for row in rows:
-        summary = str(row.get("summary") or "")[:200]
-        reuse = str(row.get("reuse") or "")[:220]
-        entry = f"- 〔{row.get('dimension_label', '')}〕{row.get('name', '')}：{summary}"
-        if reuse:
-            entry += f"（复用：{reuse}）"
-        if used + len(entry) > budget:
-            entry = entry[:max(0, budget - used)]
-        if not entry:
-            break
-        lines.append(entry)
-        used += len(entry)
-        if used >= budget:
-            break
-    context["techniques"] = rows
-    context["technique_prompt"] = "\n".join(lines)
-    context["technique_count"] = len(rows)
-    emit_generation_event("status", message=f"已注入 {len(rows)} 条写作技法参考（上限 {MAX_PROSE_TECHNIQUES} 条）。")
-    return context
-
-
-async def auto_select_prose_techniques(engine, user, context, payload):
-    """兼容旧调用：返回规则排序后的技法（不再调用模型）。"""
-    return await run_in_threadpool(rank_prose_techniques, engine, user, context, payload)
-
-
 async def attach_chapter_characters(engine, chapter_id, context):
     try:
         ids = set(await run_in_threadpool(chapter_cast_db.ids_for_chapter, engine, chapter_id))
@@ -1264,12 +1093,6 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
-    technique_count = 0
-    if payload.use_techniques:
-        # 规则排序直接取前两条：不再为「从几条里挑几条」额外调一次模型。
-        rows = await auto_select_prose_techniques(engine, user, context, payload)
-        context = inject_prose_techniques(context, rows)
-        technique_count = len(context.get("techniques") or [])
     # 先算出本章允许的字数区间：生成时作为目标，生成后再校验并按需修复。
     word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
     if word_range:
@@ -1282,12 +1105,10 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     # Legacy combined artifacts may still be returned by an older caller. New
     # body agents use ChapterContentDraft and never produce these updates.
     receipt = await run_in_threadpool(save_draft, engine, chapter_id, content, context["chapter"],
-                                      getattr(artifact, "character_updates", ()),
-                                      [row["id"] for row in context.get("techniques") or []])
+                                      getattr(artifact, "character_updates", ()))
     if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
-    receipt = receipt.model_copy(update={"technique_count": technique_count})
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
     chapter = context["chapter"]
     if int(chapter.get("chapter_number") or 0) == 1:
@@ -1299,6 +1120,8 @@ async def with_chapter_summary(receipt, chapter_id, payload, user, engine):
     """正文落库后补一份事后摘要；失败只加提示，不回滚正文。"""
     note = await refresh_chapter_summary(chapter_id, payload, user, engine)
     if not note:
+        return receipt
+    if isinstance(receipt, dict):
         return receipt
     return receipt.model_copy(update={"warning": "；".join(filter(None, [receipt.warning, note]))})
 
@@ -1373,8 +1196,7 @@ async def draft_chapter_operation(chapter, payload, user, engine):
     """单章批量写作子任务：生成正文 → 分析人物进展，失败只返回说明。"""
     draft = await write_draft(chapter["id"], DraftRequest(
         target_characters=payload.target_characters, instruction=payload.instruction,
-        model=payload.model, technique_ids=payload.technique_ids,
-        use_techniques=payload.use_techniques), user, engine)
+        model=payload.model), user, engine)
     warning = draft.warning
     progress_count = 0
     try:
@@ -1387,8 +1209,7 @@ async def draft_chapter_operation(chapter, payload, user, engine):
         progress_count = progress.updated_count
         if progress.warning:
             warning = "；".join(filter(None, [warning, progress.warning]))
-    return {"word_count": draft.word_count, "progress_count": progress_count,
-            "technique_count": draft.technique_count, "warning": warning}
+    return {"word_count": draft.word_count, "progress_count": progress_count, "warning": warning}
 
 async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
                              user: CurrentAccount, engine: Database):
@@ -1418,8 +1239,7 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
             warnings.append(f"第 {chapter['chapter_number']} 章：{data['warning']}")
         completed.append(BatchDraftChapterReceipt(
             chapter_id=chapter["id"], chapter_number=chapter["chapter_number"], title=chapter["title"],
-            word_count=int(data.get("word_count") or 0), progress_count=int(data.get("progress_count") or 0),
-            technique_count=int(data.get("technique_count") or 0)))
+            word_count=int(data.get("word_count") or 0), progress_count=int(data.get("progress_count") or 0)))
 
     if not completed:
         reason = warnings[0] if warnings else "模型没有返回可用正文"
@@ -1500,7 +1320,6 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
         context["plan_brief"] = payload.brief
         if not payload.plot_progression:
             context["outline_plan"]["plot_progression"] = brief_plot_progression(payload.brief)
-    context = await apply_techniques(context, payload, user, engine, OUTLINE_TECHNIQUE_CATEGORIES)
     artifact, brief_check = await generate_outline_with_brief(agents.OUTLINE_REWRITE, payload, context)
     if len(artifact.volumes) != 1:
         raise HTTPException(502, "每次只重写一卷大纲，模型返回了多个分卷，重写结果未保存")
@@ -1524,7 +1343,6 @@ async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentA
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
-    context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_REWRITE, context, payload)
     emit_generation_event("status", message="重写正文生成完成，正在替换正文；人物进展请另行启动分析任务…")
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
@@ -1547,7 +1365,6 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
-    context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_POLISH, context, payload)
     emit_generation_event("status", message="正文润色完成，正在核对原文并保存…")
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
@@ -1560,7 +1377,6 @@ async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: Current
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
-    context = await apply_techniques(context, payload, user, engine, PROSE_TECHNIQUE_CATEGORIES)
     artifact = await generate(agents.DRAFT_CONTINUE, context, payload)
     emit_generation_event("status", message="续写完成，正在核对章节原文并追加保存…")
     receipt = await run_in_threadpool(save_continued_draft, engine, chapter_id, artifact.content,
@@ -1607,30 +1423,12 @@ async def stream_continue_draft(chapter_id: RowId, payload: DraftRequest, user: 
 async def review_chapter(chapter_id: RowId, payload: WritingInput, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, True)
-    injected = [int(value) for value in (context["chapter"].get("technique_ids") or [])]
-    if injected:
-        rows = await run_in_threadpool(analysis_db.get_techniques, engine, user.id, injected)
-        context["techniques_used"] = [{"id": row["id"], "name": row["name"],
-                                       "dimension_label": row.get("dimension_label", ""),
-                                       "summary": str(row.get("summary") or "")[:200]} for row in rows]
     report = await generate(agents.REVIEW, context, payload)
     # 自评总分低于 60 时，即使模型给了 ready 也按「建议修改」处理，避免低分稿件直接通过。
     if report.scores and report.scores.total < 60 and report.verdict == "ready":
         report = report.model_copy(update={
             "verdict": "revise",
             "summary": f"自评总分 {report.scores.total}/80，低于 60 分，建议大改后再交付。{report.summary}"})
-    # 技法反馈：只认本章真的注入过的技法，避免模型编造 ID 污染统计。
-    valid = {row["id"] for row in context.get("techniques_used") or []}
-    names = {row["id"]: row["name"] for row in context.get("techniques_used") or []}
-    usages = [usage.model_copy(update={"name": names.get(usage.technique_id, "")})
-              for usage in report.technique_usage if usage.technique_id in valid]
-    if report.technique_usage != usages:
-        report = report.model_copy(update={"technique_usage": usages})
-    if valid:
-        adopted = await run_in_threadpool(analysis_db.record_technique_adoption, engine, user.id,
-                                          sorted(valid), usages)
-        if adopted:
-            emit_generation_event("status", message=f"审读确认 {adopted} 条参考技法已落地，已记入技法统计。")
     # 模型意见之外，再补一层确定性检查（引号/字数/章末钩子），结论可复现。
     word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
     checks = chapter_checks(context["chapter"].get("content") or "",
@@ -2112,52 +1910,6 @@ async def start_character_progress(chapter_id: RowId, payload: WritingInput, use
     return generation_jobs.store.start(account_id=user.id, key=f"character-progress:{chapter_id}", kind="character_progress",
         title="分析本章人物进展", project_id=project_id, resource_id=chapter_id,
         operation=lambda: analyze_character_progress(chapter_id, payload, user, engine)).summary()
-
-
-MAX_RANGE_ANALYSIS_CHARS = 55_000
-
-
-def load_range_chapters(engine, project_id, start, end):
-    """读取指定章号区间内已保存正文的章节，按章号排序。"""
-    chapter = tables["novel_chapter"]
-    statement = select(chapter.c.chapter_number, chapter.c.title, chapter.c.content).where(
-        chapter.c.project_id == project_id, chapter.c.chapter_number >= start,
-        chapter.c.chapter_number <= end, chapter.c.content != "").order_by(chapter.c.chapter_number)
-    with engine.connect() as connection:
-        return [dict(row) for row in connection.execute(statement).mappings()]
-
-
-class RangeAnalysisRequest(WritingInput):
-    start_chapter: Sequence = 1
-    end_chapter: Sequence | None = None
-
-
-@router.post("/projects/{project_id}/analysis-range/tasks", status_code=202,
-             summary="按章节区间拆解写作技法与人物刻画（沿用小说拆解的五维报告）")
-async def start_range_analysis(project_id: RowId, payload: RangeAnalysisRequest, user: CurrentAccount,
-                               engine: Database):
-    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
-    end = payload.end_chapter or payload.start_chapter
-    if end < payload.start_chapter:
-        raise HTTPException(422, "结束章号不能小于起始章号")
-    rows = await run_in_threadpool(load_range_chapters, engine, project_id, payload.start_chapter, end)
-    if not rows:
-        raise HTTPException(422, "所选区间没有已保存正文，先选有正文的章节")
-    text = "\n\n".join(f"第 {row['chapter_number']} 章 {row['title'] or ''}"
-                           f"\n{row['content']}" for row in rows)
-    if len(text) > MAX_RANGE_ANALYSIS_CHARS:
-        raise HTTPException(422, f"所选区间正文 {len(text):,} 字，超过单次拆解上限 {MAX_RANGE_ANALYSIS_CHARS:,} 字；请缩小章节范围")
-    from api.novel_analysis_api import DEFAULT_INSTRUCTION, analyze_documents
-    documents = [{"name": f"第 {rows[0]['chapter_number']}–{rows[-1]['chapter_number']} 章 · {len(rows)} 章",
-                  "chars": len(text), "text": text}]
-    instruction = (payload.instruction or "").strip() or (
-        DEFAULT_INSTRUCTION + " 这是本书已写正文的一段区间，请重点拆解写作技法与人物刻画，"
-        "按剧情构造、人物构造、情节构造、情绪刻画、人物描述五个维度归类总结。")
-    first, last = rows[0]["chapter_number"], rows[-1]["chapter_number"]
-    return generation_jobs.store.start(
-        account_id=user.id, key=f"range-analysis:{project_id}:{first}:{last}:{uuid4().hex}",
-        kind="analysis", title=f"拆解 · 第 {first}–{last} 章", project_id=project_id,
-        operation=lambda: analyze_documents(documents, instruction, payload.model, user.id, engine)).summary()
 
 
 def chapter_content(engine, chapter_id: int) -> str:

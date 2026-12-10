@@ -84,8 +84,7 @@ def test_body_rewrite_reads_original_and_saves_complete_draft(novel, monkeypatch
         assert context["chapter"]["title"] == "渡河"
         assert context["characters"][0]["name"] == "舟客"
         assert context["plot_beats"][0]["title"] == "渡河"
-        assert context["request"] == {"target_characters": 1500, "instruction": "加强对话",
-                                      "technique_ids": []}
+        assert context["request"] == {"target_characters": 1500, "instruction": "加强对话"}
         return ChapterDraft(character_updates=[], content=REWRITTEN)
 
     monkeypatch.setattr(agents, "generate", generate)

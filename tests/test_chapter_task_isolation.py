@@ -137,7 +137,7 @@ def test_batch_draft_creates_one_job_per_chapter(novel, monkeypatch):
         return chapters
 
     async def fake_write_draft(chapter_id, payload, user, engine):
-        return SimpleNamespace(word_count=1200, warning="", technique_count=1)
+        return SimpleNamespace(word_count=1200, warning="")
 
     async def fake_progress(chapter_id, payload, user, engine):
         return SimpleNamespace(updated_count=2, warning="")

@@ -216,12 +216,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .analysis-technique .consistency-quote{margin:2px 0;font-size:.82rem}
 
 /* 写作技法知识库选择 */
-.technique-picker{border:1px solid var(--line);border-radius:9px;padding:10px;margin:0}
-.technique-picker legend{padding:0 5px;font-size:.8rem;font-weight:680}
-.technique-picker-list{display:grid;gap:6px;max-height:230px;overflow:auto;margin-top:6px}
-.technique-choice{display:flex;align-items:flex-start;gap:8px;padding:7px;border:1px solid var(--line);border-radius:7px;cursor:pointer}
-.technique-choice input{flex:none;margin-top:3px}
-.technique-choice .muted{display:block;margin:2px 0 0;font-size:.75rem;line-height:1.45}
 
 /* 伏笔与杂记 */
 .story-list{display:grid;gap:8px}
@@ -409,7 +403,6 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .tag-picker-foot .primary{min-width:96px;min-height:38px;border-radius:5px;background:#2f8cf3;border-color:#2f8cf3}
 .tag-picker-foot .primary:hover:enabled{background:#247bdd}
 @media(max-width:620px){.tag-picker-dialog{width:calc(100% - 16px)}.tag-picker-tabs{gap:16px;padding-inline:16px}.tag-picker-groups,.tag-picker-custom-wrap,.tag-picker-foot{padding-inline:16px}.tag-picker-head{padding-left:16px}}
-.analysis-headline{font-size:clamp(1.35rem,2.4vw,1.8rem);margin-bottom:6px}.analysis-dimensions{gap:6px;margin-top:4px}.analysis-dimensions .pill{background:#fff;border:1px solid #e2def0;color:#5e4d9b}
 .ai-field{position:relative}.ai-field .outline-ai{position:absolute;right:8px;top:26px;z-index:2}.ai-field>small{display:block;margin-top:4px;font-size:.72rem;line-height:1.5;color:#6e6880}.ai-field textarea{padding-right:96px}
 .ai-field textarea.input-invalid{border:2px solid #c94f45;background:#fff6f4;box-shadow:0 0 0 2px #c94f4522}.ai-field textarea.input-invalid:focus{outline-color:#c94f45}
 .dialog.dialog-head-left .dialog-head{justify-content:flex-start;text-align:left;padding-left:22px}.dialog.dialog-head-left .dialog-head .eyebrow{text-align:left}.dialog.dialog-head-left .dialog-head h2{font-size:clamp(1.25rem,2.2vw,1.62rem)}@media(max-width:620px){.dialog.dialog-head-left .dialog-head{padding-left:16px}}

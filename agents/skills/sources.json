@@ -303,8 +303,7 @@
       "path": "archived-source://写作技巧一本通/7、爆款作品创作经验分享之《缚春情》-下.docx",
       "sha256": "d404d486062bb2fe6f0a6f78db76b144d05fe4650b63c1bbcb128a371970a55f",
       "skills": [
-        "webnovel-basics",
-        "novel-analysis"
+        "webnovel-basics"
       ],
       "distillation": "提炼阶段性大悬念、悬念交接、信息差、冰山留白、开篇共情和按功能拆书；排除具体作品秘密、台词复制和商业成绩推断。"
     },
@@ -312,8 +311,7 @@
       "path": "archived-source://写作技巧一本通/8、新人开文干货.docx",
       "sha256": "6b922228a6bfd9f488b4e9db46053edfcda9a305dadfced287a52fa1e737b35c",
       "skills": [
-        "outline-general",
-        "novel-analysis"
+        "outline-general"
       ],
       "distillation": "提炼主线/副本/暗线的麻花辫结构、单元弧功能和拆文方法；排除对特定作品的模仿、固定副本长度和商业成功断言。"
     }

@@ -124,7 +124,7 @@ FastAPI app (main.py)
 - **通用 CRUD 与契约**：`novel_contracts.py`（16 个资源的声明式定义）、`novel_crud_api.py`（据此自动生成 5×16 条路由）、`novel_schemas.py`、`novel_tables.py`、`ownership.py`（归属校验）、`database.py`（事务 + MySQL 错误码翻译）。
 - **写作与生成**：`novel_writing_api.py`（最大，133 KB，所有生成类接口）、`writing_schemas.py`（40 KB，请求/回执模型与长度校验）、`novel_writing_store.py`（落库：大纲/章节/正文/人物进展）、`chapter_contract.py`（从规划派生章节契约，不落库）、`character_progress.py`、`character_profiles.py`、`novel_assistant_api.py`（设定问答、新建作品、世界观模板解析）、`outline_plan_api.py`（P1 大纲规划：台账/方向/骨架/简报）、`outline_plan.py`（台账抽取、简报组装与生成后对照）。
 - **核对与治理**：`novel_consistency_api.py`（74 KB，四阶段核对 + 修复 + 新实体审核）、`consistency_scope.py`（上下文预算与检索）、`generation_jobs.py`（任务中心 + SSE）、`generation_stream.py`（SSE 编码与心跳）、`approvals_api.py`（审批中心聚合）、`entity_reviews.py`。
-- **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`novel_analysis_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、`trends_api.py`（热点榜单/搜索/选题）。
+- **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、`trends_api.py`（热点榜单/搜索/选题）。
 
 ### 4.4 `agents/`（无 `__init__.py`，是 namespace package）
 
@@ -135,7 +135,7 @@ FastAPI app (main.py)
 | `prose_skills.py` | 通用技能读取器 `_skill_text()`（被 4 个模块复用）+ 正文技能 + 黄金三章 |
 | `outline_skills.py` | 题材 → 大纲技能注册表（12 专项 + 通用）与匹配 |
 | `webnovel_skills.py` | 网文基础技能，按 blueprint/outline/characters/plan/draft/rewrite/continue/polish 8 种模式选文件 |
-| `consistency_skills.py` / `chapter_conformance_skills.py` / `setting_expansion_skills.py` / `novel_analysis_skills.py` | 各自任务的技能读取 |
+| `consistency_skills.py` / `chapter_conformance_skills.py` / `setting_expansion_skills.py` | 各自任务的技能读取 |
 | `llm_streaming.py` | OpenAI 兼容网关的流式收集：正文与 reasoning 分流、截断/空响应/HTML 网关判定、SSE 事件回调 |
 | `novel_preview.py` / `trends.py` | 番茄参考作品预览（字体混淆解码）/ 榜单抓取与政治内容过滤 |
 | `master_agent.py` | 独立演示脚本（`python -m agents.master_agent`），业务不引用 |
@@ -170,7 +170,6 @@ FastAPI app (main.py)
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
 | `/document-topics` | `document_topics_api` | 文件选题、设定补全、历史 |
-| `/novel-analysis` | `novel_analysis_api` | 小说拆解、技法库、技法审核 |
 | `/approvals` | `approvals_api` | 审批中心聚合与状态 |
 | 18 个小说资源路径（见下） | `novel_crud_api` | **声明式 CRUD**：每资源 5 条路由 |
 
@@ -260,7 +259,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 ## 6. 数据层
 
-### 6.1 表清单（37 张，正源 `db/schema.sql`）
+### 6.1 表清单（34 张，正源 `db/schema.sql`）
 
 | 域 | 表 |
 |---|---|
@@ -280,7 +279,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 规划快照 | `app_outline_ledger`（按项目+卷号保存规划时抽取的台账 JSON，用于回看"这版大纲基于哪些事实"） |
 | 规划草稿 | `app_outline_plan_draft`（按项目+卷号保存方向/骨架/需求单/简报的中间状态，供任务式规划保存与续做） |
 | 角色模板 | `app_character_template`（账号级经典人物原型库，联网检索后保存，角色生成时自动注入参考） |
-| 周边报告 | `app_document_topic`、`app_setting_expansion`、`app_novel_analysis`、`app_analysis_dimension`、`app_analysis_candidate`、`app_analysis_technique` |
+| 周边报告 | `app_document_topic`、`app_setting_expansion` |
 
 「章节契约」不是表：由章节规划 + 出场角色 + 伏笔 + 人物进展实时派生（`api/chapter_contract.py`），缺失项显式写进 `limitations`。
 
@@ -307,9 +306,9 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 **老库升级**两条等价路线：
 
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
-2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（17 个迁移 SQL，与迁移脚本基本一一对应，`novel-analysis` 拆成建表 + 补列两个）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
+2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-36 个迁移脚本、34 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+35 个迁移脚本、33 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -385,7 +384,6 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
 | 14 | 体检 AI 修复 | `POST /writing/projects/{id}/health/fixes/tasks` | `novel_chapter.content`（状态回 draft） | 把体检结论按章交给 `HEALTH_FIX` 角色修：引号、字数、摘要、事实矛盾、人物声音、钩子、节奏、对话占比、重复短语、形态标注可自动修；章号连续性等跨章结构问题只提示不自动改；缺摘要的章直接补摘要不重写正文 |
 | 13 | 减弱 AI 痕迹（去 AI 味） | `GET /writing/chapters/{id}/ai-tells`、`POST .../humanize`、`POST .../humanize/tasks` | `novel_chapter.content`（状态回 draft） | 沿用 `agents/skills/humanizer/SKILL.md`（改编自 humanizer v4，中文版）：只改表达不改事实；回执给改写前后 AI 痕迹数量与逐条改动；`api/ai_tells.py` 确定性扫描（对比句/总结腔/套路神态/惯性副词/泛化比喻/破折号/单句成段），审读的机器检查也会报 `ai_tells`；正文初稿与润色的提示词已内置精简版规则 |
-| 12 | 区间拆解（原「小说拆解」并入作品） | `POST /writing/projects/{id}/analysis-range/tasks` | 报告随任务 + 技法库（`app_analysis_technique`） | 取区间内已写正文，沿用 `NOVEL_ANALYST` 五维报告；单次上限 55,000 字；顶部「小说拆解」菜单已移除，**这是导入作品唯一开放的生成类功能** |
 
 **贯穿项**：全书文风基准（`POST /writing/projects/{id}/style-baseline[/tasks]`）存在 `novel_project.style_baseline`，正文类 prompt 末尾按「文风基准 → 语态锚」顺序注入；第 1 章正文保存后自动回填校准段落（失败只记日志）。全书体检（`GET /writing/projects/{id}/health`）是只读统计接口，不写库、不调模型（一致性核对会先读它，见下）；`POST .../health/snapshots` 保存快照并与上次对比（新出现/已解决/字数变化），`GET .../health/snapshots` 列历史，`GET .../health/export?format=md|json` 导出报告（`app_health_snapshot`）。体检与一致性核对互相注入：核对前先把体检的 fix/advise 结论作为 `known_health_issues` 传入（scope_notes 声明「不要重复上报」）；体检则读取最近一次一致性核对的任务结果，把 `issues` 并成第 14 项「一致性核对」（major→必须处理）。设定与事实词典（`novel_fact`，CRUD `/api/v1/facts`）由事后摘要自动登记，正文生成前注入 `context.facts`；事后摘要还会对照已登记事实检查矛盾（`fact_conflicts` 列），体检以「事实矛盾」项报出；「自报数字」检查会实地数一遍引文字数。
 
@@ -403,11 +401,10 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 `/outlines/{id}/rewrite`、`/chapters/{id}/rewrite|polish|continue`（及其 `/tasks`、`/stream`）。共同点：基于原文，保留旧版本或旧正文，失败不覆盖；成功后清空该章旧的人物进展。续写是把新文本**追加**到原正文，追加后总长超过 30000 → 502 且原文不动。
 
-### 8.4 技能与技法不是一回事
 
 - **技能（skills）**：写作方法论文本，按题材/任务/**章序**自动注入，用户无法手动开关，页面上只是展示"本次加载了哪些"。
-- **技法（techniques）**：用户在知识库审核通过的拆解产物，可手动勾选作为参考。
-- 新大纲与初稿：**AI 自动选配**技法，覆盖用户勾选；重写/润色/续写/大纲重写：只认用户勾选。
+- 
+
 
 ---
 
@@ -502,8 +499,8 @@ description: <中文一句话>
 | 开篇 | `opening-chapters`（SKILL + `references/opening-methods.md`） |
 | 网文基础 | `webnovel-basics`（按 8 种模式选文件） |
 | 一致性四阶段 | `consistency-evidence` / `consistency-compare` / `consistency-merge` / `consistency-verify` |
-| 其他 | `chapter-conformance`、`novel-analysis`、`setting-expansion`、`serial-writing-workflow`（不自动注入） |
-| 其他 | `chapter-conformance`、`novel-analysis`、`setting-expansion`、`humanizer`（去 AI 味，仅"减弱 AI 痕迹"任务加载）、`serial-writing-workflow`（不自动注入） |
+| 其他 | `chapter-conformance`、`setting-expansion`、`serial-writing-workflow`（不自动注入） |
+| 其他 | `chapter-conformance`、`setting-expansion`、`humanizer`（去 AI 味，仅"减弱 AI 痕迹"任务加载）、`serial-writing-workflow`（不自动注入） |
 ### 10.3 题材匹配规则
 
 `outline_skills.select_outline_skills(genre)`：去空格后为空 → 只 通用；否则凡"别名子串命中"即入选，**按别名在 genre 中出现的位置升序**叠加（所以"玄幻+都市"两个专项都会加载，顺序按用户写法），同一技能只加一次，结果恒为 `(GENERAL, *命中项)`。未知题材回退通用，并提示"暂无专项蒸馏资料"。修真/修仙→仙侠，架空历史→历史，单独"架空"不匹配历史。
@@ -554,12 +551,12 @@ description: <中文一句话>
 
 ### 11.2 导航结构（两级）
 
-- **顶部 `.topnav`**（`index.html` 内、`.topline` 之前）：项目书架 / 文件选题 / 小说拆解 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
+- **顶部 `.topnav`**（`index.html` 内、`.topline` 之前）：项目书架 / 文件选题 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
 - **公共书架**是外链，放在左栏「新建小说」上方，不占顶部导航、不产生子菜单。
 - **左侧 `#section-submenu`**（原 5 个按钮的位置）：显示当前栏目的子菜单。
   - `activeSection()` 把 `state.screen` 映射为栏目：`trends/document-report/setting-report → files`；`analysis/analysis-report/analysis-library/analysis-review → analysis`；`tasks/progress → tasks`；`approvals`；其余（项目页、回收站、未知状态）→ `library`。
   - 文件选题 → 文件选题 / 历史选题 / 设定补全，由 `state.fileSection`（`compose|history|setting`）控制，`trendsView()` 按它只渲染对应区块。
-  - 小说拆解 → 小说拆解 / 写作技法库 / 技法审核。
+  - 
   - 任务中心 → 全部任务 + 各分类，计数来自 `state.taskMeta.counts.category`；顶部的种类/生成状态/日期三项筛选在同一行，条件收进下拉浮层，种类与状态可多选（`state.taskCategoryFilter` / `state.taskStatusFilter` 两个 Set，空集 = 全部），日期为预设单选（`state.taskDatePreset`：今天/昨天/近 7 天/近 30 天/全部/自定义）。
   - 审批中心 → 待审批（带总数）。
   - 项目书架 → 子菜单区隐藏，改用左栏的 `#library-block`（书架标题 + 回收站 + 刷新 + 小说列表），这两块由 `renderSectionMenu()` 互斥显示。
@@ -580,8 +577,8 @@ description: <中文一句话>
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件、禁止内容与角色接入情况（`brief_check`）；该结果同时合并回分卷 `plan_brief`，之后在分卷详情里也能看到。
 - 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
 - 伏笔档案页下方新增「设定与事实词典」面板（`factsView()`）：列出 `novel_fact` 条目、首现章与状态，可删除；进入该页时 `loadFacts()` 拉取。
-- 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。原「小说拆解」入口已移除，拆解能力并入作品：正文创作工具条的「拆解所选章节」（`rangeAnalysisDialog()`）按章节区间出五维报告，结果直接进技法库与拆解历史。
-- 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放「拆解分析」**：`importedBook()` 让 `mutationButton` 全部返回 null，正文页只留「拆解所选章节」，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
+- 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。小说拆解与写作技法模块已整体移除。
+- 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放阅读**：`importedBook()` 让 `mutationButton` 全部返回 null，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
 - 章节规划弹窗的「本次规划章数」留空按分卷字数预算，填写则按指定章数逐章规划（自建作品的续写 N 章用它）；导入作品被上面的限制拦住，不走这条路径。
 - **AI 消痕是独立页签**（`projectPages` 的 `humanize`）：进入即调 `GET /writing/projects/{id}/ai-tells` 整本扫描（确定性、不调模型），按每千字密度降序列出章节；**默认只显示「痕迹条数 > 3」的章节**（阈值可改、记在本机 `localStorage`，取消勾选可看全部），可勾选后「批量消痕（≤20 章）」或单章「消痕」；批量走 `POST /writing/projects/{id}/humanize/tasks`（kind=`humanize_batch`）：和批量正文一样**每章一个 `humanize` 子任务**（任务中心各占一行、父任务页显示逐章进度），串行执行、单章失败只跳过该章，回执给每章改前/改后处数与改动条数。导入作品不显示该页签。\r\n- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「AI 修复」（`POST /writing/projects/{id}/health/fixes/tasks`，按章把结论交给 `HEALTH_FIX` 角色改写，回执notes 写改了哪里）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上，前提是 `load_health_chapters` 选中了 `id`）、或「标记已处理」（存本机 `localStorage`，不动作品数据）；批量勾选后也能一次提交 AI 修复；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
 - 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检已是独立页签（`healthPage()`），正文页工具条的「全书体检」只负责切页arkdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
@@ -615,15 +612,13 @@ description: <中文一句话>
 |---|---|---|
 | 文件选题 | `POST /document-topics/analyze/tasks` | 上传 TXT/MD/DOCX（≤5 个，单个 10 MB，合计约 6 万字）或粘贴（≤25000 字）；产出 3–5 个可写方案；推荐卡「用此题材新建小说」会打开**世界观构造**并把方案拆解进模板：书名→标题、一句话梗概→核心概念、金手指/话题点→最特殊之处、类型/基调/时代背景→同名字段、力量体系→超凡力量、篇幅→预期字数；其余空字段由 AI 拆解任务补全（`/novel-assistant/world-template/parse/tasks`），只填空、不覆盖已填 |
 | 设定补全 | `POST /document-topics/expand/tasks` | 把输入当既定设定补全世界观，不重写核心概念 |
-| 小说拆解 | `POST /novel-analysis/analyze/tasks` | 五维提取技法（人物/职介/世界/剧情/文笔），每卡带原文证据；固定五维之外的新写法进 `app_analysis_candidate` 等审核 |
-| 技法库 | `GET /novel-analysis/techniques` | 审核通过的技法按世界观构造/大纲/正文三类使用 |
 | 热点选题 | `GET /trends`、`/trends/sources`、`/trends/search`、`POST /trends/analyze*` | 后端接口完整（榜单抓取、站内搜作品、过滤政治内容、分析产 3–5 个方案，`kind=trends`）。⚠️ **当前前端没有入口**：热度面板已随"文件选题"改版移除，`trendRow`/`loadTrendSources`/`startTrendAnalysis`/`searchManualTrends` 都只有定义、无调用点，见 §16 |
 | 伏笔档案 | `/writing/projects/{id}/foreshadows` | 分类（身份/秘宝/事件/关系/能力/世界/预言/人情债/地点），记录预埋与消费章节；只在大纲/章节规划落表，核对不再自动新增 |
 | 杂记 | `/writing/projects/{id}/misc-notes` | 关键事件、物品、灵兽、路人、功法、地点；一致性核对会自动整理更新 |
 | 导出 | `GET/POST /projects/{id}/export` | ZIP，一章一文件（`第00001章_标题.txt`），可全量或按 `chapter_ids` 导出；TXT 带 BOM；不调模型 |
 | 公共书库 | `GET /public/projects...` | 免登录只读；取消发布/入回收站立即撤权 |
 | 回收站 | `/projects/trash`、`/restore`、`/purge` | 软删保留 7 天；移入时清理该项目的任务并取消在跑生成 |
-| 审批中心 | `GET /approvals`、`POST /approvals/consistency/{id}/status` | 按书籍汇总待审：新角色/势力、一致性修复意见、新维度技法；支持批量，部分失败会汇总提示 |
+| 审批中心 | `GET /approvals`、`POST /approvals/consistency/{id}/status` | 按书籍汇总待审：新角色/势力、一致性修复意见；支持批量，部分失败会汇总提示 |
 
 ---
 
@@ -650,7 +645,7 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 76 个 `test_*.py`，约 787 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- `tests/` 71 个 `test_*.py`，约 765 个用例；按域分组：账号/权限（accounts、project_trash、public_library）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming）、生成（writing_generation、plain_body_generation、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、chapter_*、rewriting）、一致性（consistency_generation 32 例、consistency_outline_match 4 例、consistency_payoff 4 例、story_notes、setting_expansion）、选题/拆解（document_topics、novel_analysis、trends*）、技能（prose/opening/webnovel/outline/auto_techniques）、大纲规划（outline_plan 纯函数、outline_plan_api 端点冒烟）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
 - 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 9 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（625 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 
@@ -664,13 +659,14 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 787 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 765 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。
   3. **代码漂移型（真需要修）**：`tests/test_character_generation.py` 大量用例仍按旧策略断言（例如核心批次 1 位主角 + 3 位重要角色、不校验性别）；在 HEAD 上就是 32 failed / 6 passed，改角色策略后为 25 failed / 13 passed——失败是存量断言过期，不是新回归。`tests/test_accounts.py` 的两个 MCP 世界观用例已随 P0 拆分修正：`_generate_with_crewai` 猴补签名改为 `(values, profile=None)` 并改用 `WorldBlueprint`（2026-12-07 复跑该文件为 1 failed / 23 passed，只剩下面那条 migration 存量用例）。`tests/test_outline_single_volume.py` 的 3 个章节规划用例（`test_chapter_plan_*`）在 P0 基线上就返回 502（后台任务 AttributeError，日志只记录异常类型），与大纲规划改造无关，待单独排查。
-   - `tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响；`tests/test_accounts.py::test_migration_upgrades_tables_that_do_not_yet_have_account_columns` 在 HEAD 上就红（`migrate_accounts` 的 `metadata.create_all()` 缺 `novel_outline_volume`/`novel_chapter` 占位表，报 `NoReferencedTableError`，与后续改动无关）。
+   - `tests/test_trends.py` 有 13 例仍在测已移除的百度热搜解析（`parse_baidu`/`fetch_baidu`/`parse_search_results`/`brief_queries`）；`tests/test_html_gateway.py` 断言错误信息含 `PROXY_URL`，而实际文案已改为"模型服务返回了网页或非接口内容"；`tests/test_model_profiles.py` 6 例的期望受 `.env` 实际配置影响；`tests/test_accounts.py::test_migration_upgrades_tables_that_do_not_yet_have_account_columns` 已修：`migrate_accounts` 只对账号表执行 `create_all`，不再因共用 metadata 缺 `novel_outline` 占位表而报 `NoReferencedTableError`。
 - 跑单文件最稳：`.\.venv\Scripts\python.exe -m pytest tests\test_accounts.py -q`；跑全量前先排除第 2 类，否则会一直卡住。
+- 2026-12-10 删除小说拆解/写作技法模块时，同步删除 `test_novel_analysis.py`、`test_auto_techniques.py`、`test_technique_feedback.py`、`test_technique_selection.py`、`test_range_analysis.py`（对应实现、接口、表均已删除，grep 确认无引用）；覆盖由模板/规划/写作主链路测试承接。
 - 无 `pytest.ini`/`pyproject.toml`/`conftest.py`，也没有 CI 跑测试；唯一的 workflow 是手动触发的 Android 打包。
 
 ---
@@ -745,9 +741,8 @@ description: <中文一句话>
 | 伏笔 | `novel_foreshadow`，分类 + 预埋/消费章节；跨章链路见 `novel_foreshadow_chapter` |
 | 杂记 | `novel_misc_note`，正文中出现的物品/路人/地点等零散设定 |
 | 技能 | `agents/skills/*/SKILL.md`，自动注入的写作方法论 |
-| 技法 | 拆解产出、经审批的写作技巧，用户可勾选参考 |
 | 任务 | `app_generation_job` + 内存 `JobStore`，所有生成的载体 |
-| 审批 | 新角色/势力、修复意见、新维度技法的人工审核队列 |
+| 审批 | 新角色/势力、修复意见的人工审核队列 |
 
 ---
 
