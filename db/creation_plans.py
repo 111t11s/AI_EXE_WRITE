@@ -171,12 +171,13 @@ def save_world_seed(engine, account_id: int, plan_id: int, seed: dict) -> dict |
 
 
 def save_allocation(engine, account_id: int, plan_id: int, allocation: dict,
-                    total_word_count: int = 0, volume_ratio: str = "") -> dict | None:
+                    total_word_count: int = 0, volume_ratio: str = "",
+                    stage: str = "allocate") -> dict | None:
     from api.database import transaction
 
     with transaction(engine) as connection:
         values = {"allocation": json.dumps(allocation, ensure_ascii=False),
-                  "stage": "allocate", "updated_at": utcnow()}
+                  "stage": stage, "updated_at": utcnow()}
         if total_word_count:
             values["total_word_count"] = int(total_word_count)
         if volume_ratio:

@@ -11,7 +11,8 @@ from api.creation_allocation import allocation_brief
 
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
-                                 CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal)
+                                 CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
+                                 CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 from test_outline_single_volume import artifact as single_volume_artifact
@@ -483,3 +484,45 @@ def test_creation_volume_outline_saves_plan_brief(novel, monkeypatch):
     assert brief["stages"][0]["goal"] == "第1卷目标"
     assert row["target_word_min"] == 285_000
     assert row["target_word_max"] == 315_000
+
+
+def test_creation_calibration_applies_future_volume_and_report(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: single_volume_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
+        json={}, headers=novel["headers"]["writer"]).json()
+    outline = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    volume_id = outline["volume_ids"][0]
+    with novel["engine"].begin() as connection:
+        for number in range(1, 6):
+            connection.execute(tables["novel_chapter"].insert().values(
+                project_id=novel["project"], volume_id=volume_id, chapter_number=number,
+                title=f"第{number}章", summary="调查灵脉", actual_summary="主角调查灵脉并付出记忆代价",
+                content="正文内容" * 500, word_count=2000, status="draft"))
+    calibration = CreationCalibration(
+        summary="前五章按计划推进，但第二卷目标需要更主动。",
+        findings=[CreationCalibrationFinding(area="第一卷目标", planned="调查灵脉",
+                                             actual="调查灵脉并付出记忆代价", verdict="on_track",
+                                             suggestion="保持")],
+        adjustments=[CreationCalibrationAdjustment(
+            volume_number=2, reason="第二卷需要更主动的冲突",
+            goal="主动争夺灵脉井", main_conflict="与旧势力正面冲突")],
+        next_actions=["第二卷开篇直接进入争夺"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: calibration)
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/calibrate/tasks",
+        json={"chapter_limit": 10}, headers=novel["headers"]["writer"]).json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert result["applied_volumes"] == [2]
+    assert result["calibration"]["summary"].startswith("前五章")
+    saved = novel["client"].get(f"/api/v1/creation-plans/{plan['id']}",
+                                headers=novel["headers"]["writer"]).json()
+    assert saved["allocation"]["volumes"][1]["goal"] == "主动争夺灵脉井"
+    assert saved["allocation"]["calibration"]["findings"][0]["verdict"] == "on_track"

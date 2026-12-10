@@ -23,7 +23,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply, CreationAllocation)
+    CreationDiscussionReply, CreationAllocation, CreationCalibration)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -296,6 +296,17 @@ CREATION_ALLOCATION = WritingRole(
     "不要新增角色、势力或世界观规则；word_budget/target_word_min/target_word_max/chapter_min/chapter_max/"
     "chapter_target 保持 0，由服务端按总字数与比例回填。输出 CreationAllocation JSON。",
     CreationAllocation, (),
+)
+
+CREATION_CALIBRATION = WritingRole(
+    "创作工作台·前10章校准",
+    "阅读 context.chapters 中已写的前若干章正文/摘要，对照 context.allocation 的本卷与后续卷计划，"
+    "判断实际剧情、人物弧线、势力推进、节奏和字数是否按计划落地。findings 必须引用具体章节和计划项，"
+    "verdict 用 on_track/behind/ahead/off_track；adjustments 只允许修改卷号大于 context.current_volume 的未写卷，"
+    "写清调整原因和需要替换的 goal/main_conflict/climax/ending_hook（没有变化的字段留空）；"
+    "next_actions 给出下一卷开写前必须处理的 1—5 件事。不要改写已写正文，不要新增角色、势力或世界规则。"
+    "输出 CreationCalibration JSON。",
+    CreationCalibration, (),
 )
 
 OUTLINE = WritingRole(

@@ -18,9 +18,11 @@ from api.ownership import require_resource
 from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, CreationEntityUpdate,
                                  CreationEntityLock, CreationFactionDraft, CreationPlanReceipt, CreationWorldSeed,
                                  CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
-                                 CreationAllocationRequest,
+                                 CreationAllocationRequest, CreationCalibration,
+                                 CreationCalibrationRequest,
                                  WritingInput)
 from api.creation_allocation import allocation_brief
+from api.outline_plan import build_ledger, save_ledger_snapshot
 from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
 from pydantic import ValidationError
@@ -555,5 +557,90 @@ async def start_volume_outline(plan_id: int, volume_number: int, payload: Writin
         project_id=plan["project_id"], resource_id=plan_id,
         request={"plan_id": plan_id, "volume_number": volume_number,
                  "instruction": payload.instruction, "model": payload.model},
+        operation=operation).summary()
+
+@router.post("/{plan_id}/calibrate/tasks", status_code=202, summary="用前10章正文校准后续卷")
+async def start_calibration(plan_id: int, payload: CreationCalibrationRequest,
+                            user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    allocation = plan.get("allocation") or {}
+    volumes = allocation.get("volumes") or []
+    if not volumes:
+        raise HTTPException(409, "还没有剧情分配，无法校准")
+    project_id = plan["project_id"]
+    project = await run_in_threadpool(_project, engine, project_id, user.id)
+    chapter, outline_volume = tables["novel_chapter"], tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        rows = connection.execute(select(
+            chapter.c.chapter_number, chapter.c.title, chapter.c.summary,
+            chapter.c.actual_summary, chapter.c.word_count, chapter.c.content,
+            outline_volume.c.volume_number,
+        ).join(outline_volume, chapter.c.volume_id == outline_volume.c.id, isouter=True).where(
+            chapter.c.project_id == project_id,
+            chapter.c.chapter_number <= int(payload.chapter_limit),
+        ).order_by(chapter.c.chapter_number).limit(int(payload.chapter_limit))).mappings().all()
+    if not rows:
+        raise HTTPException(409, "前 10 章还没有已写正文，无法校准")
+    chapters = [{
+        "chapter_number": row["chapter_number"], "title": row["title"],
+        "volume_number": row["volume_number"] or 1,
+        "summary": str(row["actual_summary"] or row["summary"] or "")[:1500],
+        "excerpt": str(row["content"] or "")[:1200],
+        "words": int(row["word_count"] or 0),
+    } for row in rows]
+    current_volume = int(chapters[0]["volume_number"] or 1)
+    future_volumes = [item for item in volumes
+                      if int(item.get("volume_number") or 0) > current_volume]
+
+    async def operation():
+        context = {"project": project, "world_seed": plan.get("world_seed"),
+                   "allocation": allocation, "chapters": chapters,
+                   "current_volume": current_volume, "future_volumes": future_volumes,
+                   "creation_plan": plan}
+        emit_generation_event("status", message="正在对照前 10 章正文与剧情分配…")
+        artifact = await _generate(agents.CREATION_CALIBRATION, context, payload)
+        updated = dict(allocation)
+        planned_volumes = []
+        for volume in volumes:
+            planned_volumes.append(dict(volume))
+        by_number = {int(item.get("volume_number") or 0): item for item in planned_volumes}
+        applied = []
+        for adjustment in artifact.adjustments:
+            target = by_number.get(adjustment.volume_number)
+            if not target or adjustment.volume_number <= current_volume:
+                continue
+            for field in ("goal", "main_conflict", "climax", "ending_hook"):
+                value = getattr(adjustment, field)
+                if value.strip():
+                    target[field] = value.strip()
+            target["calibration_note"] = adjustment.reason
+            applied.append(adjustment.volume_number)
+        updated["volumes"] = planned_volumes
+        report = artifact.model_dump(mode="json")
+        updated["calibration"] = report
+        saved = await run_in_threadpool(
+            creation_db.save_allocation, engine, user.id, plan_id, updated,
+            int(plan.get("total_word_count") or 0), str(plan.get("volume_ratio") or ""),
+            stage="calibrate")
+        if not saved:
+            raise HTTPException(404, "创作计划不存在")
+        try:
+            ledger = await run_in_threadpool(
+                build_ledger, engine, project_id, current_volume + 1)
+            ledger["calibration"] = report
+            ledger["actual_chapters"] = chapters
+            await run_in_threadpool(
+                save_ledger_snapshot, engine, project_id, current_volume + 1, ledger)
+        except Exception:
+            emit_generation_event("status", message="校准已保存，但台账回写失败；可稍后重试。")
+        emit_generation_event("status", message=f"校准完成，已调整 {len(set(applied))} 个后续卷。")
+        return {"calibration": report, "applied_volumes": sorted(set(applied)), "plan": saved}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"creation-calibration:{plan_id}:{uuid4().hex}",
+        kind="creation_calibration", title="创作工作台 · 前10章校准",
+        project_id=project_id, resource_id=plan_id,
+        request={"plan_id": plan_id, "chapter_limit": payload.chapter_limit,
+                 "model": payload.model},
         operation=operation).summary()
 

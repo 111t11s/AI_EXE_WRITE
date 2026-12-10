@@ -4387,6 +4387,35 @@ async function startCreationVolumeOutline(volume) {
   }
 }
 
+function startCreationCalibration() {
+  const plan = state.creationPlan;
+  openAction({
+    title: '校准前10章',
+    description: '读取已写正文与剧情分配，判断目标、角色弧线、势力推进、节奏和字数是否按计划落地，并调整未写的后续卷。',
+    submit: '开始校准',
+    fields: [numberField('chapter_limit', '校准章数', 10, 1, 30), noteField],
+    useModel: true,
+    taskPath: `/creation-plans/${plan.id}/calibrate/tasks`,
+  });
+}
+
+function creationCalibrationPanel() {
+  const calibration = state.creationPlan?.allocation?.calibration;
+  const findings = calibration?.findings || [];
+  return panel('前10章校准', stack(
+    muted('用已写正文校准计划；只调整当前卷之后的未写卷，并把报告回写到下一卷台账。'),
+    calibration ? prose(`结论：${calibration.summary}`) : muted('还没有校准报告。'),
+    ...findings.slice(0, 8).map(item => element('div', {class: 'creation-card'}, stack(
+      element('div', {class: 'hero-meta'}, pill(item.area),
+        pill(item.verdict === 'on_track' ? '按计划' : item.verdict === 'ahead' ? '超前' :
+          item.verdict === 'behind' ? '滞后' : '偏离', item.verdict === 'off_track'))),
+      item.planned ? muted(`计划：${item.planned}`) : null,
+      item.actual ? prose(`实际：${item.actual}`) : null,
+      item.suggestion ? muted(`建议：${item.suggestion}`) : null))),
+    (calibration?.next_actions || []).length ? muted(`下一步：${calibration.next_actions.join('；')}`) : null,
+    actions(button('校准前10章', startCreationCalibration, 'primary')));
+}
+
 function creationAllocationPanel() {
   const allocation = state.creationPlan?.allocation;
   const volumes = allocation?.volumes || [];
@@ -4423,7 +4452,7 @@ function workshopView() {
   if (!plan) return empty('创作工作台不可用', '请先打开一个作品。');
   const seed = plan.world_seed || {};
   const stages = [['world_seed', '世界观种子'], ['factions', '势力'], ['characters', '角色'],
-    ['discuss', '多轮打磨'], ['allocate', '剧情分配']];
+    ['discuss', '多轮打磨'], ['allocate', '剧情分配'], ['calibrate', '前10章校准']];
   const stageIndex = Math.max(0, stages.findIndex(([key]) => key === plan.stage));
   const stageBar = element('div', {class: 'hero-meta'}, ...stages.map(([key, label], index) =>
     pill(`${index + 1}. ${label}`, index > stageIndex)));
@@ -4449,6 +4478,7 @@ function workshopView() {
     creationEntityPanel('faction'),
     creationEntityPanel('character'),
     creationAllocationPanel(),
+    creationCalibrationPanel(),
     panel('后续阶段', muted('势力目标与历史、角色自传、多轮打磨、剧情分配将在 P3—P5 接入；本页先保存可编辑的世界观种子。'))));
 }
 

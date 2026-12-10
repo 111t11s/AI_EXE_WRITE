@@ -1262,3 +1262,32 @@ class CreationAllocationRequest(WritingInput):
             return normalize_ratio(value)
         except VolumeBudgetError as exc:
             raise ValueError(str(exc)) from exc
+
+
+class CreationCalibrationFinding(Generated):
+    area: str = Field(min_length=1, max_length=80)
+    planned: str = Field(default="", max_length=600)
+    actual: str = Field(default="", max_length=600)
+    verdict: Literal["on_track", "behind", "ahead", "off_track"] = "on_track"
+    suggestion: str = Field(default="", max_length=600)
+
+
+class CreationCalibrationAdjustment(Generated):
+    volume_number: int = Field(ge=1, le=20)
+    reason: str = Field(min_length=2, max_length=600)
+    goal: str = Field(default="", max_length=800)
+    main_conflict: str = Field(default="", max_length=800)
+    climax: str = Field(default="", max_length=800)
+    ending_hook: str = Field(default="", max_length=600)
+    notes: str = Field(default="", max_length=600)
+
+
+class CreationCalibration(Generated):
+    summary: str = Field(min_length=10, max_length=1200)
+    findings: list[CreationCalibrationFinding] = Field(min_length=1, max_length=8)
+    adjustments: list[CreationCalibrationAdjustment] = Field(default_factory=list, max_length=5)
+    next_actions: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=5)
+
+
+class CreationCalibrationRequest(WritingInput):
+    chapter_limit: int = Field(default=10, ge=1, le=30)
