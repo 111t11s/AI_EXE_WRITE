@@ -62,6 +62,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   approvals: null, approvalsLoading: false, approvalsBusy: false,
   approvalSelection: new Set(),
   projectStats: null,
+  creationPlan: null, creationPlanLoading: false, creationPlanError: null,
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
@@ -2973,7 +2974,7 @@ function render() {
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'project' ?
-    (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
+    (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
   // 快捷入口只对打开的作品有意义，书架页隐藏。
   $('workspace').querySelector('.topline-quick').hidden = state.screen === 'project' && !state.project;
@@ -3012,6 +3013,10 @@ function render() {
   }
   if (state.screen === 'setting-report') {
     view.replaceChildren(settingReportView());
+    return;
+  }
+  if (state.screen === 'workshop') {
+    view.replaceChildren(workshopView());
     return;
   }
   view.setAttribute('aria-busy', String(Boolean(state.projectLoading)));
@@ -4093,13 +4098,117 @@ async function openOutlineMetrics() {
   }
 }
 
+async function openWorkshop() {
+  if (!state.project) return;
+  state.screen = 'workshop';
+  state.creationPlan = null;
+  state.creationPlanError = null;
+  state.creationPlanLoading = true;
+  render();
+  try {
+    state.creationPlan = await api(`/creation-plans/projects/${state.project.id}`);
+  } catch (error) {
+    state.creationPlanError = error.message;
+  } finally {
+    state.creationPlanLoading = false;
+    render();
+  }
+}
+
+function workshopSeedValue(seed, key, fallback = '') {
+  const value = seed?.[key];
+  if (Array.isArray(value)) return value.join('\n');
+  return value ?? fallback;
+}
+
+function workshopField(id, label, value, rows = 3) {
+  return element('label', {class: 'control'}, label,
+    element('textarea', {id: `workshop-${id}`, rows}, value));
+}
+
+function workshopSeedFromForm() {
+  const value = id => document.getElementById(`workshop-${id}`)?.value.trim() || '';
+  const lines = id => value(id).split('\n').map(row => row.trim()).filter(Boolean);
+  return {
+    core_concept: value('core_concept'),
+    era: value('era'),
+    tone: value('tone'),
+    rules: lines('rules'),
+    power_system: value('power_system'),
+    constraints: lines('constraints'),
+    taboo: value('taboo'),
+    hook: value('hook'),
+    summary: value('summary'),
+  };
+}
+
+async function saveWorkshopSeed() {
+  const plan = state.creationPlan;
+  if (!plan) return;
+  try {
+    state.creationPlan = await api(`/creation-plans/${plan.id}/world-seed`, {
+      method: 'PUT', data: workshopSeedFromForm(),
+    });
+    notify('世界观种子已保存。');
+    render();
+  } catch (error) {
+    notify(`保存失败：${error.message}`, 'error');
+  }
+}
+
+function generateWorkshopSeed() {
+  const plan = state.creationPlan;
+  if (!plan) return;
+  openAction({
+    title: '生成世界观种子',
+    description: 'AI 只建立最小可用世界观：时代、基调、硬规则、力量代价、禁忌和开篇钩子，不写势力、人物和剧情。生成完成后回到创作工作台查看。',
+    fields: [noteField],
+    useModel: true,
+    taskPath: `/creation-plans/${plan.id}/world-seed/tasks`,
+  });
+}
+
+function workshopView() {
+  if (state.creationPlanLoading) return empty('正在读取创作工作台', '请稍候。');
+  if (state.creationPlanError) return empty('创作工作台读取失败', state.creationPlanError,
+    button('重试', () => void openWorkshop(), 'secondary'));
+  const plan = state.creationPlan;
+  if (!plan) return empty('创作工作台不可用', '请先打开一个作品。');
+  const seed = plan.world_seed || {};
+  const stages = [['world_seed', '世界观种子'], ['factions', '势力'], ['characters', '角色'],
+    ['discuss', '多轮打磨'], ['allocate', '剧情分配']];
+  const stageIndex = Math.max(0, stages.findIndex(([key]) => key === plan.stage));
+  const stageBar = element('div', {class: 'hero-meta'}, ...stages.map(([key, label], index) =>
+    pill(`${index + 1}. ${label}`, index > stageIndex)));
+  const seedPanel = panel('世界观种子', stack(
+    workshopField('core_concept', '核心概念', workshopSeedValue(seed, 'core_concept', state.project?.premise || '')),
+    workshopField('era', '时代与地理', workshopSeedValue(seed, 'era', state.project?.setting || ''), 2),
+    workshopField('tone', '故事基调', workshopSeedValue(seed, 'tone', state.project?.tone || ''), 2),
+    workshopField('rules', '硬规则（每行一条，3—6 条）', workshopSeedValue(seed, 'rules'), 5),
+    workshopField('power_system', '力量体系、代价与限制', workshopSeedValue(seed, 'power_system'), 4),
+    workshopField('constraints', '世界禁区/稀缺条件（每行一条）', workshopSeedValue(seed, 'constraints'), 3),
+    workshopField('taboo', '最不能触碰的禁忌', workshopSeedValue(seed, 'taboo'), 2),
+    workshopField('hook', '开篇钩子', workshopSeedValue(seed, 'hook'), 2),
+    workshopField('summary', '一句话总览', workshopSeedValue(seed, 'summary'), 3),
+    actions(button('保存世界观种子', saveWorkshopSeed, 'primary', state.busy))));
+  return element('div', {class: 'workshop'}, stack(
+    panel('创作工作台', stack(
+      muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；本阶段只保存世界观种子，势力/角色/剧情分配在后续阶段开放。'),
+      stageBar,
+      actions(button('返回大纲', () => activate('outline'), 'secondary'),
+        button('重新读取', () => void openWorkshop(), 'secondary'),
+        button('AI 生成种子', generateWorkshopSeed, 'primary')))),
+    seedPanel,
+    panel('后续阶段', muted('势力目标与历史、角色自传、多轮打磨、剧情分配将在 P3—P5 接入；本页先保存可编辑的世界观种子。'))));
+}
+
 function outlineView() {
   const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
   const plan = mutationButton(state.outlines.length ? '规划下一卷' : '规划第一卷', outlinePlanDialog, 'secondary',
     state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
     '可以直接生成第一卷大纲，也可以先走「规划第一卷」（方向/骨架/简报）。' : '需要先为项目设置唯一的当前世界观。',
-  actions(plan, create));
+  actions(plan, button('创作工作台', openWorkshop, 'secondary', state.busy), create));
   if (state.outlineError) return empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline?.id)));
   if (!state.volumes) return empty('正在读取分卷', '请稍候。');
   if (!state.volumes.length) return empty('还没有分卷', '可生成新一卷大纲。', create);
@@ -4114,7 +4223,7 @@ function outlineView() {
   const side = element('section', {class: 'panel chapter-side'},
     element('header', {class: 'panel-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '分卷目录'), element('h2', {}, `${state.volumes.length} 卷`)),
-      actions(plan, button('规划质量', openOutlineMetrics, 'secondary'), create)),
+      actions(plan, button('创作工作台', openWorkshop, 'secondary', state.busy), button('规划质量', openOutlineMetrics, 'secondary'), create)),
     list);
   return element('div', {class: 'chapter-layout'}, side, outlineVolumePane());
 }

@@ -1079,3 +1079,42 @@ class BatchHumanizeRequest(WritingInput):
 class HumanizeRequest(WritingInput):
     strength: Literal["light", "standard"] = "standard"
 
+
+class CreationWorldSeed(BaseModel):
+    """创作工作台的世界观种子：只放最小可用规则，不写势力、人物和剧情。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    core_concept: str = Field(min_length=2, max_length=400)
+    era: str = Field(min_length=2, max_length=300)
+    tone: str = Field(min_length=1, max_length=200)
+    rules: list[Annotated[str, Field(min_length=2, max_length=600)]] = Field(min_length=3, max_length=6)
+    power_system: str = Field(default="", max_length=1200)
+    constraints: list[Annotated[str, Field(min_length=2, max_length=400)]] = Field(default_factory=list, max_length=5)
+    taboo: str = Field(default="", max_length=600)
+    hook: str = Field(min_length=2, max_length=600)
+    summary: str = Field(min_length=10, max_length=1000)
+
+
+class CreationPlanReceipt(BaseModel):
+    id: int
+    project_id: int
+    stage: str
+    total_word_count: int = 0
+    volume_ratio: str = ""
+    world_seed: CreationWorldSeed | None = None
+    created_at: str
+    updated_at: str
+
+
+class CreationEntityReceipt(BaseModel):
+    id: int
+    plan_id: int
+    kind: str
+    name: str
+    draft: dict[str, object] = Field(default_factory=dict)
+    version: int = 1
+    locked: bool = False
+    finalized_id: int | None = None
+    sort_order: int = 0
+    updated_at: str

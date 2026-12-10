@@ -30,7 +30,7 @@ MAX_TEXT = 250_000
 CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends"}
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
-                 "trends": "topics", "world_template": "worldbuilding",
+                 "trends": "topics", "world_template": "worldbuilding", "creation_world_seed": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters",
                  "outline_directions": "outline", "outline_adopt": "outline",
                  "outline_skeleton": "outline", "outline_requirements": "outline",

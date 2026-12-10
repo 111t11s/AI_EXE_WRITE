@@ -21,7 +21,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
-                                 FactionDraftList, CharacterTemplateList)
+                                 FactionDraftList, CharacterTemplateList, CreationWorldSeed)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -228,6 +228,18 @@ FACTION_DESIGNER = WritingRole(
     "势力能力与目标必须服从世界观规则，不能凭空添加设定之外的力量体系。输出 FactionDraftList JSON。",
     FactionDraftList, (),
 )
+CREATION_WORLD_SEED = WritingRole(
+    "创作工作台·世界观种子",
+    "根据 context.project 的类型、基调、背景、核心概念、预期字数、主角模式与写作要求，"
+    "先建立一个最小可用的世界观种子，不写势力、人物、剧情或章节。"
+    "era 写时代与地理范围；tone 写故事基调；rules 写 3—6 条会约束人物选择与冲突的硬规则，"
+    "必须具体、可执行、能被后续剧情利用，不要写成空泛的世界观介绍；"
+    "power_system 写超凡力量/核心资源及其代价与限制；constraints 写世界层面的禁区或稀缺条件；"
+    "taboo 写最不能触碰的禁忌；hook 写一个能直接开篇的具体异常或悬念；summary 用一两句话概括这个世界。"
+    "输出 CreationWorldSeed JSON。",
+    CreationWorldSeed, (),
+)
+
 OUTLINE = WritingRole(
     "小说大纲架构师",
     "只构思一卷大纲，不再一次生成多卷。必须围绕 request.volume_plan 中用户指定的卷号和本卷主题，"

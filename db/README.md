@@ -120,3 +120,5 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 公开阅读直接读取作者的原始数据，修改正文、标题、简介及增删章节会自动同步，无需重复发布。书架更新时间取书籍与已有正文的最近更新时间；已打开的公共页面每 30 秒检查更新，也可点击「刷新内容」。取消发布或移入回收站后，公共接口立即停止提供书籍和正文；移入回收站不改变发布开关，恢复后保留原发布状态。
 
 不存在的记录返回 `404`，重复序号、版本号或无效关联返回 `409`，请求字段校验失败返回 `422`，数据库不可用时返回 `503`。`/novel-assistant` 的问答会话仍保存在内存中；确认生成后，助手通过 MCP 将验证通过的项目和世界观写入数据库。
+- migrate_creation_plans.py: creates app_creation_plan and app_creation_entity for the creation workshop (world seed, faction/character drafts, lock state); deployment/creation-plans.sql is the schema-admin migration.
+- creation_plans.py: project-scoped creation plan, world-seed JSON and draft-entity CRUD; only locked entities are intended to participate in later plot allocation.

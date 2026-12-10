@@ -107,6 +107,10 @@ SELECT 'app_account' AS t
     SELECT 'novel_character_progress' AS t
     UNION ALL
     SELECT 'app_consistency_approval' AS t
+    UNION ALL
+    SELECT 'app_creation_plan' AS t
+    UNION ALL
+    SELECT 'app_creation_entity' AS t
 ) AS n
 LEFT JOIN information_schema.tables AS tb
        ON tb.table_schema = DATABASE() AND tb.table_name = n.t
@@ -168,6 +172,10 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_chapter' AS t, 'hook_strength' AS c
     UNION ALL
     SELECT 'novel_chapter' AS t, 'fact_conflicts' AS c
+    UNION ALL
+    SELECT 'app_creation_plan' AS t, 'stage' AS c
+    UNION ALL
+    SELECT 'app_creation_plan' AS t, 'world_seed' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
     UNION ALL
