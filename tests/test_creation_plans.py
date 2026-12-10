@@ -526,3 +526,27 @@ def test_creation_calibration_applies_future_volume_and_report(novel, monkeypatc
                                 headers=novel["headers"]["writer"]).json()
     assert saved["allocation"]["volumes"][1]["goal"] == "主动争夺灵脉井"
     assert saved["allocation"]["calibration"]["findings"][0]["verdict"] == "on_track"
+
+
+def test_creation_batch_outlines_creates_child_per_volume(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    seen = []
+
+    async def fake_outline(project_id, payload, user, engine):
+        seen.append(payload.volume_number)
+        return {"volume_number": payload.volume_number, "outline_id": payload.volume_number}
+
+    monkeypatch.setattr(writing_api, "write_outline", fake_outline)
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/outlines/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert seen == [1, 2, 3]
+    assert [item["volume_number"] for item in result["items"]] == [1, 2, 3]
+    assert result["failed"] == []

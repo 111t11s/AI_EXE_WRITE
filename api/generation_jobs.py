@@ -32,7 +32,7 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
                  "trends": "topics", "world_template": "worldbuilding", "creation_world_seed": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters", "creation_factions": "characters", "creation_characters": "characters",
-  "creation_entity_rewrite": "characters", "creation_entity_discuss": "characters", "creation_allocation": "outline", "creation_outline": "outline", "creation_calibration": "outline",
+  "creation_entity_rewrite": "characters", "creation_entity_discuss": "characters", "creation_allocation": "outline", "creation_outline": "outline", "creation_outline_batch": "outline", "creation_calibration": "outline",
                  "outline_directions": "outline", "outline_adopt": "outline",
                  "outline_skeleton": "outline", "outline_requirements": "outline",
                  "outline_brief": "outline",

@@ -4376,6 +4376,16 @@ function startCreationAllocation() {
   });
 }
 
+async function startAllCreationOutlines() {
+  try {
+    const job = await post(`/creation-plans/${state.creationPlan.id}/outlines/tasks`, {});
+    recordJob(job);
+    notify('已提交全部卷大纲任务，每卷会单独显示在任务中心。');
+  } catch (error) {
+    notify(`提交失败：${error.message}`, 'error');
+  }
+}
+
 async function startCreationVolumeOutline(volume) {
   try {
     const job = await post(`/creation-plans/${state.creationPlan.id}/volumes/${volume.volume_number}/outline/tasks`,
@@ -4440,7 +4450,8 @@ function creationAllocationPanel() {
     muted(`已定稿：势力 ${lockedFactions} 个、角色 ${lockedCharacters} 个。分配只使用定稿实体；生成后可在下一阶段写入大纲简报。`),
     allocation?.summary ? prose(`总览：${allocation.summary}`) : null,
     actions(button(allocation ? '重新生成分配' : '生成剧情分配', startCreationAllocation,
-      'primary', !canAllocate)),
+      'primary', !canAllocate),
+    button('生成全部卷大纲', () => void startAllCreationOutlines(), 'secondary', !volumes.length)),
     ...(cards.length ? cards : [muted(canAllocate ? '还没有剧情分配。' : '先定稿至少一个势力和一个角色。')])));
 }
 

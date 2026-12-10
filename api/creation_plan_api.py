@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
 from agents.llm_streaming import THINKING_MODE, emit_generation_event
-from api import generation_jobs
+from api import batch_jobs, generation_jobs
 from api.account_api import CurrentAccount
 from api.database import Database, transaction
 from api.novel_tables import tables
@@ -512,6 +512,36 @@ async def start_allocation(plan_id: int, payload: CreationAllocationRequest,
                  "volume_ratio": ratio, "model": payload.model},
         operation=operation).summary()
 
+async def _generate_volume_outline(plan: dict, allocation: dict, volume: dict,
+                                   payload: WritingInput, user: CurrentAccount, engine: Database):
+    from api.novel_writing_api import write_outline
+    from api.writing_schemas import OutlineRequest
+
+    brief = allocation_brief(volume)
+    if len(str(brief)) > 28_000:
+        raise HTTPException(422, "本卷简报过大，请精简分配内容")
+    character_ids = await run_in_threadpool(
+        _materialize_locked, engine, user.id, plan["project_id"], plan["id"])
+    for cast in brief.get("must_cast") or []:
+        if cast.get("name") in character_ids:
+            cast["character_id"] = character_ids[cast["name"]]
+    outline_payload = OutlineRequest(
+        volume_number=int(volume.get("volume_number") or 1),
+        volume_theme=str(volume.get("title") or "")[:500],
+        total_word_count=int(plan.get("total_word_count") or 0),
+        volume_ratio=str(plan.get("volume_ratio") or ""),
+        volume_count=max(1, len(allocation.get("volumes") or [])),
+        target_word_min=int(volume.get("target_word_min") or 0),
+        target_word_max=int(volume.get("target_word_max") or 0),
+        brief=brief,
+        instruction=payload.instruction,
+        model=payload.model,
+        thinking=payload.thinking,
+    )
+    emit_generation_event("status", message=f"正在按剧情分配生成第 {outline_payload.volume_number} 卷大纲…")
+    return await write_outline(plan["project_id"], outline_payload, user, engine)
+
+
 @router.post("/{plan_id}/volumes/{volume_number}/outline/tasks", status_code=202,
              summary="按剧情分配生成某一卷大纲")
 async def start_volume_outline(plan_id: int, volume_number: int, payload: WritingInput,
@@ -528,28 +558,7 @@ async def start_volume_outline(plan_id: int, volume_number: int, payload: Writin
         raise HTTPException(422, "本卷简报过大，请精简分配内容")
 
     async def operation():
-        from api.novel_writing_api import write_outline
-        from api.writing_schemas import OutlineRequest
-        character_ids = await run_in_threadpool(
-            _materialize_locked, engine, user.id, plan["project_id"], plan_id)
-        for cast in brief.get("must_cast") or []:
-            if cast.get("name") in character_ids:
-                cast["character_id"] = character_ids[cast["name"]]
-        outline_payload = OutlineRequest(
-            volume_number=int(volume_number),
-            volume_theme=str(volume.get("title") or "")[:500],
-            total_word_count=int(plan.get("total_word_count") or 0),
-            volume_ratio=str(plan.get("volume_ratio") or ""),
-            volume_count=max(1, len(allocation.get("volumes") or [])),
-            target_word_min=int(volume.get("target_word_min") or 0),
-            target_word_max=int(volume.get("target_word_max") or 0),
-            brief=brief,
-            instruction=payload.instruction,
-            model=payload.model,
-            thinking=payload.thinking,
-        )
-        emit_generation_event("status", message=f"正在按剧情分配生成第 {volume_number} 卷大纲…")
-        return await write_outline(plan["project_id"], outline_payload, user, engine)
+        return await _generate_volume_outline(plan, allocation, volume, payload, user, engine)
 
     return generation_jobs.store.start(
         account_id=user.id, key=f"creation-outline:{plan_id}:{volume_number}:{uuid4().hex}",
@@ -558,6 +567,42 @@ async def start_volume_outline(plan_id: int, volume_number: int, payload: Writin
         request={"plan_id": plan_id, "volume_number": volume_number,
                  "instruction": payload.instruction, "model": payload.model},
         operation=operation).summary()
+
+@router.post("/{plan_id}/outlines/tasks", status_code=202, summary="一键生成全部分卷大纲")
+async def start_all_volume_outlines(plan_id: int, payload: WritingInput,
+                                    user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    allocation = plan.get("allocation") or {}
+    volumes = sorted(allocation.get("volumes") or [],
+                     key=lambda item: int(item.get("volume_number") or 0))
+    if not volumes:
+        raise HTTPException(409, "还没有剧情分配，请先生成剧情分配")
+
+    async def operation():
+        items, failed = [], []
+        for volume in volumes:
+            number = int(volume.get("volume_number") or 0)
+            try:
+                receipt = await batch_jobs.run_child(
+                    account_id=user.id, kind="creation_outline",
+                    title=f"创作工作台 · 第 {number} 卷大纲",
+                    project_id=plan["project_id"], resource_id=plan_id,
+                    operation=lambda v=volume: _generate_volume_outline(
+                        plan, allocation, v, payload, user, engine),
+                )
+                items.append({"volume_number": number, "receipt": receipt})
+            except Exception as exc:
+                detail = exc.detail if isinstance(exc, HTTPException) else "生成失败"
+                failed.append({"volume_number": number, "message": str(detail)[:300]})
+        return {"items": items, "failed": failed}
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"creation-outline-batch:{plan_id}:{uuid4().hex}",
+        kind="creation_outline_batch", title="创作工作台 · 全部分卷大纲",
+        project_id=plan["project_id"], resource_id=plan_id,
+        request={"plan_id": plan_id, "instruction": payload.instruction, "model": payload.model},
+        operation=operation).summary()
+
 
 @router.post("/{plan_id}/calibrate/tasks", status_code=202, summary="用前10章正文校准后续卷")
 async def start_calibration(plan_id: int, payload: CreationCalibrationRequest,
