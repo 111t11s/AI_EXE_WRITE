@@ -948,3 +948,75 @@ hr,.details details{border-color:var(--line)}
   .panel-head>.button,.panel-head>.actions{margin-left:auto}
   .panel-head{gap:10px}
 }
+
+/* 世界观种子逐题向导 */
+.seed-progress{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.seed-progress-dot{display:block;width:7px;height:7px;border-radius:999px;background:#d7d1c5;transition:width .18s ease,background-color .18s ease}
+.seed-progress-dot[aria-current=step]{width:24px;background:var(--accent)}
+.seed-presets{display:flex;flex-wrap:wrap;gap:8px}
+.seed-presets .button{max-width:100%;min-height:38px;padding:8px 12px;text-align:left;white-space:normal;line-height:1.45;background:#fbfaf5;border-color:var(--line)}
+.seed-presets .button:hover:enabled{background:var(--accent-soft);border-color:#b9cbd9;color:var(--accent-strong)}
+.seed-direction{display:flex;align-items:center;gap:8px}
+.seed-direction input{flex:1}
+@media(max-width:620px){
+  .seed-direction{align-items:stretch;flex-direction:column}
+  .seed-direction .button{width:100%}
+}
+.seed-generated .button{background:#f1f5f7;border-color:#c3d2dc}
+.create-guide{margin:12px 0 4px;padding:10px 12px;border-left:3px solid var(--accent);background:var(--accent-soft);color:#3f5d78;font-size:.83rem;line-height:1.6;border-radius:0 8px 8px 0}
+
+/* 逐题卡片：一张一项，卡片内部滚动，页脚始终在视口内 */
+.seed-workshop{max-width:900px;margin:0 auto}
+.seed-card{
+  display:flex;
+  flex-direction:column;
+  min-height:0;
+  max-height:calc(100dvh - 260px);
+  border:1px solid var(--line);
+  border-radius:var(--radius-lg);
+  background:var(--surface);
+  box-shadow:var(--shadow-sm);
+  overflow:hidden;
+}
+.seed-card-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:14px clamp(16px,3vw,26px);
+  border-bottom:1px solid var(--line);
+  background:#fbfaf5;
+}
+.seed-card-head .seed-progress{margin:0}
+.seed-card-body{
+  display:grid;
+  gap:14px;
+  min-height:0;
+  overflow-y:auto;
+  padding:clamp(18px,3vw,28px);
+  scrollbar-gutter:stable;
+}
+.seed-card-title{
+  font-family:var(--font-display);
+  font-size:clamp(1.55rem,3vw,2.15rem);
+  line-height:1.25;
+  color:#1d252b;
+}
+.seed-card-foot{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  padding:12px clamp(16px,3vw,26px);
+  border-top:1px solid var(--line);
+  background:#fbfaf5;
+}
+.seed-card-foot .actions{flex-wrap:wrap;justify-content:flex-end}
+@media(max-width:620px){
+  .seed-card{max-height:calc(100dvh - 220px);border-radius:var(--radius-md)}
+  .seed-card-head{align-items:flex-start;flex-direction:column}
+  .seed-card-head .actions{width:100%;justify-content:flex-end}
+  .seed-card-foot{align-items:stretch;flex-direction:column}
+  .seed-card-foot .actions{width:100%}
+  .seed-card-foot .button{flex:1}
+}

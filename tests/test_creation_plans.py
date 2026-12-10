@@ -13,6 +13,7 @@ from api.creation_allocation import allocation_brief, allocation_coverage_errors
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
+                                 CreationSeedOptionList,
                                  CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -663,3 +664,62 @@ def test_creation_outline_strict_gate_rejects_brief_miss(novel, monkeypatch):
     with pytest.raises(Exception) as error:
         asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
     assert "严格校验" in str(error.value)
+
+
+def test_creation_seed_options_returns_three_to_four(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    options = CreationSeedOptionList(options=[
+        "灵脉会回应人的执念\n每次借力都要偿还一段记忆\n灵脉一旦被唤醒就无法沉睡",
+        "修行必须留下可见的代价\n境界越高越难隐藏欲望\n同一灵脉不能同时被两人继承",
+        "超凡力量不能直接改变生死\n所有誓言都会留下回声\n越接近真相越容易被旧城记住",
+    ])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: options)
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/world-seed/options",
+        json={"field": "rules", "seed": {"core_concept": "灵脉旧城"}, "count": 3,
+              "instruction": "规则要更冷峻"},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert len(response.json()["options"]) == 3
+
+
+def test_world_seed_creates_minimal_current_world_for_new_project(novel):
+    project = novel["client"].post(
+        "/api/v1/projects",
+        json={"title": "新书", "genre": "仙侠", "setting": "待定", "tone": "自然",
+              "target_length": "中长篇", "protagonist_goal": "待定"},
+        headers=novel["headers"]["writer"]).json()
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{project['id']}",
+        headers=novel["headers"]["writer"]).json()
+    response = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    with novel["engine"].connect() as connection:
+        world = connection.execute(select(tables["novel_world"]).where(
+            tables["novel_world"].c.project_id == project["id"],
+            tables["novel_world"].c.is_current.is_(True))).mappings().one()
+    assert world["era"] == SEED["era"]
+    assert SEED["rules"][0] in world["rules"]
+
+
+def test_world_seed_draft_saves_partial_and_resumes(novel):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    response = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/world-seed/draft",
+        json={"seed": {"core_concept": "旧城灵脉", "tone": "冷峻"}, "step": 2,
+              "direction": "更克制"},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    draft = response.json()["seed_draft"]
+    assert draft["step"] == 2
+    assert draft["seed"]["core_concept"] == "旧城灵脉"
+    again = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}",
+        headers=novel["headers"]["writer"]).json()
+    assert again["seed_draft"]["direction"] == "更克制"

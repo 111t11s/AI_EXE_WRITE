@@ -183,6 +183,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'app_creation_plan' AS t, 'allocation' AS c
     UNION ALL
+    SELECT 'app_creation_plan' AS t, 'seed_draft' AS c
+    UNION ALL
     SELECT 'app_creation_entity' AS t, 'finalized_version' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c

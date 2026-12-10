@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=ui-refresh-20261210b">
-  <script src="/runtime-config.js?v=ui-refresh-20261210b"></script>
+  <link rel="stylesheet" href="/workbench.css?v=seed-cards-20261211">
+  <script src="/runtime-config.js?v=seed-cards-20261211"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=ui-refresh-20261210b",
-      "/api-client.js": "/api-client.js?v=ui-refresh-20261210b",
-      "/generation-stream.js": "/generation-stream.js?v=ui-refresh-20261210b"
+      "/workbench.js": "/workbench.js?v=seed-cards-20261211",
+      "/api-client.js": "/api-client.js?v=seed-cards-20261211",
+      "/generation-stream.js": "/generation-stream.js?v=seed-cards-20261211"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=ui-refresh-20261210b"></script>
+  <script defer src="/bootstrap.js?v=seed-cards-20261211"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -164,17 +164,18 @@
         <div class="create-row"><span class="create-label required">小说标签</span><div class="tag-field" data-tag-field="tags"><button class="tag-add-button" type="button" data-open-tag="tags">＋ 添加标签</button><div class="tag-list" id="create-tags-list"></div></div></div>
         <div class="create-row"><span class="create-label required">文笔风格</span><div class="tag-field" data-tag-field="styles"><button class="tag-add-button" type="button" data-open-tag="styles">＋ 添加标签</button><div class="tag-list" id="create-styles-list"></div></div></div>
         <div class="create-row"><span class="create-label required">写作视角</span><div class="radio-row"><label><input type="radio" name="create-perspective" value="first"> 第一人称</label><label><input type="radio" name="create-perspective" value="third" checked> 第三人称</label></div></div>
-        <div class="create-row"><span class="create-label required">生成章节</span><div class="create-control"><input id="create-chapters" type="number" min="1" max="50" value="20" placeholder="请输入生成章节 1—50"><small class="field-hint">短篇最多支持一次性生成 50 章，后期仍可继续续写章节。</small></div></div>
+        <div class="create-row"><span class="create-label">目标章节数<em>（可选）</em></span><div class="create-control"><input id="create-chapters" type="number" min="1" max="50" value="20" placeholder="请输入生成章节 1—50"><small class="field-hint">短篇最多支持一次性生成 50 章，后期仍可继续续写章节。</small></div></div>
         <div class="create-row create-row-text"><span class="create-label">世界观<em>（非必填）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-worldview" maxlength="5000" placeholder="请输入世界观设定"></textarea><button class="ai-help" type="button" data-ai-field="worldview">✦ AI帮写</button></div><small class="field-hint"><span id="create-worldview-count">0</span>/5000</small></div></div>
         <div class="create-row create-row-text"><span class="create-label">金手指<em>（非必填）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-cheat" maxlength="5000" placeholder="请输入金手指设定"></textarea><button class="ai-help" type="button" data-ai-field="cheat">✦ AI帮写</button></div><small class="field-hint"><span id="create-cheat-count">0</span>/5000 · 常见金手指推荐：系统、重生、签到、模拟器</small></div></div>
-        <div class="create-row create-row-text"><span class="create-label required">主线剧情</span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-main-plot" maxlength="20000" placeholder="请输入主线剧情"></textarea><button class="ai-help" type="button" data-ai-field="main_plot">✦ AI帮写</button></div><small class="field-hint"><span id="create-main-plot-count">0</span>/20000</small></div></div>
-        <div class="create-row create-row-text"><span class="create-label required">角色信息</span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-characters" maxlength="10000" placeholder="请输入角色名字、性格、外貌特征"></textarea><button class="ai-help" type="button" data-ai-field="characters">✦ AI帮写</button></div><small class="field-hint"><span id="create-characters-count">0</span>/10000</small></div></div>
-        <div class="create-row create-row-text"><span class="create-label required">作品简介</span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-synopsis" maxlength="3000" placeholder="请输入作品简介"></textarea><button class="ai-help" type="button" data-ai-field="synopsis">✦ AI帮写</button></div><small class="field-hint"><span id="create-synopsis-count">0</span>/3000</small></div></div>
+        <div class="create-row create-row-text"><span class="create-label">主线剧情<em>（可选，向导会补全）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-main-plot" maxlength="20000" placeholder="请输入主线剧情"></textarea><button class="ai-help" type="button" data-ai-field="main_plot">✦ AI帮写</button></div><small class="field-hint"><span id="create-main-plot-count">0</span>/20000</small></div></div>
+        <div class="create-row create-row-text"><span class="create-label">角色信息<em>（可选，向导会补全）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-characters" maxlength="10000" placeholder="请输入角色名字、性格、外貌特征"></textarea><button class="ai-help" type="button" data-ai-field="characters">✦ AI帮写</button></div><small class="field-hint"><span id="create-characters-count">0</span>/10000</small></div></div>
+        <div class="create-row create-row-text"><span class="create-label">作品简介<em>（可选，向导会补全）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-synopsis" maxlength="3000" placeholder="请输入作品简介"></textarea><button class="ai-help" type="button" data-ai-field="synopsis">✦ AI帮写</button></div><small class="field-hint"><span id="create-synopsis-count">0</span>/3000</small></div></div>
         <div class="create-row"><span class="create-label required">作品名称</span><div class="create-control"><div class="create-title-wrap"><input id="create-title" maxlength="150" placeholder="请输入作品名称"><button class="ai-help static-ai" type="button" data-ai-field="title">✦ AI帮写</button></div></div></div>
         <div class="create-row create-row-text"><span class="create-label">作品要求<em>（非必填）</em></span><div class="create-control"><textarea id="create-requirements" maxlength="5000" placeholder="请输入您对作品的其他要求，例如：您偏爱的写作风格、独特的世界观、巧妙的伏笔、跌宕起伏的情节，以及想要探讨的主题深度等"></textarea><small class="field-hint"><span id="create-requirements-count">0</span>/5000</small></div></div>
+        <p class="create-guide">创建后先进入「世界观种子」向导：核心概念、时代、基调、规则、力量体系、禁忌、开篇钩子逐题确认，不再一次性填完整张表。</p>
         <p class="create-warning">严禁上传任何抄袭、涉黄、涉赌、涉毒、涉政、涉黑等违规内容。一经查实，全书屏蔽整改并取消福利，情节严重的会追究其法律责任。</p>
         <p class="form-error" id="create-work-error" role="alert" hidden></p>
-        <footer class="create-work-foot"><button class="button secondary" type="button" id="cancel-create-work">取消</button><button class="button primary" type="submit" id="create-work-submit">确认创建</button></footer>
+        <footer class="create-work-foot"><button class="button secondary" type="button" id="cancel-create-work">取消</button><button class="button primary" type="submit" id="create-work-submit">创建并进入向导</button></footer>
       </form>
     </div>
   </dialog>

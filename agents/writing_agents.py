@@ -23,7 +23,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply, CreationAllocation, CreationCalibration)
+    CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -307,6 +307,18 @@ CREATION_CALIBRATION = WritingRole(
     "next_actions 给出下一卷开写前必须处理的 1—5 件事。不要改写已写正文，不要新增角色、势力或世界规则。"
     "输出 CreationCalibration JSON。",
     CreationCalibration, (),
+)
+
+CREATION_SEED_OPTIONS = WritingRole(
+    "创作工作台·种子选项",
+    "根据 context.project、context.seed 和 context.field，为用户正在填写的世界观字段生成 "
+    "context.count 个差异明显、具体可用的候选。field 的含义：core_concept=核心概念，era=时代与地理，"
+    "tone=故事基调，rules=硬规则，power_system=力量体系与代价，constraints=世界禁区/稀缺条件，"
+    "taboo=最不能触碰的禁忌，hook=开篇钩子，summary=一句话总览。"
+    "rules 和 constraints 的每个候选写 3—5 条，用换行分隔；其余字段每个候选写成 1—2 句完整文本。"
+    "候选之间必须在立场、代价或冲突来源上有明显区别，不要只换同义词；遵守用户已确认的 seed 和 instruction，"
+    "不要写势力、人物姓名或章节大纲。只返回选项，不解释。输出 CreationSeedOptionList JSON。",
+    CreationSeedOptionList, (),
 )
 
 OUTLINE = WritingRole(

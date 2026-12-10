@@ -233,3 +233,9 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景、墨色文字、墨蓝主操作、衬线标题；统一 4/8/16/24 间距、12px 面板圆角、细边框与轻阴影；去掉紫色渐变和重投影，收敛任务中心多色边框；补移动端面板操作对齐。仅改 frontend/workbench.css，功能与接口不变。
 
 修复：清理小说拆解模块时误删了 `renderJobSummary`，导致书架加载时报 `renderJobSummary is not defined`；已恢复任务计数与顶部导航刷新逻辑，版本串 `ui-refresh-20261210b`。
+
+修复：恢复清理时误删的 `openTasks`、`loadJobs`、`recordJob`、`loadApprovals` 与 `updateApprovalCount`，任务中心与审批中心重新可进入并加载；版本串 `ui-refresh-20261210c`。
+
+新建小说改为：基础信息 → 创建作品 → 世界观种子逐题向导；核心概念、时代、基调、硬规则、力量体系、禁区、禁忌、开篇钩子、一句话总览逐题推进；每题有预设选项、自定义输入，并可按用户方向让 AI 生成 3—4 个候选（`POST /creation-plans/{id}/world-seed/options`）。版本串 `seed-cards-20261211`。
+
+新建小说的世界观种子改为卡片流：一屏一张卡片、完成一项自动进入下一张；卡片内部滚动不撑出视口；每题有预设、自定义和 AI 3—4 个候选；支持随时保存草稿（`app_creation_plan.seed_draft`），重新进入可续填。部署前执行 `deployment/creation-seed-draft.sql`。

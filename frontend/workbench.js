@@ -63,6 +63,9 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   approvalSelection: new Set(),
   projectStats: null,
   creationPlan: null, creationPlanLoading: false, creationPlanError: null,
+  creationSeedDraft: null, creationSeedStep: 0, creationSeedOptions: [],
+  creationSeedDirection: '', creationSeedOptionLoading: false,
+  creationSeedEditing: false, creationSeedSaving: false, creationSeedSaveTimer: null,
   creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
@@ -374,6 +377,64 @@ function renderJobSummary() {
   summary.replaceChildren();
 }
 
+async function loadJobs(quiet = true) {
+  if (!account || jobsLoading) return;
+  const requestingAccount = account;
+  const request = key('jobs');
+  jobsLoading = true;
+  const limit = state.taskPageSize;
+  const filters = {category: [...state.taskCategoryFilter].join(',') || 'all', project_id: state.taskProjectId,
+    status: [...state.taskStatusFilter].join(',') || 'all', limit, offset: (state.taskPage - 1) * limit,
+    ...taskDateWindow()};
+  try {
+    let page = await api('/generation-jobs', {filters});
+    if (account !== requestingAccount || !current('jobs', request)) return;
+    if (!page.items.length && page.total > 0 && filters.offset > 0) {
+      state.taskPage = Math.max(1, Math.ceil(page.total / limit));
+      page = await api('/generation-jobs', {filters: {...filters, offset: (state.taskPage - 1) * limit}});
+      if (account !== requestingAccount || !current('jobs', request)) return;
+    }
+    const changed = !state.tasksLoaded || state.tasksError || JSON.stringify(jobList) !== JSON.stringify(page.items);
+    const completed = state.tasksLoaded && (page.completed || 0) > state.completedTotal;
+    const previous = new Map(jobList.map(job => [job.id, job]));
+    if (state.tasksLoaded) {
+      for (const job of page.items) {
+        if (job.kind === 'draft' && job.status === 'completed' &&
+            previous.get(job.id)?.status !== 'completed') state.reviews.delete(job.resource_id);
+      }
+    }
+    jobList = page.items;
+    state.taskMeta = page;
+    state.completedTotal = page.completed || 0;
+    state.tasksLoaded = true;
+    if (state.taskProjectId !== 'all' &&
+        !(page.projects || []).some(row => String(row.project_id ?? 'unassigned') === String(state.taskProjectId))) {
+      state.taskProjectId = 'all';
+      state.taskPage = 1;
+    }
+    if (state.tasksError && state.screen === 'tasks') notify();
+    state.tasksError = null;
+    if (completed) { notify('任务完成，请去任务中心查看。', '', 3000); void loadApprovals(); }
+    renderJobSummary();
+    if (changed && (state.screen === 'tasks' || (state.screen === 'progress' && consistencyProgress) ||
+        (state.screen === 'project' && state.tab === 'consistency' && state.consistencyReport?.issues.some(issue => issue.repair_job_id)))) render();
+  } catch (error) {
+    if (account === requestingAccount) {
+      state.tasksError = error.message;
+      if (state.screen === 'tasks') render();
+      if (!quiet) notify(`任务列表读取失败：${error.message}`, 'error');
+    }
+  } finally { if (account === requestingAccount) jobsLoading = false; }
+}
+
+function recordJob(job) {
+  key('jobs');
+  jobList = [job, ...jobList.filter(item => item.id !== job.id)];
+  renderJobSummary();
+  if (state.screen === 'tasks') render();
+  void loadJobs();
+}
+
 function renderTopNav() {
   const section = activeSection();
   for (const [name, id] of topNavSections) {
@@ -425,6 +486,52 @@ function openFileSection(name) {
   if (name === 'history' && state.documentHistory === null) void loadDocumentHistory();
   if (name === 'setting' && state.settingHistory === null) void loadSettingHistory();
   render();
+}
+
+const sameSet = (left, right) => left.size === right.size && [...left].every(value => right.has(value));
+
+function openTasks(category = undefined, projectId = state.taskProjectId) {
+  stopProgress();
+  const categories = category === undefined ? state.taskCategoryFilter
+    : category === 'all' ? new Set() : new Set([category]);
+  if (!sameSet(categories, state.taskCategoryFilter) || String(projectId) !== String(state.taskProjectId)) {
+    state.taskPage = 1;
+  }
+  state.taskCategoryFilter = categories;
+  state.taskProjectId = projectId;
+  state.openTaskFilter = null;
+  state.screen = 'tasks';
+  render();
+  void loadJobs(false);
+}
+
+function updateApprovalCount() {
+  const total = state.approvals?.counts?.total || 0;
+  $('approval-count').textContent = String(total);
+  $('approval-count').setAttribute('aria-label', `${total} 项待审批`);
+}
+
+async function loadApprovals(quiet = true) {
+  if (!account || state.approvalsLoading) return;
+  state.approvalsLoading = true;
+  try {
+    state.approvals = await api('/approvals');
+    const validKeys = new Set([
+      ...(state.approvals.entity_reviews || []).map(item => approvalKey('entity', item.id)),
+      ...(state.approvals.consistency_issues || []).map(item => approvalKey('consistency', item.id)),
+    ]);
+    state.approvalSelection = new Set([...state.approvalSelection].filter(key => validKeys.has(key)));
+    updateApprovalCount();
+    if (state.screen === 'approvals') render();
+  } catch (error) {
+    if (!quiet) notify(`审批列表读取失败：${error.message}`, 'error');
+    if (state.screen === 'approvals') {
+      state.approvals = {entity_reviews: [], consistency_issues: [], counts: {total: 0}};
+      render();
+    }
+  } finally {
+    state.approvalsLoading = false;
+  }
 }
 
 function openApprovals() {
@@ -4122,6 +4229,25 @@ async function openWorkshop() {
     const plan = await api(`/creation-plans/projects/${state.project.id}`);
     const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
     state.creationPlan = plan;
+    const draft = plan.seed_draft || {};
+    const seed = draft.seed || plan.world_seed || {};
+    state.creationSeedDraft = {
+      core_concept: seed.core_concept || state.project?.premise || '',
+      era: seed.era || state.project?.setting || '',
+      tone: seed.tone || state.project?.tone || '',
+      rules: Array.isArray(seed.rules) ? [...seed.rules] : [],
+      power_system: seed.power_system || '',
+      constraints: Array.isArray(seed.constraints) ? [...seed.constraints] : [],
+      taboo: seed.taboo || '',
+      hook: seed.hook || '',
+      summary: seed.summary || '',
+    };
+    state.creationSeedStep = Math.max(0, Math.min(Number(draft.step) || 0, creationSeedSteps.length - 1));
+    state.creationSeedOptions = [];
+    state.creationSeedDirection = draft.direction || '';
+    state.creationSeedOptionLoading = false;
+    state.creationSeedEditing = !plan.world_seed;
+    state.creationSeedSaving = false;
     state.creationFactions = (entities.items || []).filter(item => item.kind === 'faction');
     state.creationCharacters = (entities.items || []).filter(item => item.kind === 'character');
   } catch (error) {
@@ -4132,57 +4258,242 @@ async function openWorkshop() {
   }
 }
 
-function workshopSeedValue(seed, key, fallback = '') {
-  const value = seed?.[key];
-  if (Array.isArray(value)) return value.join('\n');
-  return value ?? fallback;
+const creationSeedSteps = [
+  {key: 'core_concept', label: '核心概念', hint: '先定这本书最独特的一句话设定。', min: 2,
+    presets: ['一座靠灵脉运转的旧城，所有力量都要用记忆交换',
+      '被宗门放逐的少年，靠一本残缺账簿重建自己的势力',
+      '大陆最后一位守夜人，必须在王朝崩塌前找到继承者']},
+  {key: 'era', label: '时代与地理', hint: '故事发生在什么时代、什么地理范围。', min: 2,
+    presets: ['古代·山海之间的修仙王朝末年', '近未来·灵气复苏后的旧城',
+      '架空大陆·旧秩序刚崩塌的十年']},
+  {key: 'tone', label: '故事基调', hint: '读者读这本书时应该有的情绪。', min: 1,
+    presets: ['冷峻克制，带一点黑色幽默', '热血爽快，成长与反击',
+      '温柔治愈，日常与羁绊', '悬疑压抑，信息差与代价']},
+  {key: 'rules', label: '硬规则', hint: '写 3—6 条会真正约束人物选择的规则，每行一条。', min: 3, multi: true,
+    presets: [['灵脉会回应人的执念', '每次借力都要偿还一段记忆', '灵脉一旦被唤醒就无法沉睡'],
+      ['修行必须留下可见的代价', '境界越高，越难隐藏自己的欲望', '同一块灵脉不能同时被两人继承'],
+      ['超凡力量不能直接改变生死', '所有誓言都会在灵石中留下回声', '越接近真相，越容易被旧城记住']]},
+  {key: 'power_system', label: '力量体系、代价与限制', hint: '力量从哪里来，代价是什么，为什么不能滥用。', min: 2,
+    presets: ['以记忆为燃料借用灵脉，短期改写现实', '以寿命换取预知，知道得越多越难改变',
+      '没有超凡力量，只有资源、信息差与人心']},
+  {key: 'constraints', label: '世界禁区 / 稀缺条件', hint: '写 1—5 条世界层面的限制，每行一条。', min: 1, multi: true,
+    presets: [['旧城之外的人无法感知灵脉', '灵脉核心不能被两人同时触碰', '每次借力都会留下痕迹'],
+      ['高阶力量不能在凡人聚集地使用', '所有复生都要用另一个人的记忆交换'],
+      ['灵脉井每天只能开启一次', '离开旧城的人会逐渐忘记自己的名字']]},
+  {key: 'taboo', label: '最不能触碰的禁忌', hint: '这个世界里，碰了就会付出巨大代价的事。', min: 2,
+    presets: ['不能对灵脉说出真名', '不能复活已经死去的人', '不能同时许下两个愿望']},
+  {key: 'hook', label: '开篇钩子', hint: '第一章就能抓住读者的具体异常或悬念。', min: 2,
+    presets: ['主角在拆迁现场听见地下传来自己的心跳', '一封来自十年后的信，落款是主角自己',
+      '所有人都在等一个已经死了的人']},
+  {key: 'summary', label: '一句话总览', hint: '用一两句话概括世界、主角和核心冲突。', min: 10,
+    presets: ['一座靠灵脉运转的旧城，所有力量都要用记忆交换，主角必须在忘记自己之前查清灵脉的来历。',
+      '被放逐的少年带着一本残缺账簿回到宗门，用账目和人心重写修行界的规则。',
+      '王朝崩塌前夜，最后一位守夜人必须在旧神与新城之间选一个继承者。']},
+];
+
+function creationSeedStep() {
+  return creationSeedSteps[Math.max(0, Math.min(state.creationSeedStep, creationSeedSteps.length - 1))];
 }
 
-function workshopField(id, label, value, rows = 3) {
-  return element('label', {class: 'control'}, label,
-    element('textarea', {id: `workshop-${id}`, rows}, value));
+function creationSeedText(step) {
+  const value = state.creationSeedDraft?.[step.key];
+  return Array.isArray(value) ? value.join('\n') : (value || '');
 }
 
-function workshopSeedFromForm() {
-  const value = id => document.getElementById(`workshop-${id}`)?.value.trim() || '';
-  const lines = id => value(id).split('\n').map(row => row.trim()).filter(Boolean);
-  return {
-    core_concept: value('core_concept'),
-    era: value('era'),
-    tone: value('tone'),
-    rules: lines('rules'),
-    power_system: value('power_system'),
-    constraints: lines('constraints'),
-    taboo: value('taboo'),
-    hook: value('hook'),
-    summary: value('summary'),
-  };
+function setCreationSeedValue(step, text) {
+  const value = step.multi
+    ? String(text || '').split('\n').map(row => row.trim()).filter(Boolean)
+    : String(text || '').trim();
+  state.creationSeedDraft = {...(state.creationSeedDraft || {}), [step.key]: value};
+  state.creationSeedOptions = [];
+}
+
+function creationSeedStepError(step) {
+  const value = state.creationSeedDraft?.[step.key];
+  if (step.multi) {
+    if ((value || []).length < step.min) return `至少填写 ${step.min} 条`;
+  } else if (String(value || '').trim().length < step.min) {
+    return `至少填写 ${step.min} 个字`;
+  }
+  return '';
+}
+
+function seedOptionLabel(step, option) {
+  return step.multi ? option.replace(/\n/g, '；') : option;
+}
+
+function seedDraftPayload() {
+  return {seed: state.creationSeedDraft || {}, step: state.creationSeedStep,
+    direction: state.creationSeedDirection.trim()};
+}
+
+async function persistSeedDraft(showNotice = false) {
+  const plan = state.creationPlan;
+  if (!plan || state.creationSeedSaving) return;
+  state.creationSeedSaving = true;
+  try {
+    const updated = await api(`/creation-plans/${plan.id}/world-seed/draft`, {
+      method: 'PUT', data: seedDraftPayload(),
+    });
+    state.creationPlan = {...plan, seed_draft: updated.seed_draft};
+    if (showNotice) notify('世界观草稿已保存。');
+  } catch (error) {
+    if (showNotice) notify(`保存失败：${error.message}`, 'error');
+  } finally {
+    state.creationSeedSaving = false;
+  }
+}
+
+function scheduleSeedDraftSave() {
+  if (state.creationSeedSaveTimer) clearTimeout(state.creationSeedSaveTimer);
+  state.creationSeedSaveTimer = setTimeout(() => {
+    state.creationSeedSaveTimer = null;
+    void persistSeedDraft();
+  }, 700);
+}
+
+async function generateSeedOptions() {
+  const plan = state.creationPlan;
+  const step = creationSeedStep();
+  if (!plan || state.creationSeedOptionLoading) return;
+  state.creationSeedOptionLoading = true;
+  render();
+  try {
+    const data = await api(`/creation-plans/${plan.id}/world-seed/options`, {
+      method: 'POST',
+      data: {field: step.key, seed: state.creationSeedDraft || {}, count: 4,
+        instruction: state.creationSeedDirection.trim()},
+    });
+    state.creationSeedOptions = data.options || [];
+  } catch (error) {
+    notify(`选项生成失败：${error.message}`, 'error');
+  } finally {
+    state.creationSeedOptionLoading = false;
+    render();
+  }
 }
 
 async function saveWorkshopSeed() {
   const plan = state.creationPlan;
   if (!plan) return;
+  for (const step of creationSeedSteps) {
+    const error = creationSeedStepError(step);
+    if (error) {
+      state.creationSeedStep = creationSeedSteps.indexOf(step);
+      notify(`${step.label}：${error}`, 'error');
+      render();
+      return;
+    }
+  }
+  setBusy('正在保存世界观种子…');
   try {
     state.creationPlan = await api(`/creation-plans/${plan.id}/world-seed`, {
-      method: 'PUT', data: workshopSeedFromForm(),
+      method: 'PUT', data: state.creationSeedDraft || {},
     });
-    notify('世界观种子已保存。');
-    render();
+    state.creationSeedEditing = false;
+    notify('世界观种子已保存，可以继续生成势力与角色。');
   } catch (error) {
     notify(`保存失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
   }
 }
 
-function generateWorkshopSeed() {
-  const plan = state.creationPlan;
-  if (!plan) return;
-  openAction({
-    title: '生成世界观种子',
-    description: 'AI 只建立最小可用世界观：时代、基调、硬规则、力量代价、禁忌和开篇钩子，不写势力、人物和剧情。生成完成后回到创作工作台查看。',
-    fields: [noteField],
-    useModel: true,
-    taskPath: `/creation-plans/${plan.id}/world-seed/tasks`,
+async function nextCreationSeedStep() {
+  const step = creationSeedStep();
+  const error = creationSeedStepError(step);
+  if (error) {
+    notify(`${step.label}：${error}`, 'error');
+    return;
+  }
+  await persistSeedDraft();
+  if (state.creationSeedStep >= creationSeedSteps.length - 1) {
+    await saveWorkshopSeed();
+    return;
+  }
+  state.creationSeedStep += 1;
+  state.creationSeedOptions = [];
+  state.creationSeedDirection = '';
+  render();
+}
+
+async function previousCreationSeedStep() {
+  if (state.creationSeedStep <= 0) return;
+  await persistSeedDraft();
+  state.creationSeedStep -= 1;
+  state.creationSeedOptions = [];
+  state.creationSeedDirection = '';
+  render();
+}
+
+function applySeedOption(step, value) {
+  setCreationSeedValue(step, value);
+  void nextCreationSeedStep();
+}
+
+function creationSeedSummaryPanel() {
+  const seed = state.creationPlan?.world_seed;
+  if (!seed) return null;
+  return panel('世界观种子', stack(
+    muted('已保存。需要调整时点「修改种子」，仍可按卡片逐项修改。'),
+    prose(`核心：${seed.core_concept}`),
+    muted(`时代：${seed.era} · 基调：${seed.tone}`),
+    muted(`硬规则：${(seed.rules || []).join('；')}`),
+    muted(`力量体系：${seed.power_system}`),
+    muted(`开篇钩子：${seed.hook}`),
+    actions(button('修改种子', () => {
+      state.creationSeedEditing = true;
+      state.creationSeedStep = 0;
+      state.creationSeedOptions = [];
+      render();
+    }, 'secondary'))));
+}
+
+function creationSeedPanel() {
+  const step = creationSeedStep();
+  const index = creationSeedSteps.indexOf(step);
+  const total = creationSeedSteps.length;
+  const text = creationSeedText(step);
+  const textarea = element('textarea', {id: 'seed-step-value', rows: step.multi ? 5 : 3,
+    placeholder: step.multi ? '每行一条' : '也可以直接写自己的版本'}, text);
+  textarea.addEventListener('input', () => {
+    setCreationSeedValue(step, textarea.value);
+    scheduleSeedDraftSave();
   });
+  const presets = (step.presets || []).map(preset => {
+    const value = Array.isArray(preset) ? preset.join('\n') : preset;
+    return button(seedOptionLabel(step, value), () => applySeedOption(step, value), 'secondary');
+  });
+  const generated = state.creationSeedOptions.map(option => button(seedOptionLabel(step, option), () => applySeedOption(step, option), 'secondary'));
+  const direction = element('input', {id: 'seed-step-direction', type: 'text', maxlength: 500,
+    placeholder: '可选：告诉 AI 你想要的方向，例如「更冷峻，代价更重」'});
+  direction.value = state.creationSeedDirection;
+  direction.addEventListener('input', () => {
+    state.creationSeedDirection = direction.value;
+    scheduleSeedDraftSave();
+  });
+  const progress = element('div', {class: 'seed-progress'}, ...creationSeedSteps.map((item, dot) =>
+    element('span', {class: 'seed-progress-dot', 'aria-current': dot === index ? 'step' : null})));
+  const body = element('div', {class: 'seed-card-body'}, stack(
+    element('p', {class: 'eyebrow'}, `第 ${index + 1} / ${total} 张卡片`),
+    element('h2', {class: 'seed-card-title'}, step.label),
+    muted(step.hint),
+    muted('选一个预设，或直接填写自己的版本；完成后自动进入下一张卡片。'),
+    element('div', {class: 'seed-presets'}, ...presets),
+    textarea,
+    element('div', {class: 'seed-direction'}, direction,
+      button(state.creationSeedOptionLoading ? '正在生成…' : 'AI 生成 3—4 个选项',
+        () => void generateSeedOptions(), 'secondary', state.creationSeedOptionLoading)),
+    generated.length ? stack(muted('AI 根据你的方向生成：'), element('div', {class: 'seed-presets seed-generated'}, ...generated)) : null));
+  return element('section', {class: 'seed-card'}, stack(
+    element('header', {class: 'seed-card-head'}, progress,
+      actions(button('保存草稿', () => void persistSeedDraft(true), 'secondary', state.creationSeedSaving))),
+    body,
+    element('footer', {class: 'seed-card-foot'},
+      muted(`第 ${index + 1} / ${total} 张`),
+      actions(button('上一张', () => void previousCreationSeedStep(), 'secondary', index === 0 || state.busy),
+        button(index === total - 1 ? '保存并完成' : '完成并进入下一张', () => void nextCreationSeedStep(), 'primary', state.busy)))));
 }
 
 function creationEntityFields(entity) {
@@ -4479,30 +4790,23 @@ function workshopView() {
   const stageIndex = Math.max(0, stages.findIndex(([key]) => key === plan.stage));
   const stageBar = element('div', {class: 'hero-meta'}, ...stages.map(([key, label], index) =>
     pill(`${index + 1}. ${label}`, index > stageIndex)));
-  const seedPanel = panel('世界观种子', stack(
-    workshopField('core_concept', '核心概念', workshopSeedValue(seed, 'core_concept', state.project?.premise || '')),
-    workshopField('era', '时代与地理', workshopSeedValue(seed, 'era', state.project?.setting || ''), 2),
-    workshopField('tone', '故事基调', workshopSeedValue(seed, 'tone', state.project?.tone || ''), 2),
-    workshopField('rules', '硬规则（每行一条，3—6 条）', workshopSeedValue(seed, 'rules'), 5),
-    workshopField('power_system', '力量体系、代价与限制', workshopSeedValue(seed, 'power_system'), 4),
-    workshopField('constraints', '世界禁区/稀缺条件（每行一条）', workshopSeedValue(seed, 'constraints'), 3),
-    workshopField('taboo', '最不能触碰的禁忌', workshopSeedValue(seed, 'taboo'), 2),
-    workshopField('hook', '开篇钩子', workshopSeedValue(seed, 'hook'), 2),
-    workshopField('summary', '一句话总览', workshopSeedValue(seed, 'summary'), 3),
-    actions(button('保存世界观种子', saveWorkshopSeed, 'primary', state.busy))));
+  const header = panel('创作工作台', stack(
+    muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
+    stageBar,
+    actions(button('返回大纲', () => activate('outline'), 'secondary'),
+      button('重新读取', () => void openWorkshop(), 'secondary'))));
+  if (!plan.world_seed || state.creationSeedEditing) {
+    return element('div', {class: 'workshop seed-workshop'}, stack(header, creationSeedPanel()));
+  }
+  const seedPanel = creationSeedSummaryPanel();
   return element('div', {class: 'workshop'}, stack(
-    panel('创作工作台', stack(
-      muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；本阶段只保存世界观种子，势力/角色/剧情分配在后续阶段开放。'),
-      stageBar,
-      actions(button('返回大纲', () => activate('outline'), 'secondary'),
-        button('重新读取', () => void openWorkshop(), 'secondary'),
-        button('AI 生成种子', generateWorkshopSeed, 'primary')))),
+    header,
     seedPanel,
     creationEntityPanel('faction'),
     creationEntityPanel('character'),
     creationAllocationPanel(),
     creationCalibrationPanel(),
-    panel('后续阶段', muted('势力目标与历史、角色自传、多轮打磨、剧情分配将在 P3—P5 接入；本页先保存可编辑的世界观种子。'))));
+    panel('后续阶段', muted('定稿实体、剧情分配和前10章校准已接入；按卡片保存种子后继续。'))));
 }
 
 function outlineView() {
@@ -6812,29 +7116,39 @@ async function submitCreateWork(event) {
   if (!payload.genres.length) missing.push('小说题材');
   if (!payload.tags.length) missing.push('小说标签');
   if (!payload.styles.length) missing.push('文笔风格');
-  if (!payload.main_plot) missing.push('主线剧情');
-  if (!payload.characters) missing.push('角色信息');
-  if (!payload.synopsis) missing.push('作品简介');
   if (!payload.title) missing.push('作品名称');
-  if (!payload.chapters || payload.chapters < 1 || payload.chapters > 50) missing.push('生成章节');
   if (missing.length) {
     createWorkError(`请先填写：${[...new Set(missing)].join('、')}`);
     return;
   }
   const submitting = $('create-work-submit');
   submitting.disabled = true;
-  submitting.textContent = '正在提交…';
+  submitting.textContent = '正在创建…';
   try {
-    const job = await post('/novel-assistant/from-form/tasks', payload);
+    const project = await api('/projects', {method: 'POST', data: {
+      title: payload.title,
+      genre: payload.genres.join('、'),
+      setting: String(payload.worldview || '待在世界观向导中确认').slice(0, 500),
+      tone: String(payload.styles.join('、') || '自然').slice(0, 200),
+      target_length: payload.planning_type === 'short' ? '短篇'
+        : payload.planning_type === 'long' ? '长篇' : '中长篇',
+      target_word_count: payload.target_word_count || 0,
+      premise: payload.synopsis || payload.main_plot || payload.requirements || '',
+      protagonist_goal: String(payload.requirements || '待在世界观向导中确定').slice(0, 500),
+      protagonist_mode: payload.audience === 'female' ? 'single_female'
+        : payload.audience === 'male' ? 'single_male' : 'dual',
+    }});
+    state.projects = [project, ...(state.projects || []).filter(item => item.id !== project.id)];
     createWorkDialog.close();
     state.novelPlan = null;
-    recordJob(job);
-    notify('已创建作品任务，AI 正在生成世界观、势力与男女主；完成后可继续生成第一卷大纲。');
+    notify('作品已创建，先完成世界观种子向导。');
+    await openProject(project.id);
+    await openWorkshop();
   } catch (error) {
     createWorkError(`创建失败：${error.message}`);
   } finally {
     submitting.disabled = false;
-    submitting.textContent = '确认创建';
+    submitting.textContent = '创建并进入向导';
   }
 }
 

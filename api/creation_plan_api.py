@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
@@ -19,6 +19,7 @@ from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, 
                                  CreationEntityLock, CreationFactionDraft, CreationPlanReceipt, CreationWorldSeed,
                                  CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
                                  CreationAllocationRequest, CreationCalibration,
+                                 CreationSeedOptionRequest, CreationSeedDraft,
                                  CreationCalibrationRequest,
                                  WritingInput)
 from api.creation_allocation import allocation_brief, allocation_coverage_errors
@@ -155,6 +156,23 @@ def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) 
     return character_ids
 
 
+def _ensure_seed_world(engine, project_id: int, seed) -> None:
+    """新书还没有正式世界观时，用种子补一个最小当前世界，供势力/大纲链路使用。"""
+    world = tables["novel_world"]
+    with transaction(engine) as connection:
+        current = connection.scalar(select(world.c.id).where(
+            world.c.project_id == project_id, world.c.is_current.is_(True)).order_by(
+            world.c.version_no.desc()).limit(1))
+        if current:
+            return
+        version = (connection.scalar(select(func.max(world.c.version_no)).where(
+            world.c.project_id == project_id)) or 0) + 1
+        connection.execute(world.insert().values(
+            project_id=project_id, version_no=version, title="世界观种子",
+            summary=seed.summary, era=seed.era,
+            rules="\n".join(seed.rules), cultures="", is_current=True))
+
+
 def _plan_or_404(engine, account_id: int, plan_id: int) -> dict:
     plan = creation_db.get_plan(engine, account_id, plan_id)
     if not plan:
@@ -175,6 +193,18 @@ async def get_plan(plan_id: int, user: CurrentAccount, engine: Database):
     return CreationPlanReceipt(**plan)
 
 
+@router.put("/{plan_id}/world-seed/draft", response_model=CreationPlanReceipt,
+            summary="保存世界观种子逐题草稿")
+async def save_seed_draft(plan_id: int, payload: CreationSeedDraft, user: CurrentAccount,
+                          engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    plan = await run_in_threadpool(
+        creation_db.save_seed_draft, engine, user.id, plan_id, payload.model_dump(mode="json"))
+    if not plan:
+        raise HTTPException(404, "创作计划不存在")
+    return CreationPlanReceipt(**plan)
+
+
 @router.put("/{plan_id}/world-seed", response_model=CreationPlanReceipt, summary="保存世界观种子")
 async def save_world_seed(plan_id: int, payload: CreationWorldSeed, user: CurrentAccount,
                           engine: Database):
@@ -183,6 +213,10 @@ async def save_world_seed(plan_id: int, payload: CreationWorldSeed, user: Curren
         creation_db.save_world_seed, engine, user.id, plan_id, payload.model_dump(mode="json"))
     if not plan:
         raise HTTPException(404, "创作计划不存在")
+    await run_in_threadpool(_ensure_seed_world, engine, plan["project_id"], payload)
+    plan = await run_in_threadpool(
+        creation_db.save_seed_draft, engine, user.id, plan_id,
+        {"seed": payload.model_dump(mode="json"), "step": 9, "direction": ""})
     return CreationPlanReceipt(**plan)
 
 
@@ -200,6 +234,7 @@ async def start_world_seed(plan_id: int, payload: WritingInput, user: CurrentAcc
             creation_db.save_world_seed, engine, user.id, plan_id, artifact.model_dump(mode="json"))
         if not saved:
             raise HTTPException(404, "创作计划不存在")
+        await run_in_threadpool(_ensure_seed_world, engine, plan["project_id"], artifact)
         emit_generation_event("status", message="世界观种子已保存，可以继续补充势力与角色。")
         return artifact.model_dump(mode="json")
 
@@ -736,4 +771,28 @@ async def start_calibration(plan_id: int, payload: CreationCalibrationRequest,
         request={"plan_id": plan_id, "chapter_limit": payload.chapter_limit,
                  "model": payload.model},
         operation=operation).summary()
+
+SEED_FIELD_LABELS = {
+    "core_concept": "核心概念", "era": "时代与地理", "tone": "故事基调",
+    "rules": "硬规则", "power_system": "力量体系、代价与限制",
+    "constraints": "世界禁区/稀缺条件", "taboo": "最不能触碰的禁忌",
+    "hook": "开篇钩子", "summary": "一句话总览",
+}
+
+
+@router.post("/{plan_id}/world-seed/options", summary="生成世界观种子的 3—4 个候选")
+async def generate_seed_options(plan_id: int, payload: CreationSeedOptionRequest,
+                                user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    context = {
+        "project": project,
+        "seed": payload.seed,
+        "field": payload.field,
+        "field_label": SEED_FIELD_LABELS[payload.field],
+        "count": payload.count,
+        "creation_plan": plan,
+    }
+    artifact = await _generate(agents.CREATION_SEED_OPTIONS, context, payload)
+    return {"options": artifact.options[:payload.count]}
 

@@ -25,6 +25,7 @@ sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-plans.s
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-discussions.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-allocation.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-finalized-version.sql
+sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-seed-draft.sql
 sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/generation-requests.sql
 sudo nginx -t && sudo systemctl reload nginx
 sudo systemctl start aitxt

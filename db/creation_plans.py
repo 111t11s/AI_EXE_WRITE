@@ -24,6 +24,7 @@ creation_plan = Table(
     Column("volume_ratio", String(20), nullable=False, default=""),
     Column("world_seed", long_type, nullable=True),
     Column("allocation", long_type, nullable=True),
+    Column("seed_draft", long_type, nullable=True),
     Column("created_at", DateTime, nullable=False, default=utcnow),
     Column("updated_at", DateTime, nullable=False, default=utcnow, onupdate=utcnow),
 )
@@ -89,6 +90,7 @@ def _plan_row(row) -> dict:
         "volume_ratio": row["volume_ratio"] or "",
         "world_seed": _load(row["world_seed"]),
         "allocation": _load(row["allocation"]),
+        "seed_draft": _load(row["seed_draft"]),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
     }
@@ -376,6 +378,21 @@ def list_versions(engine, account_id: int, entity_id: int) -> list[dict]:
             creation_entity_version.c.account_id == account_id).order_by(
             creation_entity_version.c.version.desc())).mappings().all()
     return [_version_row(row) for row in rows]
+
+
+def save_seed_draft(engine, account_id: int, plan_id: int, draft: dict) -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        result = connection.execute(update(creation_plan).where(
+            creation_plan.c.id == plan_id,
+            creation_plan.c.account_id == account_id).values(
+            seed_draft=json.dumps(draft, ensure_ascii=False), updated_at=utcnow()))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(creation_plan).where(
+            creation_plan.c.id == plan_id)).mappings().one()
+    return _plan_row(row)
 
 
 def restore_version(engine, account_id: int, entity_id: int, version: int) -> dict | None:

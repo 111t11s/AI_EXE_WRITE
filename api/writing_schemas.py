@@ -1103,6 +1103,7 @@ class CreationPlanReceipt(BaseModel):
     total_word_count: int = 0
     volume_ratio: str = ""
     world_seed: CreationWorldSeed | None = None
+    seed_draft: dict[str, object] | None = None
     allocation: dict[str, object] | None = None
     created_at: str
     updated_at: str
@@ -1291,3 +1292,20 @@ class CreationCalibration(Generated):
 
 class CreationCalibrationRequest(WritingInput):
     chapter_limit: int = Field(default=10, ge=1, le=30)
+
+
+class CreationSeedOptionRequest(WritingInput):
+    field: Literal["core_concept", "era", "tone", "rules", "power_system",
+                   "constraints", "taboo", "hook", "summary"]
+    seed: dict[str, object] = Field(default_factory=dict)
+    count: int = Field(default=4, ge=3, le=4)
+
+
+class CreationSeedOptionList(Generated):
+    options: list[Annotated[str, Field(min_length=2, max_length=1200)]] = Field(min_length=3, max_length=4)
+
+
+class CreationSeedDraft(BaseModel):
+    seed: dict[str, object] = Field(default_factory=dict)
+    step: int = Field(default=0, ge=0, le=20)
+    direction: str = Field(default="", max_length=500)
