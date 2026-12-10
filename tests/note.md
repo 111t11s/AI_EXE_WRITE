@@ -13,4 +13,13 @@ sudo systemctl restart aitxt
 # 模型中转
 https://qunaapi.com/sign-up?aff=suVv
 
+cd /opt/aitxt
+sudo mysqldump --default-character-set=utf8mb4 AI_TEXT > ~/backup-before-creation-workshop-$(date +%F-%H%M).sql
 
+# 若上一轮还没执行过 volume_ratio，先补这一列
+sudo mysql --default-character-set=utf8mb4 AI_TEXT -e "SHOW COLUMNS FROM novel_project LIKE 'volume_ratio';"
+# 上面为空时执行：
+sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/volume-ratio.sql
+
+# 创作工作台两张表
+sudo mysql --default-character-set=utf8mb4 AI_TEXT < deployment/creation-plans.sql

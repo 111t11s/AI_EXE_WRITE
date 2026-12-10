@@ -1118,3 +1118,55 @@ class CreationEntityReceipt(BaseModel):
     finalized_id: int | None = None
     sort_order: int = 0
     updated_at: str
+
+
+class CreationRelation(Generated):
+    target: str = Field(min_length=1, max_length=80)
+    relation: str = Field(min_length=1, max_length=80)
+    summary: str = Field(min_length=1, max_length=300)
+
+
+class CreationFactionDraft(Generated):
+    """势力草稿：目标、部分历史与可被剧情利用的矛盾。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    goal: str = Field(min_length=2, max_length=600)
+    history: str = Field(min_length=30, max_length=2000)
+    resources: str = Field(default="", max_length=800)
+    internal_conflicts: str = Field(default="", max_length=600)
+    current_pressure: str = Field(default="", max_length=400)
+    relations: list[CreationRelation] = Field(default_factory=list, max_length=5)
+    hooks: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=4)
+
+
+class CreationFactionDraftList(Generated):
+    factions: list[CreationFactionDraft] = Field(min_length=3, max_length=6)
+
+
+class CreationCharacterDraft(Generated):
+    """角色自传草稿：只写会进剧情的部分，不写完整履历。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    role: str = Field(min_length=1, max_length=80)
+    gender: str = Field(default="", max_length=20)
+    age: str = Field(default="", max_length=40)
+    faction: str = Field(default="", max_length=80)
+    motivation: str = Field(min_length=2, max_length=600)
+    conflict: str = Field(min_length=2, max_length=600)
+    arc: str = Field(default="", max_length=800)
+    secret: str = Field(default="", max_length=600)
+    appearance: str = Field(default="", max_length=600)
+    speech_style: str = Field(default="", max_length=600)
+    autobiography: str = Field(min_length=600, max_length=2500)
+    relations: list[CreationRelation] = Field(default_factory=list, max_length=5)
+    hooks: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=4)
+
+
+class CreationCharacterDraftList(Generated):
+    characters: list[CreationCharacterDraft] = Field(min_length=3, max_length=8)
+
+
+class CreationEntityUpdate(BaseModel):
+    """手动保存实体草稿；具体字段由服务端按 kind 校验。"""
+
+    draft: dict[str, object]

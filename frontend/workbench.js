@@ -63,6 +63,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   approvalSelection: new Set(),
   projectStats: null,
   creationPlan: null, creationPlanLoading: false, creationPlanError: null,
+  creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
@@ -122,7 +123,7 @@ const key = (name) => (sequence[name] = (sequence[name] ?? 0) + 1);
 const current = (name, token) => sequence[name] === token;
 
 // 这些前缀的接口都是生成类任务，支持「深度思考」开关（thinking 字段）。
-const generationPathPrefixes = ['/writing/', '/trends/', '/document-topics/'];
+const generationPathPrefixes = ['/writing/', '/trends/', '/document-topics/', '/creation-plans/'];
 const isGenerationPath = path => generationPathPrefixes.some(prefix => path.startsWith(prefix));
 
 async function api(path, {method = 'GET', data, filters} = {}) {
@@ -4106,7 +4107,11 @@ async function openWorkshop() {
   state.creationPlanLoading = true;
   render();
   try {
-    state.creationPlan = await api(`/creation-plans/projects/${state.project.id}`);
+    const plan = await api(`/creation-plans/projects/${state.project.id}`);
+    const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    state.creationPlan = plan;
+    state.creationFactions = (entities.items || []).filter(item => item.kind === 'faction');
+    state.creationCharacters = (entities.items || []).filter(item => item.kind === 'character');
   } catch (error) {
     state.creationPlanError = error.message;
   } finally {
@@ -4168,6 +4173,123 @@ function generateWorkshopSeed() {
   });
 }
 
+function creationEntityFields(entity) {
+  const draft = entity.draft || {};
+  const base = [
+    {name: 'motivation', label: '核心动机', type: 'textarea', rows: 2, value: draft.motivation || ''},
+    {name: 'conflict', label: '核心冲突', type: 'textarea', rows: 2, value: draft.conflict || ''},
+  ];
+  if (entity.kind === 'faction') {
+    return [
+      {name: 'goal', label: '当前目标', type: 'textarea', rows: 2, value: draft.goal || ''},
+      {name: 'history', label: '部分历史（按时间顺序）', type: 'textarea', rows: 4, value: draft.history || ''},
+      {name: 'resources', label: '资源', type: 'textarea', rows: 2, value: draft.resources || ''},
+      {name: 'internal_conflicts', label: '内部矛盾', type: 'textarea', rows: 2, value: draft.internal_conflicts || ''},
+      {name: 'current_pressure', label: '当前压力', type: 'textarea', rows: 2, value: draft.current_pressure || ''},
+      {name: 'hooks', label: '剧情钩子（每行一条）', type: 'textarea', rows: 3, value: (draft.hooks || []).join('\n')},
+    ];
+  }
+  return [
+    {name: 'role', label: '剧情职能', type: 'text', value: draft.role || ''},
+    {name: 'gender', label: '性别', type: 'text', value: draft.gender || ''},
+    {name: 'age', label: '年龄', type: 'text', value: draft.age || ''},
+    {name: 'faction', label: '所属势力', type: 'text', value: draft.faction || ''},
+    ...base,
+    {name: 'arc', label: '成长弧线', type: 'textarea', rows: 2, value: draft.arc || ''},
+    {name: 'secret', label: '秘密', type: 'textarea', rows: 2, value: draft.secret || ''},
+    {name: 'appearance', label: '外貌', type: 'textarea', rows: 2, value: draft.appearance || ''},
+    {name: 'speech_style', label: '说话方式', type: 'textarea', rows: 2, value: draft.speech_style || ''},
+    {name: 'autobiography', label: '角色自传（会进剧情的部分）', type: 'textarea', rows: 10, value: draft.autobiography || ''},
+    {name: 'hooks', label: '剧情钩子（每行一条）', type: 'textarea', rows: 3, value: (draft.hooks || []).join('\n')},
+  ];
+}
+
+function editCreationEntity(entity) {
+  const plan = state.creationPlan;
+  openAction({
+    title: `编辑${entity.kind === 'faction' ? '势力' : '角色'} · ${entity.name}`,
+    description: '保存后会生成新版本；已定稿实体需要先解锁。关系列表暂不在此编辑，会原样保留。',
+    submit: '保存草稿',
+    fields: creationEntityFields(entity),
+    send: async data => {
+      const hooksText = data.hooks;
+      delete data.hooks;
+      const draft = {...entity.draft, ...data,
+        hooks: String(hooksText || '').split('\n').map(row => row.trim()).filter(Boolean)};
+      return api(`/creation-plans/${plan.id}/entities/${entity.id}`,
+        {method: 'PUT', data: {draft}});
+    },
+    success: () => `已保存${entity.name}的新版本。`,
+    after: async () => openWorkshop(),
+  });
+}
+
+function rewriteCreationEntity(entity) {
+  const plan = state.creationPlan;
+  openAction({
+    title: `重写 · ${entity.name}`,
+    description: '只重写这一份草稿，保持姓名不变；可要求调整目标、历史、动机或自传。',
+    fields: [{...noteField, label: '重写要求', required: true,
+      placeholder: '例如：让这个势力更被动，目标改为保住旧城'}],
+    useModel: true,
+    taskPath: `/creation-plans/${plan.id}/entities/${entity.id}/rewrite/tasks`,
+  });
+}
+
+async function deleteCreationEntity(entity) {
+  if (!globalThis.confirm(`删除草稿「${entity.name}」？`)) return;
+  try {
+    await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}`, {method: 'DELETE'});
+    notify(`已删除${entity.name}。`);
+    await openWorkshop();
+  } catch (error) {
+    notify(`删除失败：${error.message}`, 'error');
+  }
+}
+
+function startCreationEntities(kind) {
+  const plan = state.creationPlan;
+  if (kind === 'character' && !state.creationFactions.length) {
+    notify('请先生成或保存至少一个势力草稿。', 'error');
+    return;
+  }
+  openAction({
+    title: kind === 'faction' ? '生成势力草稿' : '生成角色自传',
+    description: kind === 'faction'
+      ? 'AI 会根据世界观种子设计 3—5 个互相牵制的势力，写目标、部分历史、资源、内部矛盾与剧情钩子。'
+      : 'AI 会根据世界观种子和势力草稿生成 4—7 个核心角色，每人一份 800—1500 字自传。',
+    fields: [noteField],
+    useModel: true,
+    taskPath: `/creation-plans/${plan.id}/${kind === 'faction' ? 'factions' : 'characters'}/tasks`,
+  });
+}
+
+function creationEntityPanel(kind) {
+  const items = kind === 'faction' ? state.creationFactions : state.creationCharacters;
+  const title = kind === 'faction' ? `势力草稿（${items.length}）` : `角色草稿（${items.length}）`;
+  const canGenerate = Boolean(state.creationPlan.world_seed) &&
+    (kind === 'faction' || state.creationFactions.length > 0);
+  const cards = items.map(entity => element('article', {class: 'creation-card'}, stack(
+    element('div', {class: 'hero-meta'}, element('strong', {}, entity.name),
+      pill(`v${entity.version}`), entity.locked ? pill('已定稿', true) : null,
+      entity.draft.faction ? pill(entity.draft.faction) : null),
+    entity.draft.goal ? prose(`目标：${entity.draft.goal}`) : null,
+    entity.draft.history ? prose(`历史：${entity.draft.history}`) : null,
+    kind === 'character' && entity.draft.autobiography
+      ? prose(`自传：${entity.draft.autobiography.slice(0, 240)}${entity.draft.autobiography.length > 240 ? '…' : ''}`) : null,
+    (entity.draft.hooks || []).length ? muted(`钩子：${entity.draft.hooks.join('；')}`) : null,
+    actions(button('编辑', () => editCreationEntity(entity), 'secondary'),
+      button('重写', () => rewriteCreationEntity(entity), 'secondary', entity.locked),
+      button('删除', () => void deleteCreationEntity(entity), 'secondary', entity.locked)))));
+  return panel(title, stack(
+    muted(kind === 'faction'
+      ? '势力先有当前目标与部分历史，后续剧情分配才能让它们真正推动冲突。'
+      : '角色自传只写会进剧情的出身、关键事件、第一次选择与代价；生成前请先生成势力。'),
+    actions(button(kind === 'faction' ? '生成势力' : '生成角色', () => startCreationEntities(kind),
+      'primary', !canGenerate)),
+    ...(cards.length ? cards : [muted(kind === 'faction' ? '还没有势力草稿。' : '还没有角色草稿。')])));
+}
+
 function workshopView() {
   if (state.creationPlanLoading) return empty('正在读取创作工作台', '请稍候。');
   if (state.creationPlanError) return empty('创作工作台读取失败', state.creationPlanError,
@@ -4199,6 +4321,8 @@ function workshopView() {
         button('重新读取', () => void openWorkshop(), 'secondary'),
         button('AI 生成种子', generateWorkshopSeed, 'primary')))),
     seedPanel,
+    creationEntityPanel('faction'),
+    creationEntityPanel('character'),
     panel('后续阶段', muted('势力目标与历史、角色自传、多轮打磨、剧情分配将在 P3—P5 接入；本页先保存可编辑的世界观种子。'))));
 }
 

@@ -697,3 +697,5 @@ body.task-progress-open .task-flow{overflow:visible}
 .character-template-row{display:grid;gap:6px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:8px;background:var(--soft)}
 .character-template-check{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .character-template-check input{flex:none}
+
+.creation-card{display:grid;gap:8px;padding:12px;border:1px solid var(--line);border-radius:9px;background:var(--soft)}

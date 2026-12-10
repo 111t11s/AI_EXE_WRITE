@@ -21,7 +21,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  EntityDiscoveryReport, WorldDraft, CharacterRevision,
                                  CreationSuggestion, OutlineSuggestion, ConsistencyChunkReport, HumanizeDraft, HealthFixDraft,
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
-                                 FactionDraftList, CharacterTemplateList, CreationWorldSeed)
+                                 FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
+    CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -238,6 +239,39 @@ CREATION_WORLD_SEED = WritingRole(
     "taboo 写最不能触碰的禁忌；hook 写一个能直接开篇的具体异常或悬念；summary 用一两句话概括这个世界。"
     "输出 CreationWorldSeed JSON。",
     CreationWorldSeed, (),
+)
+
+CREATION_FACTIONS = WritingRole(
+    "创作工作台·势力设计",
+    "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场与资源。"
+    "每个势力写：当前目标（具体、可被剧情推进）、history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
+    "resources、internal_conflicts、current_pressure、与其他势力的 relations、2—3 个可直接使用的剧情钩子。"
+    "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
+    "输出 CreationFactionDraftList JSON。",
+    CreationFactionDraftList, (),
+)
+CREATION_CHARACTERS = WritingRole(
+    "创作工作台·角色自传",
+    "根据 context.world_seed、context.factions 和 context.project 设计 4—7 个核心角色，至少一位主角，"
+    "并包含关键对手或盟友。每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
+    "2—3 个剧情钩子；autobiography 写 800—1500 字，只写会进剧情的部分：出身、关键事件、第一次重要选择、"
+    "付出的代价、当前状态。不要写全书大纲、章节结构或未来剧情安排；姓名不得重复。"
+    "输出 CreationCharacterDraftList JSON。",
+    CreationCharacterDraftList, (),
+)
+CREATION_FACTION_REWRITE = WritingRole(
+    "创作工作台·势力重写",
+    "按 context.request.instruction 重写 context.entity.draft 这一份势力草稿；保持 name 不变，"
+    "目标、历史、资源、矛盾、关系与钩子可以联动修改，但不要写成角色或剧情大纲。"
+    "输出 CreationFactionDraft JSON。",
+    CreationFactionDraft, (),
+)
+CREATION_CHARACTER_REWRITE = WritingRole(
+    "创作工作台·角色重写",
+    "按 context.request.instruction 重写 context.entity.draft 这一份角色草稿；保持 name 不变，"
+    "动机、冲突、弧线、秘密、关系与自传可以联动修改；autobiography 保持 800—1500 字，只写会进剧情的部分。"
+    "输出 CreationCharacterDraft JSON。",
+    CreationCharacterDraft, (),
 )
 
 OUTLINE = WritingRole(

@@ -5,7 +5,9 @@ import pytest
 from agents import writing_agents as agents
 from api import generation_jobs
 
-from api.writing_schemas import CreationWorldSeed
+from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
+                                 CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed)
+from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -86,3 +88,158 @@ def test_world_seed_task_saves_seed(novel, monkeypatch):
         f"/api/v1/creation-plans/{plan['id']}",
         headers=novel["headers"]["writer"]).json()
     assert saved["world_seed"]["hook"] == SEED["hook"]
+
+
+def faction_drafts():
+    return CreationFactionDraftList(factions=[
+        CreationFactionDraft(
+            name=f"势力{index}", goal="争夺灵脉控制权",
+            history="三十年前发现灵脉；二十年前第一次争夺；十年前签下停战约；如今停战约即将到期。",
+            resources="旧城地下通道与两座灵脉井", internal_conflicts="主战派与保守派互相牵制",
+            current_pressure="停战约到期，外部势力开始渗透",
+            relations=[{"target": "势力1", "relation": "敌对", "summary": "争夺同一口灵脉井"}],
+            hooks=["停战约原件失踪", "灵脉井最近开始反噬"])
+        for index in range(3)
+    ])
+
+
+def character_drafts():
+    return CreationCharacterDraftList(characters=[
+        CreationCharacterDraft(
+            name=f"角色{index}", role="主角" if index == 0 else "重要配角",
+            gender="男" if index % 2 == 0 else "女", age="二十多岁",
+            faction="势力0", motivation="查清灵脉与自己的关系",
+            conflict="每借一次灵脉就失去一段记忆", arc="从逃避到主动承担",
+            secret="自己的出生与灵脉核心有关", autobiography="他出生在旧城拆迁区，" + "灵脉的记忆一遍遍改写他的童年。" * 60,
+            relations=[{"target": "角色1", "relation": "互相利用", "summary": "都隐瞒了关键记忆"}],
+            hooks=["听见地下心跳", "旧照片里多出一个人"])
+        for index in range(4)
+    ])
+
+
+def test_creation_factions_task_saves_drafts(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 202, response.text
+    job = response.json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    items = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"]
+    assert len(items) == 3
+    assert items[0]["draft"]["goal"] == "争夺灵脉控制权"
+    assert items[0]["version"] == 1
+    plan = novel["client"].get(f"/api/v1/creation-plans/{plan['id']}",
+                               headers=novel["headers"]["writer"]).json()
+    assert plan["stage"] == "factions"
+
+
+def test_creation_characters_require_factions(novel):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/characters/tasks", json={},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 409
+
+
+def test_creation_entity_manual_update_and_lock(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    entity = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    draft = {**entity["draft"], "goal": "改为守住灵脉井"}
+    response = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}", json={"draft": draft},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["version"] == 2
+    with novel["engine"].begin() as connection:
+        connection.execute(creation_entity.update().where(
+            creation_entity.c.id == entity["id"]).values(locked=True))
+    response = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}", json={"draft": draft},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 409
+
+
+def test_creation_entity_rejects_invalid_draft(novel):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 409  # 没有世界观种子
+
+
+def test_creation_characters_task_saves_autobiographies(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: character_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/characters/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    items = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=character",
+        headers=novel["headers"]["writer"]).json()["items"]
+    assert len(items) == 4
+    assert len(items[0]["draft"]["autobiography"]) >= 600
+    plan = novel["client"].get(f"/api/v1/creation-plans/{plan['id']}",
+                               headers=novel["headers"]["writer"]).json()
+    assert plan["stage"] == "characters"
+
+
+def test_creation_entity_rewrite_task_updates_version(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: faction_drafts())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/tasks", json={},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    entity = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    changed = {**entity["draft"], "goal": "改为守住灵脉井"}
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationFactionDraft(**changed))
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/entities/{entity['id']}/rewrite/tasks",
+        json={"instruction": "目标改保守"}, headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    saved = novel["client"].get(
+        f"/api/v1/creation-plans/{plan['id']}/entities?kind=faction",
+        headers=novel["headers"]["writer"]).json()["items"][0]
+    assert saved["draft"]["goal"] == "改为守住灵脉井"
+    assert saved["version"] == 2

@@ -198,6 +198,82 @@ def upsert_entity(engine, account_id: int, plan_id: int, kind: str, name: str, d
     return _entity_row(saved)
 
 
+def get_entity(engine, account_id: int, entity_id: int) -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        row = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id,
+            creation_entity.c.account_id == account_id)).mappings().first()
+    return _entity_row(row) if row else None
+
+
+def save_entity_draft(engine, account_id: int, entity_id: int, draft: dict) -> dict | None:
+    """手动保存一个实体草稿；已定稿实体拒绝修改。"""
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        row = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id,
+            creation_entity.c.account_id == account_id)).mappings().first()
+        if not row:
+            return None
+        if row["locked"]:
+            raise PermissionError("实体已定稿，需先解锁再修改")
+        connection.execute(update(creation_entity).where(
+            creation_entity.c.id == entity_id).values(
+            draft=json.dumps(draft, ensure_ascii=False),
+            version=int(row["version"] or 1) + 1,
+            updated_at=utcnow()))
+        saved = connection.execute(select(creation_entity).where(
+            creation_entity.c.id == entity_id)).mappings().one()
+    return _entity_row(saved)
+
+
+def replace_entities(engine, account_id: int, plan_id: int, kind: str, drafts: list[dict]) -> list[dict]:
+    """用一批生成结果替换未定稿实体；同名已定稿实体保留，不覆盖。"""
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        existing = connection.execute(select(creation_entity).where(
+            creation_entity.c.plan_id == plan_id,
+            creation_entity.c.account_id == account_id,
+            creation_entity.c.kind == kind)).mappings().all()
+        locked = {row["name"]: row for row in existing if row["locked"]}
+        keep_names = set()
+        for index, draft in enumerate(drafts, 1):
+            name = str(draft.get("name") or "").strip()
+            if not name:
+                continue
+            keep_names.add(name)
+            if name in locked:
+                continue
+            current = next((row for row in existing if row["name"] == name and not row["locked"]), None)
+            if current:
+                connection.execute(update(creation_entity).where(
+                    creation_entity.c.id == current["id"]).values(
+                    draft=json.dumps(draft, ensure_ascii=False),
+                    version=int(current["version"] or 1) + 1,
+                    sort_order=index,
+                    updated_at=utcnow()))
+            else:
+                connection.execute(creation_entity.insert().values(
+                    account_id=account_id, plan_id=plan_id, kind=kind, name=name,
+                    draft=json.dumps(draft, ensure_ascii=False), version=1,
+                    locked=False, sort_order=index, created_at=utcnow(), updated_at=utcnow()))
+        # 删除本次生成中已经消失、且未定稿的旧实体；锁定实体始终保留。
+        for row in existing:
+            if not row["locked"] and row["name"] not in keep_names:
+                connection.execute(creation_entity.delete().where(
+                    creation_entity.c.id == row["id"]))
+        rows = connection.execute(select(creation_entity).where(
+            creation_entity.c.plan_id == plan_id,
+            creation_entity.c.account_id == account_id,
+            creation_entity.c.kind == kind).order_by(
+            creation_entity.c.sort_order, creation_entity.c.id)).mappings().all()
+    return [_entity_row(row) for row in rows]
+
+
 def delete_entity(engine, account_id: int, entity_id: int) -> bool:
     from api.database import transaction
 

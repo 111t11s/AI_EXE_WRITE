@@ -204,7 +204,7 @@
 
 ## 13. 整体改造完成顺序（2026-12-10 规划）
 
-> 2026-12-10：P0/P1 已落地（`novel_project.volume_ratio`、`total_word_count`、逐卷预算、343/352/3223 比例）；P2 已落地（`app_creation_plan` / `app_creation_entity` + 世界观种子）；P3 起待排期。路线模板模块暂不纳入本轮。
+> 2026-12-10：P0/P1 已落地（`novel_project.volume_ratio`、`total_word_count`、逐卷预算、343/352/3223 比例）；P2 已落地（`app_creation_plan` / `app_creation_entity` + 世界观种子）；P3 已落地（势力/角色草稿、自传、手动编辑与单实体重写）；P4 起待排期。路线模板模块暂不纳入本轮。
 
 | 阶段 | 内容 | 依赖 | 验收要点 |
 |---|---|---|---|
