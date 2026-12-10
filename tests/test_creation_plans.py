@@ -1,15 +1,20 @@
 import asyncio
+import json
 
 import pytest
 
 from agents import writing_agents as agents
 from api import generation_jobs
+from api import novel_writing_api as writing_api
+from api.novel_tables import tables
+from api.creation_allocation import allocation_brief
 
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
+from test_outline_single_volume import artifact as single_volume_artifact
 
 
 SEED = {
@@ -409,3 +414,72 @@ def test_creation_allocation_requires_locked_entities(novel, monkeypatch):
         f"/api/v1/creation-plans/{plan['id']}/allocate/tasks", json={},
         headers=novel["headers"]["writer"])
     assert response.status_code == 409
+
+
+def test_allocation_brief_maps_existing_contract():
+    volume = allocation_artifact().volumes[0].model_dump(mode="json")
+    volume.update({"target_word_min": 285_000, "target_word_max": 315_000})
+    brief = allocation_brief(volume)
+    assert brief["volume_number"] == 1
+    assert len(brief["stages"]) == 3
+    assert brief["stages"][0]["goal"] == "第1卷目标"
+    assert brief["must_cast"][0]["name"] == "角色0"
+    assert brief["faction_requirements"][0]["name"] == "势力0"
+    assert brief["word_range"] == [285_000, 315_000]
+
+
+def test_creation_volume_outline_uses_allocation_brief(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    captured = {}
+
+    async def fake_outline(project_id, payload, user, engine):
+        captured["project_id"] = project_id
+        captured["payload"] = payload
+        return {"project_id": project_id, "outline_id": 99}
+
+    monkeypatch.setattr(writing_api, "write_outline", fake_outline)
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/2/outline/tasks",
+        json={"instruction": "节奏快一点"}, headers=novel["headers"]["writer"]).json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert result["outline_id"] == 99
+    payload = captured["payload"]
+    assert payload.volume_number == 2
+    assert payload.brief["volume_number"] == 2
+    assert payload.brief["stages"][0]["goal"] == "第2卷目标"
+    assert payload.brief["must_cast"][0]["character_id"] > 0
+    assert payload.target_word_min == 380_000
+    assert payload.target_word_max == 420_000
+
+
+def test_creation_volume_outline_saves_plan_brief(novel, monkeypatch):
+    plan = prepare_locked_plan(novel, monkeypatch)
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: allocation_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/allocate/tasks",
+        json={"total_word_count": 1_000_000, "volume_ratio": "343"},
+        headers=novel["headers"]["writer"]).json()
+    asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: single_volume_artifact())
+    job = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/volumes/1/outline/tasks",
+        json={}, headers=novel["headers"]["writer"]).json()
+    result = asyncio.run(generation_jobs.store.wait(generation_jobs.store.jobs[job["id"]]))
+    assert result["volume_ids"]
+    with novel["engine"].connect() as connection:
+        row = connection.execute(
+            tables["novel_outline_volume"].select().where(
+                tables["novel_outline_volume"].c.id == result["volume_ids"][0])).mappings().one()
+    brief = row["plan_brief"]
+    if isinstance(brief, str):
+        brief = json.loads(brief)
+    assert brief["volume_number"] == 1
+    assert brief["stages"][0]["goal"] == "第1卷目标"
+    assert row["target_word_min"] == 285_000
+    assert row["target_word_max"] == 315_000

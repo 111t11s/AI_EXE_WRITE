@@ -217,3 +217,5 @@ AI 消痕页新增痕迹条数筛选：默认只显示超过 3 条 AI 痕迹的�
 创作工作台（P4）：实体草稿支持多轮讨论（`creation_entity_discuss`），AI 可只回答或在讨论中返回修订稿；每次保存、重写、生成、讨论修订和回退都写入 `app_creation_entity_version`，可查看历史并回退（回退生成新版本，不删旧版本）。新增定稿/解锁：定稿实体拒绝编辑、重写、讨论和回退，只有定稿实体进入后续剧情分配。部署前执行 `deployment/creation-discussions.sql`。
 
 创作工作台（P5）：把已定稿的势力与角色分配到各卷，生成每卷目标、主冲突、高潮、卷末钩子、节奏、角色弧线、势力推进和必含事件；服务端按全书总字数 + 343/352/3223 比例回填逐卷字数与章节区间，结果保存到 `app_creation_plan.allocation` 并进入 `allocate` 阶段。未定稿实体不会参与分配；没有至少一个定稿势力和一个定稿角色时拒绝生成。部署前执行 `deployment/creation-allocation.sql`。
+
+创作工作台（P6）：剧情分配面板的每一卷可「生成本卷大纲」。服务端把分配转成现有 `plan_brief`（本卷阶段、必含事件、角色弧线、势力推进、卷末钩子、字数区间），再调用 `write_outline` 走原大纲/章节规划链路；生成前会把定稿实体补进正式 `novel_faction`/`novel_character`（同名复用），`must_cast` 带上正式角色 ID；生成后 `plan_brief` 落在 `novel_outline_volume`，可继续章节规划。旧分配没有阶段时自动补三段目标/阻力/结果。

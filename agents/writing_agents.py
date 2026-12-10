@@ -289,7 +289,7 @@ CREATION_ENTITY_DISCUSS = WritingRole(
 CREATION_ALLOCATION = WritingRole(
     "创作工作台·剧情分配",
     "把已定稿的世界观、势力和角色分配到 context.budgets 指定的每一卷，卷数必须与 budgets 完全一致。"
-    "每卷写：title（本卷标题）、goal（本卷可执行目标）、main_conflict、climax、ending_hook、pacing（本卷节奏）、"
+    "每卷写：title（本卷标题）、goal（本卷可执行目标）、main_conflict、climax、ending_hook、pacing（本卷节奏）、stages（3—4 个本卷阶段，每段写 goal/obstacle/result/hook，供大纲简报直接使用）、"
     "character_arcs（只能使用 context.characters 中已有角色，写清阶段、变化与代价）、"
     "faction_goals（只能使用 context.factions 中已有势力，写清推进目标、阻碍与结果）、must_events。"
     "角色弧线与势力目标要跨卷推进，不能每卷重复同一状态；前卷结尾必须给后卷留下具体压力。"

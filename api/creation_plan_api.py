@@ -5,7 +5,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
@@ -20,6 +20,7 @@ from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, 
                                  CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
                                  CreationAllocationRequest,
                                  WritingInput)
+from api.creation_allocation import allocation_brief
 from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
 from pydantic import ValidationError
@@ -53,6 +54,72 @@ def _project(engine, project_id: int, account_id: int) -> dict:
     if not row:
         raise HTTPException(404, "作品不存在")
     return {key: row[key] for key in row.keys()}
+
+
+def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) -> dict[str, int]:
+    """把定稿势力/角色写入正式档案；已存在的同名档案直接复用。返回角色名→ID。"""
+    factions = [item for item in creation_db.list_entities(engine, account_id, plan_id, "faction")
+                if item["locked"]]
+    characters = [item for item in creation_db.list_entities(engine, account_id, plan_id, "character")
+                  if item["locked"]]
+    if not factions or not characters:
+        raise HTTPException(409, "请先把至少一个势力和一个角色定稿")
+    world, faction_table, character_table = (
+        tables["novel_world"], tables["novel_faction"], tables["novel_character"])
+    with transaction(engine) as connection:
+        world_id = connection.scalar(select(world.c.id).where(
+            world.c.project_id == project_id, world.c.is_current.is_(True)).order_by(
+            world.c.version_no.desc()))
+        if not world_id:
+            raise HTTPException(409, "请先为作品设置当前世界观")
+        faction_ids = {row["name"]: int(row["id"]) for row in connection.execute(select(
+            faction_table.c.id, faction_table.c.name).where(
+            faction_table.c.world_id == world_id)).mappings()}
+        for item in factions:
+            draft = item["draft"]
+            name = str(draft.get("name") or item["name"]).strip()
+            if not name or name in faction_ids:
+                continue
+            relations = "；".join(
+                f"{rel.get('target', '')}：{rel.get('relation', '')}（{rel.get('summary', '')}）"
+                for rel in (draft.get("relations") or []) if isinstance(rel, dict))
+            result = connection.execute(insert(faction_table).values(
+                world_id=world_id, name=name[:160], faction_type="创作工作台",
+                summary=str(draft.get("history") or "")[:20000],
+                goal=str(draft.get("goal") or "")[:4000],
+                leader="", territory="",
+                strengths=str(draft.get("resources") or "")[:20000],
+                weaknesses=str(draft.get("internal_conflicts") or "")[:20000],
+                relationships=relations[:20000]))
+            faction_ids[name] = int(connection.scalar(select(faction_table.c.id).where(
+                faction_table.c.world_id == world_id, faction_table.c.name == name[:160])))
+        character_ids = {row["name"]: int(row["id"]) for row in connection.execute(select(
+            character_table.c.id, character_table.c.name).where(
+            character_table.c.project_id == project_id)).mappings()}
+        for item in characters:
+            draft = item["draft"]
+            name = str(draft.get("name") or item["name"]).strip()
+            if not name or name in character_ids:
+                continue
+            faction_id = faction_ids.get(str(draft.get("faction") or "").strip())
+            result = connection.execute(insert(character_table).values(
+                project_id=project_id, faction_id=faction_id, name=name[:160],
+                role=str(draft.get("role") or "角色")[:160],
+                summary=f"{draft.get('role') or '角色'}：{str(draft.get('motivation') or '')[:180]}"[:4000],
+                personality=str(draft.get("conflict") or "")[:20000],
+                background=str(draft.get("autobiography") or "")[:20000],
+                goal=str(draft.get("motivation") or "")[:4000],
+                motivation=str(draft.get("motivation") or "")[:4000],
+                weakness=str(draft.get("secret") or "")[:4000],
+                character_arc=str(draft.get("arc") or "")[:4000],
+                abilities="", gender=str(draft.get("gender") or "")[:8],
+                age=str(draft.get("age") or "")[:80],
+                appearance=str(draft.get("appearance") or "")[:4000],
+                speech_style=str(draft.get("speech_style") or "")[:2000]))
+            character_ids[name] = int(connection.scalar(select(character_table.c.id).where(
+                character_table.c.project_id == project_id,
+                character_table.c.name == name[:160])))
+    return character_ids
 
 
 def _plan_or_404(engine, account_id: int, plan_id: int) -> dict:
@@ -441,5 +508,52 @@ async def start_allocation(plan_id: int, payload: CreationAllocationRequest,
         project_id=plan["project_id"], resource_id=plan_id,
         request={"plan_id": plan_id, "volume_count": count, "total_word_count": total,
                  "volume_ratio": ratio, "model": payload.model},
+        operation=operation).summary()
+
+@router.post("/{plan_id}/volumes/{volume_number}/outline/tasks", status_code=202,
+             summary="按剧情分配生成某一卷大纲")
+async def start_volume_outline(plan_id: int, volume_number: int, payload: WritingInput,
+                               user: CurrentAccount, engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    allocation = plan.get("allocation") or {}
+    volumes = [item for item in (allocation.get("volumes") or [])
+               if int(item.get("volume_number") or 0) == int(volume_number)]
+    if not volumes:
+        raise HTTPException(409, "还没有对应卷的剧情分配，请先生成剧情分配")
+    volume = volumes[0]
+    brief = allocation_brief(volume)
+    if len(str(brief)) > 28_000:
+        raise HTTPException(422, "本卷简报过大，请精简分配内容")
+
+    async def operation():
+        from api.novel_writing_api import write_outline
+        from api.writing_schemas import OutlineRequest
+        character_ids = await run_in_threadpool(
+            _materialize_locked, engine, user.id, plan["project_id"], plan_id)
+        for cast in brief.get("must_cast") or []:
+            if cast.get("name") in character_ids:
+                cast["character_id"] = character_ids[cast["name"]]
+        outline_payload = OutlineRequest(
+            volume_number=int(volume_number),
+            volume_theme=str(volume.get("title") or "")[:500],
+            total_word_count=int(plan.get("total_word_count") or 0),
+            volume_ratio=str(plan.get("volume_ratio") or ""),
+            volume_count=max(1, len(allocation.get("volumes") or [])),
+            target_word_min=int(volume.get("target_word_min") or 0),
+            target_word_max=int(volume.get("target_word_max") or 0),
+            brief=brief,
+            instruction=payload.instruction,
+            model=payload.model,
+            thinking=payload.thinking,
+        )
+        emit_generation_event("status", message=f"正在按剧情分配生成第 {volume_number} 卷大纲…")
+        return await write_outline(plan["project_id"], outline_payload, user, engine)
+
+    return generation_jobs.store.start(
+        account_id=user.id, key=f"creation-outline:{plan_id}:{volume_number}:{uuid4().hex}",
+        kind="creation_outline", title=f"创作工作台 · 第 {volume_number} 卷大纲",
+        project_id=plan["project_id"], resource_id=plan_id,
+        request={"plan_id": plan_id, "volume_number": volume_number,
+                 "instruction": payload.instruction, "model": payload.model},
         operation=operation).summary()
 

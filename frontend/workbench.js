@@ -4376,6 +4376,17 @@ function startCreationAllocation() {
   });
 }
 
+async function startCreationVolumeOutline(volume) {
+  try {
+    const job = await post(`/creation-plans/${state.creationPlan.id}/volumes/${volume.volume_number}/outline/tasks`,
+      {instruction: ''});
+    recordJob(job);
+    notify(`已提交第 ${volume.volume_number} 卷大纲任务，完成后可在任务中心或大纲页查看。`);
+  } catch (error) {
+    notify(`提交失败：${error.message}`, 'error');
+  }
+}
+
 function creationAllocationPanel() {
   const allocation = state.creationPlan?.allocation;
   const volumes = allocation?.volumes || [];
@@ -4394,7 +4405,8 @@ function creationAllocationPanel() {
       `${item.character}（${item.stage}）`).join('；')}`) : null,
     (volume.faction_goals || []).length ? muted(`势力推进：${volume.faction_goals.map(item =>
       `${item.faction}→${item.goal}`).join('；')}`) : null,
-    (volume.must_events || []).length ? muted(`必含事件：${volume.must_events.join('；')}`) : null)));
+    (volume.must_events || []).length ? muted(`必含事件：${volume.must_events.join('；')}`) : null,
+    actions(button('生成本卷大纲', () => void startCreationVolumeOutline(volume), 'primary')))));
   return panel(`剧情分配（${volumes.length} 卷）`, stack(
     muted(`已定稿：势力 ${lockedFactions} 个、角色 ${lockedCharacters} 个。分配只使用定稿实体；生成后可在下一阶段写入大纲简报。`),
     allocation?.summary ? prose(`总览：${allocation.summary}`) : null,

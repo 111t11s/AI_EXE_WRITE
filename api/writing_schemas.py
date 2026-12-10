@@ -1216,6 +1216,14 @@ class CreationFactionGoal(Generated):
     result: str = Field(default="", max_length=400)
 
 
+class CreationVolumeStage(Generated):
+    index: int = Field(ge=1, le=8)
+    goal: str = Field(min_length=1, max_length=500)
+    obstacle: str = Field(default="", max_length=500)
+    result: str = Field(default="", max_length=500)
+    hook: str = Field(default="", max_length=400)
+
+
 class CreationVolumePlan(Generated):
     volume_number: int = Field(ge=1, le=20)
     title: str = Field(min_length=1, max_length=120)
@@ -1227,6 +1235,7 @@ class CreationVolumePlan(Generated):
     character_arcs: list[CreationCharacterArc] = Field(min_length=1, max_length=6)
     faction_goals: list[CreationFactionGoal] = Field(min_length=1, max_length=6)
     must_events: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=6)
+    stages: list[CreationVolumeStage] = Field(default_factory=list, max_length=4)
     # 由服务端按总字数/比例回填，模型输出 0 即可。
     word_budget: int = 0
     target_word_min: int = 0
