@@ -3859,41 +3859,59 @@ let characterTemplateWork = '';
 let characterTemplateGenre = '';
 let characterTemplateAnalyzing = false;
 let characterTemplateAnalyzed = false;
+let characterTemplateCreating = false;
+let characterTemplateSharedFilter = 'all';
+let characterTemplateCategoryFilter = 'all';
+let characterTemplatePage = 1;
+let characterTemplateExpanded = '';
+const characterTemplatePageSize = 6;
+const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
 
 function characterTemplateAnalysis(item) {
   const analysis = String(item.analysis || '').trim();
   if (!analysis) return null;
-  return element('details', {class: 'template-analysis'},
+  return element('details', {class: 'template-analysis', click: event => event.stopPropagation()},
     element('summary', {}, '分析思路'), prose(analysis));
 }
 
-function characterTemplateSavedPanel() {
-  if (!characterTemplateSaved.length) return panel('已保存模板', muted('模板库还是空的。分析角色并保存后，生成角色时会自动参考。'));
-  return panel(`已保存模板（${characterTemplateSaved.length}）`, stack(
-    muted('勾选「共享给全账号」后，其他账号也能在模板库和角色生成时使用；共享模板只有创建者能取消或删除。'),
-    element('div', {class: 'character-template-cards'}, ...characterTemplateSaved.map(item => {
-      const own = String(item.account_id) === String(account?.id);
-      return element('article', {class: 'character-template-card'},
-        element('header', {class: 'character-template-head'},
-          element('div', {class: 'character-template-title'},
-            element('strong', {}, item.name),
-            item.source ? element('span', {class: 'template-source'}, item.source) : null),
-          element('div', {class: 'hero-meta'},
-            item.archetype ? pill(item.archetype) : null,
-            item.is_shared ? pill('全账号共享') : null,
-            !own ? pill('他人共享') : null)),
-        item.summary ? prose(item.summary) : null,
-        characterTemplateAnalysis(item),
-        element('div', {class: 'template-meta'},
-          ...(item.traits || []).map(trait => pill(trait)),
-          item.arc ? muted(`弧线：${item.arc}`) : null),
-        element('footer', {class: 'character-template-foot'},
-          own ? element('label', {class: 'template-share'},
-            element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
-              change: () => void toggleCharacterTemplateShared(item)}),
-            '共享给全账号') : muted('来自其他账号的共享模板'),
-          own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null));
-    }))));
+function characterTemplateCard(item, index, selectable = false) {
+  const key = selectable ? `result-${index}` : `saved-${item.id}`;
+  const expanded = characterTemplateExpanded === key;
+  const category = item.category || '其他';
+  const own = String(item.account_id) === String(account?.id);
+  const checkbox = selectable ? element('input', {type: 'checkbox', checked: true,
+    'data-template-index': String(index), click: event => event.stopPropagation()}) : null;
+  const share = !selectable && own ? element('label', {class: 'template-share', click: event => event.stopPropagation()},
+    element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
+      click: event => event.stopPropagation(),
+      change: () => void toggleCharacterTemplateShared(item)}),
+    '共享给全账号') : null;
+  const remove = !selectable && own ? element('button', {type: 'button', class: 'button danger',
+    click: event => { event.stopPropagation(); void deleteCharacterTemplate(item.id); }}, '删除') : null;
+  return element('article', {class: 'character-template-card',
+    'aria-expanded': String(expanded),
+    click: () => { characterTemplateExpanded = expanded ? '' : key; render(); }},
+  element('header', {class: 'character-template-head'},
+    element('div', {class: 'character-template-title'},
+      checkbox,
+      element('strong', {}, item.name),
+      item.source ? element('span', {class: 'template-source'}, item.source) : null),
+    element('div', {class: 'hero-meta'},
+      pill(category),
+      item.is_shared ? pill('全账号共享') : null,
+      !selectable && !own ? pill('他人共享') : null)),
+  element('p', {class: 'template-intro'}, item.summary || '暂无简介'),
+  expanded ? stack(
+    item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
+    item.motivation ? muted(`核心动机：${item.motivation}`) : null,
+    item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
+    item.arc ? muted(`成长弧线：${item.arc}`) : null,
+    item.appeal ? muted(`记忆点：${item.appeal}`) : null,
+    characterTemplateAnalysis(item),
+    item.source_url ? muted(`来源：${item.source_url}`) : null,
+    !selectable ? element('footer', {class: 'character-template-foot'},
+      share || muted('来自其他账号的共享模板'), remove) : null) : muted('点击卡片查看完整人物构造'),
+  );
 }
 
 function characterTemplateResultsPanel() {
@@ -3901,25 +3919,51 @@ function characterTemplateResultsPanel() {
     return characterTemplateAnalyzed ? panel('分析结果', muted('没有识别到角色。请补充作品名，或换一个角色再试。')) : null;
   }
   return panel(`分析结果（${characterTemplateResults.length}）`, stack(
-    muted('勾选要保存的角色版本；每张卡片都保留了分析思路，保存后仍可查看。'),
+    muted('勾选要保存的角色版本；点击卡片可查看完整人物构造与分析思路。'),
     element('div', {class: 'character-template-cards'}, ...characterTemplateResults.map((item, index) =>
-      element('article', {class: 'character-template-card'},
-        element('header', {class: 'character-template-head'},
-          element('label', {class: 'template-select'},
-            element('input', {type: 'checkbox', checked: true, 'data-template-index': String(index)}),
-            element('strong', {}, item.name)),
-          element('div', {class: 'hero-meta'},
-            item.source ? pill(item.source) : null,
-            item.archetype ? pill(item.archetype) : null)),
-        item.summary ? prose(item.summary) : null,
-        characterTemplateAnalysis(item),
-        element('div', {class: 'template-meta'},
-          ...(item.traits || []).map(trait => pill(trait)),
-          item.arc ? muted(`弧线：${item.arc}`) : null)))),
+      characterTemplateCard(item, index, true))),
     actions(button('保存选中模板', () => void saveSelectedCharacterTemplates(), 'primary'))));
 }
 
-function characterTemplateView() {
+function characterTemplateFilters() {
+  const chip = (value, label, current, apply) => element('button', {type: 'button',
+    class: `template-filter${value === current ? ' active' : ''}`,
+    'aria-pressed': String(value === current),
+    click: () => { apply(value); characterTemplatePage = 1; characterTemplateExpanded = ''; render(); }}, label);
+  return element('div', {class: 'template-filters'},
+    element('div', {class: 'template-filter-group'}, muted('共享'),
+      chip('all', '全部', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; }),
+      chip('shared', '共享', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; }),
+      chip('private', '非共享', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; })),
+    element('div', {class: 'template-filter-group'}, muted('类型'),
+      chip('all', '全部', characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }),
+      ...characterTemplateCategories.map(category =>
+        chip(category, category, characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }))));
+}
+
+function characterTemplateSavedPanel() {
+  if (!characterTemplateSaved.length) return panel('已保存模板', muted('模板库还是空的。分析角色并保存后，生成角色时会自动参考。'));
+  const filtered = characterTemplateSaved.filter(item => {
+    if (characterTemplateSharedFilter === 'shared' && !item.is_shared) return false;
+    if (characterTemplateSharedFilter === 'private' && item.is_shared) return false;
+    return characterTemplateCategoryFilter === 'all' || (item.category || '其他') === characterTemplateCategoryFilter;
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / characterTemplatePageSize));
+  characterTemplatePage = Math.min(Math.max(1, characterTemplatePage), pages);
+  const rows = filtered.slice((characterTemplatePage - 1) * characterTemplatePageSize,
+    characterTemplatePage * characterTemplatePageSize);
+  return panel(`已保存模板（${filtered.length}）`, stack(
+    characterTemplateFilters(),
+    rows.length ? element('div', {class: 'character-template-cards'}, ...rows.map(item => characterTemplateCard(item, 0)))
+      : muted('没有符合筛选条件的模板。'),
+    pages > 1 ? element('div', {class: 'template-pager'},
+      button('上一页', () => { characterTemplatePage -= 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage <= 1),
+      muted(`第 ${characterTemplatePage} / ${pages} 页`),
+      button('下一页', () => { characterTemplatePage += 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage >= pages)) : null,
+    muted('每页 6 张；点击卡片查看完整人物构造、分析思路，并管理共享。')));
+}
+
+function characterTemplateCreatePanel() {
   const character = element('input', {id: 'template-character', maxlength: 80, value: characterTemplateQuery,
     placeholder: '例如：萧炎'});
   character.addEventListener('input', () => { characterTemplateQuery = character.value; });
@@ -3929,16 +3973,27 @@ function characterTemplateView() {
   const genre = element('input', {id: 'template-genre', maxlength: 40,
     value: characterTemplateGenre || state.project?.genre || '', placeholder: '例如：东方玄幻'});
   genre.addEventListener('input', () => { characterTemplateGenre = genre.value; });
+  return panel('新增角色模板', stack(
+    muted('经典角色分析智能体根据作品公开设定，总结角色的性格、关键经历、动机、冲突与成长弧线；同名角色按作品区分。'),
+    element('div', {class: 'template-query-grid'},
+      element('label', {class: 'control'}, '角色名', character),
+      element('label', {class: 'control'}, '作品（可选）', work),
+      element('label', {class: 'control'}, '题材（可选）', genre)),
+    actions(button(characterTemplateAnalyzing ? '正在分析…' : '分析人物构造',
+      () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
+    button('取消', () => { characterTemplateCreating = false; render(); }, 'secondary'))));
+}
+
+function characterTemplateView() {
   return element('div', {class: 'template-workshop'}, stack(
-    panel('角色模板库', stack(
-      muted('经典角色分析智能体直接根据模型对作品公开设定的理解，总结角色的性格、关键经历、动机、冲突与成长弧线；同名角色按作品区分，不联网抓取网页。'),
-      element('div', {class: 'template-query-grid'},
-        element('label', {class: 'control'}, '角色名', character),
-        element('label', {class: 'control'}, '作品（可选）', work),
-        element('label', {class: 'control'}, '题材（可选）', genre)),
-      actions(button(characterTemplateAnalyzing ? '正在分析…' : '分析人物构造',
-        () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
-      button('刷新模板库', () => void loadCharacterTemplates(), 'secondary', characterTemplateAnalyzing)))),
+    element('section', {class: 'panel template-toolbar'},
+      element('div', {}, element('h2', {}, '角色模板库'),
+        muted('按角色名与作品分析人物构造；点击卡片查看全部信息。')),
+      actions(button(characterTemplateCreating ? '收起新增' : '＋ 新增角色模板', () => {
+        characterTemplateCreating = !characterTemplateCreating;
+        render();
+      }, 'primary'))),
+    characterTemplateCreating ? characterTemplateCreatePanel() : null,
     characterTemplateAnalyzing ? panel('分析中', muted('智能体正在整理角色经历、性格与成长弧线…')) : null,
     characterTemplateResultsPanel(),
     characterTemplateSavedPanel()));
@@ -3982,6 +4037,7 @@ async function analyzeCharacterTemplates() {
     });
     characterTemplateResults = result.templates || [];
     characterTemplateAnalyzed = true;
+    characterTemplateCreating = true;
     notify(characterTemplateResults.length ? `分析了 ${characterTemplateResults.length} 个角色版本。` : '没有识别到该角色。', characterTemplateResults.length ? '' : 'error');
   } catch (error) {
     notify(`人物分析失败：${error.message}`, 'error');
@@ -4006,6 +4062,9 @@ async function saveSelectedCharacterTemplates() {
     characterTemplateSaved = data.items || [];
     characterTemplateResults = [];
     characterTemplateAnalyzed = false;
+    characterTemplateCreating = false;
+    characterTemplatePage = 1;
+    characterTemplateExpanded = '';
     notify(`已保存 ${selected.length} 个角色模板。`);
     render();
   } catch (error) {

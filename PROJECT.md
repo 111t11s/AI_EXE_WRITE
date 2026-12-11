@@ -165,7 +165,7 @@ FastAPI app (main.py)
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
-| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：由 `CHARACTER_TEMPLATE_ANALYST` 按角色名/作品直接生成人物构造与分析思路（不联网）、列表（自己的 + 全账号共享）、保存、共享、删除 |
+| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：由 `CHARACTER_TEMPLATE_ANALYST` 按角色名/作品直接生成人物构造与分析思路（不联网）、六卡分页、共享/分类筛选、保存、共享、删除 |
 | `/creation-plans` | `creation_plan_api` | 创作工作台：计划/世界观种子；实体草稿列表/保存/删除；保存逐题草稿、逐步生成种子选项、后台生成种子（`creation_world_seed`）、按上一卷生成续接方向、势力（`creation_factions`）、角色（`creation_characters`）、剧情分配（`creation_allocation`，含定稿实体覆盖校验）、按分配生成单卷大纲（`creation_outline`/`creation_outline_batch`，工作台简报严格校验失败不落库）、前10章校准（`creation_calibration`）、单实体重写、讨论（`creation_entity_discuss`）、定稿/解锁、版本回退 |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）（共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
@@ -279,7 +279,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
 | 规划快照 | `app_outline_ledger`（按项目+卷号保存规划时抽取的台账 JSON，用于回看"这版大纲基于哪些事实"） |
 | 规划草稿 | `app_outline_plan_draft`（按项目+卷号保存方向/骨架/需求单/简报的中间状态，供任务式规划保存与续做） |
-| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
+| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
 | 创作工作台 | `app_creation_plan`（项目级阶段/总字数/比例/世界观种子/逐题草稿/剧情分配）、`app_creation_entity`（势力与角色草稿、版本、定稿锁、正式档案同步版本）、`app_creation_entity_version`（历史快照/回退）、`app_creation_message`（多轮讨论记录） |
 | 周边报告 | `app_document_topic`、`app_setting_expansion` |
 
@@ -310,7 +310,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-43 个迁移脚本、41 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+44 个迁移脚本、42 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 

@@ -1049,3 +1049,22 @@ hr,.details details{border-color:var(--line)}
   .template-query-grid{grid-template-columns:1fr}
   .character-template-card{padding:14px}
 }
+
+/* 角色模板库：工具栏、筛选、六卡分页 */
+.template-toolbar{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.template-toolbar h2{font-family:var(--font-display);font-size:1.35rem;margin-bottom:4px}
+.template-toolbar .actions{flex-shrink:0}
+.character-template-cards{grid-template-columns:repeat(3,minmax(0,1fr))}
+.character-template-card{cursor:pointer;min-height:190px;align-content:start;transition:border-color .16s ease,box-shadow .16s ease}
+.character-template-card:hover{border-color:#b9cbd9;box-shadow:var(--shadow-sm)}
+.character-template-card[aria-expanded=true]{grid-column:span 2;border-color:#9fb6c7;box-shadow:var(--shadow-sm)}
+.template-intro{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:3;color:#4f565c;font-size:.84rem;line-height:1.65;margin:0}
+.character-template-card[aria-expanded=true] .template-intro{display:block;overflow:visible;-webkit-line-clamp:unset}
+.template-filters{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:2px 0 6px;border-bottom:1px solid var(--line)}
+.template-filter-group{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.template-filter{border:1px solid var(--line);background:#fbfaf5;color:var(--muted);border-radius:999px;padding:4px 10px;font-size:.76rem;cursor:pointer}
+.template-filter:hover{border-color:#b9cbd9;color:var(--accent-strong)}
+.template-filter.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.template-pager{display:flex;align-items:center;justify-content:center;gap:12px;padding-top:4px}
+@media(max-width:1100px){.character-template-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.character-template-card[aria-expanded=true]{grid-column:span 2}}
+@media(max-width:700px){.template-toolbar{align-items:stretch;flex-direction:column}.character-template-cards{grid-template-columns:1fr}.character-template-card[aria-expanded=true]{grid-column:span 1}}

@@ -22,6 +22,7 @@ character_template = Table(
            nullable=False, index=True),
     Column("name", String(160), nullable=False),
     Column("source", String(200), nullable=False, default=""),
+    Column("category", String(20), nullable=False, default="其他"),
     Column("archetype", String(80), nullable=False, default=""),
     Column("summary", Text, nullable=False, default=""),
     Column("traits", Text, nullable=False, default="[]"),
@@ -47,9 +48,26 @@ def _load_list(value):
     return data if isinstance(data, list) else []
 
 
+def _category(category, archetype, name) -> str:
+    value = str(category or "").strip()
+    if value in {"主角", "反派", "女主", "配角", "其他"}:
+        return value
+    text = f"{archetype or ''} {name or ''}"
+    if any(word in text for word in ("反派", "对手", "宿敌")):
+        return "反派"
+    if "女主" in text:
+        return "女主"
+    if any(word in text for word in ("主角", "男主")):
+        return "主角"
+    if any(word in text for word in ("配角", "盟友", "导师", "同伴")):
+        return "配角"
+    return "其他"
+
+
 def _row(row) -> dict:
     return {
         "id": row["id"], "name": row["name"], "source": row["source"],
+        "category": row["category"],
         "archetype": row["archetype"], "summary": row["summary"],
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
@@ -90,6 +108,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]
                 character_template.c.name == name,
                 character_template.c.source == source)).scalar()
             values = {
+                "category": _category(item.get("category"), item.get("archetype"), item.get("name")),
                 "archetype": str(item.get("archetype") or "").strip()[:80],
                 "summary": str(item.get("summary") or "").strip(),
                 "traits": json.dumps(item.get("traits") or [], ensure_ascii=False),

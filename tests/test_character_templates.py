@@ -13,7 +13,7 @@ def test_character_templates_analyze_save_list_and_delete(novel, monkeypatch):
         assert context["character"] == "萧炎"
         assert context["work"] == "斗破苍穹"
         return CharacterTemplateList(templates=[CharacterTemplateDraft(
-            name="萧炎", source="斗破苍穹", archetype="主角", summary="从天才跌落，在屈辱与修炼中重新站起。",
+            name="萧炎", source="斗破苍穹", category="主角", archetype="主角", summary="从天才跌落，在屈辱与修炼中重新站起。",
             traits=["坚韧", "重情"], motivation="证明自己并守护重要的人", conflict="与宗门和强权对抗",
             arc="从被退婚的少年到炎帝", appeal="逆境翻盘的爽感", tags=["主角", "成长"],
             source_url="", analysis="从被退婚的低谷、三年之约和一次次越级战斗，可以推出他的坚韧与重情。")])
@@ -31,6 +31,7 @@ def test_character_templates_analyze_save_list_and_delete(novel, monkeypatch):
     items = saved.json()["items"]
     assert len(items) == 1 and items[0]["name"] == "萧炎"
     assert items[0]["analysis"].startswith("从被退婚")
+    assert items[0]["category"] == "主角"
 
     listed = client.get("/api/v1/character-templates", headers=headers)
     assert listed.status_code == 200
