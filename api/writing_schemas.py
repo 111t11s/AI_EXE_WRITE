@@ -1340,3 +1340,32 @@ class CreationContinuationOption(Generated):
 
 class CreationContinuationOptionList(Generated):
     options: list[CreationContinuationOption] = Field(min_length=3, max_length=4)
+
+
+class PlotTemplateNode(Generated):
+    phase: Literal["发起", "推进", "转折", "高潮", "结局"]
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=2, max_length=1000)
+    character_motives: str = Field(default="", max_length=600)
+
+
+class PlotTemplateDraft(Generated):
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=40)
+    summary: str = Field(min_length=1, max_length=1000)
+    initiation: str = Field(min_length=1, max_length=1200)
+    progression: str = Field(min_length=1, max_length=1800)
+    ending: str = Field(min_length=1, max_length=1200)
+    analysis: str = Field(default="", max_length=2000)
+    nodes: list[PlotTemplateNode] = Field(min_length=4, max_length=12)
+
+
+class PlotTemplateList(Generated):
+    templates: list[PlotTemplateDraft] = Field(default_factory=list, max_length=4)
+
+
+class PlotTemplateAnalyzeRequest(WritingInput):
+    novel: str = Field(min_length=1, max_length=160)
+    plot_info: str = Field(min_length=1, max_length=6000)
+    genre: str = Field(default="", max_length=40)

@@ -24,7 +24,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply)
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -122,6 +122,21 @@ SUPPORTING_CHARACTERS = WritingRole(
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
+)
+
+PLOT_TEMPLATE_ANALYST = WritingRole(
+    "剧情结构分析智能体",
+    "你是熟悉中国网络小说叙事结构的剧情分析智能体。根据 context.novel（作品/剧情名称）、"
+    "context.plot_info（用户提供的关键剧情信息）和 context.genre，整理一个可复用的剧情模板。"
+    "必须自己补全剧情结构，不要把补充剧情的责任推给用户；用户信息不足时，基于你对公开作品的了解补全，"
+    "但仍要服从用户给出的关键事实，不能改变已明确的设定。"
+    "输出：summary 概括核心冲突；initiation 写剧情如何发起；progression 写如何推进升级；"
+    "ending 写结局与余波；analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化）。"
+    "nodes 生成 4—12 个按时间顺序排列的关键节点，phase 只能是「发起、推进、转折、高潮、结局」，"
+    "每个节点写 title、summary 和 character_motives（该节点中主要角色想要什么、为什么行动、付出什么代价）。"
+    "节点之间必须有因果推进，不能只是并列事件；不要照搬原文长段落，不编造假来源。"
+    "输出 PlotTemplateList；无法识别且用户信息也完全不足时返回空 templates。",
+    PlotTemplateList, (),
 )
 
 CHARACTER_TEMPLATE_CHAT = WritingRole(

@@ -355,7 +355,7 @@ async function deleteJobs(ids) {
 
 // 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
 const topNavSections = [['library', 'open-library'], ['files', 'open-trends'],
-  ['templates', 'character-templates'], ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
+  ['templates', 'character-templates'], ['plot-templates', 'plot-templates'], ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
 const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
 
 function activeSection() {
@@ -364,6 +364,7 @@ function activeSection() {
     if (['tasks', 'progress'].includes(screen)) return 'tasks';
   if (screen === 'approvals') return 'approvals';
   if (screen === 'templates') return 'templates';
+  if (screen === 'plot-templates') return 'plot-templates';
   // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
   return 'library';
 }
@@ -458,9 +459,9 @@ function renderSectionMenu() {
   const section = activeSection();
   const onShelf = section === 'library';
   // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
-  nav.hidden = onShelf || section === 'templates';
+  nav.hidden = onShelf || section === 'templates' || section === 'plot-templates';
   $('library-block').hidden = !onShelf;
-  if (onShelf || section === 'templates') {
+  if (onShelf || section === 'templates' || section === 'plot-templates') {
     nav.replaceChildren();
     return;
   }
@@ -3096,7 +3097,7 @@ function render() {
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
-  $('topline-title').textContent = state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
+  $('topline-title').textContent = state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
   // 快捷入口只对打开的作品有意义，书架页隐藏。
@@ -3140,6 +3141,10 @@ function render() {
   }
   if (state.screen === 'templates') {
     view.replaceChildren(characterTemplateView());
+    return;
+  }
+  if (state.screen === 'plot-templates') {
+    view.replaceChildren(plotTemplateView());
     return;
   }
   if (state.screen === 'project' && state.tab === 'workshop') {
@@ -4252,6 +4257,167 @@ async function deleteCharacterTemplate(id) {
     await api(`/character-templates/${id}`, {method: 'DELETE'});
     notify('角色模板已删除。');
     await loadCharacterTemplates();
+  } catch (error) {
+    notify(`删除失败：${error.message}`, 'error');
+  }
+}
+
+let plotTemplateResults = [];
+let plotTemplateSaved = [];
+let plotTemplateCreating = false;
+let plotTemplateAnalyzing = false;
+let plotTemplatePage = 1;
+let plotTemplateExpanded = '';
+let plotTemplateNovel = '';
+let plotTemplateInfo = '';
+let plotTemplateGenre = '';
+const plotTemplatePageSize = 6;
+
+function plotTemplateNodeView(node) {
+  return element('div', {class: 'plot-node'},
+    element('div', {class: 'plot-node-head'},
+      element('span', {class: 'plot-phase'}, node.phase || '推进'),
+      element('strong', {}, node.title || '未命名节点')),
+    node.summary ? prose(node.summary) : null,
+    node.character_motives ? muted(`角色动机：${node.character_motives}`) : null);
+}
+
+function plotTemplateCard(item, index = 0, selectable = false) {
+  const key = selectable ? `plot-result-${index}` : `plot-${item.id}`;
+  const expanded = plotTemplateExpanded === key;
+  return element('article', {class: 'plot-template-card', 'aria-expanded': String(expanded),
+    click: () => { plotTemplateExpanded = expanded ? '' : key; render(); }},
+  element('header', {class: 'plot-template-head'},
+    element('div', {}, selectable ? element('input', {type: 'checkbox', checked: true,
+      'data-plot-index': String(index), click: event => event.stopPropagation()}) : null,
+      element('strong', {}, item.name), item.source ? element('span', {class: 'template-source'}, item.source) : null),
+    item.genre ? pill(item.genre) : null),
+  element('p', {class: 'template-intro'}, item.summary || '暂无简介'),
+  expanded ? stack(
+    item.initiation ? muted(`发起：${item.initiation}`) : null,
+    item.progression ? muted(`推进：${item.progression}`) : null,
+    item.ending ? muted(`结局：${item.ending}`) : null,
+    item.analysis ? element('details', {class: 'template-analysis', open: true, click: event => event.stopPropagation()},
+      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+    element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
+    item.id ? element('footer', {class: 'character-template-foot'},
+      element('button', {type: 'button', class: 'button danger',
+        click: event => { event.stopPropagation(); void deletePlotTemplate(item.id); }}, '删除')) : null)
+    : muted('点击卡片查看发起、推进、结局和节点分布'));
+}
+
+function plotTemplateSavedPanel() {
+  const pages = Math.max(1, Math.ceil(plotTemplateSaved.length / plotTemplatePageSize));
+  plotTemplatePage = Math.min(Math.max(1, plotTemplatePage), pages);
+  const rows = plotTemplateSaved.slice((plotTemplatePage - 1) * plotTemplatePageSize,
+    plotTemplatePage * plotTemplatePageSize);
+  return panel('剧情模板库', stack(
+    rows.length ? element('div', {class: 'plot-template-cards'}, ...rows.map(plotTemplateCard))
+      : muted('还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
+    pages > 1 ? element('div', {class: 'template-pager'},
+      button('上一页', () => { plotTemplatePage -= 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage <= 1),
+      muted(`第 ${plotTemplatePage} / ${pages} 页`),
+      button('下一页', () => { plotTemplatePage += 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
+    muted(`已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`)),
+    `已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`,
+    actions(button(plotTemplateCreating ? '收起新增' : '＋ 新增剧情模板', () => {
+      plotTemplateCreating = !plotTemplateCreating;
+      render();
+    }, 'primary')));
+}
+
+function plotTemplateCreatePanel() {
+  const novel = element('input', {maxlength: 160, value: plotTemplateNovel, placeholder: '例如：斗破苍穹'});
+  novel.addEventListener('input', () => { plotTemplateNovel = novel.value; });
+  const genre = element('input', {maxlength: 40, value: plotTemplateGenre, placeholder: '例如：玄幻'});
+  genre.addEventListener('input', () => { plotTemplateGenre = genre.value; });
+  const info = element('textarea', {rows: 5, maxlength: 6000, placeholder: '输入关键剧情：起因、主要冲突、转折、结局、你想保留的角色动机；模型会补全结构。'}, plotTemplateInfo);
+  info.addEventListener('input', () => { plotTemplateInfo = info.value; });
+  return panel('新增剧情模板', stack(
+    muted('输入作品名和关键剧情，剧情结构分析智能体会补全发起、推进、结局、角色动机，并拆成多个节点。'),
+    element('div', {class: 'template-query-grid'},
+      element('label', {class: 'control'}, '作品/剧情名称', novel),
+      element('label', {class: 'control'}, '题材（可选）', genre)),
+    element('label', {class: 'control'}, '关键剧情', info),
+    actions(button(plotTemplateAnalyzing ? '正在分析…' : '分析剧情结构',
+      () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
+    button('取消', () => { plotTemplateCreating = false; render(); }, 'secondary'))));
+}
+
+function plotTemplateView() {
+  return element('div', {class: 'template-workshop'}, stack(
+    plotTemplateCreating ? plotTemplateCreatePanel() : null,
+    plotTemplateAnalyzing ? panel('分析中', muted('智能体正在整理发起、推进、转折、高潮与结局节点…')) : null,
+    plotTemplateResults.length ? panel(`分析结果（${plotTemplateResults.length}）`, stack(
+      element('div', {class: 'plot-template-cards'}, ...plotTemplateResults.map((item, index) => plotTemplateCard(item, index, true))),
+      actions(button('保存选中模板', () => void savePlotTemplates(), 'primary')))) : null,
+    plotTemplateSavedPanel()));
+}
+
+async function loadPlotTemplates() {
+  try {
+    const data = await api('/plot-templates', {filters: {limit: 200}});
+    plotTemplateSaved = data.items || [];
+  } catch (error) {
+    plotTemplateSaved = [];
+  }
+  if (state.screen === 'plot-templates') render();
+}
+
+function openPlotTemplateLibrary() {
+  if (!account) return;
+  state.screen = 'plot-templates';
+  render();
+  void loadPlotTemplates();
+}
+
+async function analyzePlotTemplates() {
+  if (plotTemplateAnalyzing) return;
+  const novel = plotTemplateNovel.trim();
+  const info = plotTemplateInfo.trim();
+  if (!novel || !info) { notify('请先填写作品名和关键剧情。', 'error'); return; }
+  plotTemplateAnalyzing = true;
+  plotTemplateResults = [];
+  render();
+  try {
+    const result = await post('/plot-templates/analyze', {
+      novel, plot_info: info, genre: plotTemplateGenre.trim(),
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    plotTemplateResults = result.templates || [];
+    notify(plotTemplateResults.length ? `分析了 ${plotTemplateResults.length} 个剧情模板。` : '没有生成剧情模板。', plotTemplateResults.length ? '' : 'error');
+  } catch (error) {
+    notify(`剧情分析失败：${error.message}`, 'error');
+  } finally {
+    plotTemplateAnalyzing = false;
+    render();
+  }
+}
+
+async function savePlotTemplates() {
+  const selected = plotTemplateResults.filter((item, index) =>
+    document.querySelector(`[data-plot-index="${index}"]`)?.checked);
+  if (!selected.length) { notify('请先勾选要保存的模板。', 'error'); return; }
+  try {
+    const data = await post('/plot-templates', {templates: selected});
+    plotTemplateSaved = data.items || [];
+    plotTemplateResults = [];
+    plotTemplateCreating = false;
+    plotTemplatePage = 1;
+    plotTemplateExpanded = '';
+    notify(`已保存 ${selected.length} 个剧情模板。`);
+    render();
+  } catch (error) {
+    notify(`保存失败：${error.message}`, 'error');
+  }
+}
+
+async function deletePlotTemplate(id) {
+  if (!window.confirm('确定删除这个剧情模板吗？')) return;
+  try {
+    await api(`/plot-templates/${id}`, {method: 'DELETE'});
+    notify('剧情模板已删除。');
+    await loadPlotTemplates();
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
   }
@@ -7788,6 +7954,7 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 $('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
 $('character-templates').onclick = openCharacterTemplateLibrary;
+$('plot-templates').onclick = openPlotTemplateLibrary;
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

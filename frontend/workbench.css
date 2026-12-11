@@ -1128,3 +1128,67 @@ hr,.details details{border-color:var(--line)}
 .template-create-page .template-latest .prose{font-size:.78rem}
 .template-create-page .hero-meta .pill{font-size:.68rem}
 @media(max-width:900px){.template-create-page{height:auto}.template-create-heading{flex-wrap:wrap;gap:4px}.template-create-heading .muted{white-space:normal}.template-create-topbar{align-items:flex-start;flex-direction:column}}
+
+/* 进一步压缩固定信息：标题、输入、面板内边距让位给对话/总结 */
+.template-create-page{height:calc(100dvh - 170px)}
+.template-create-topbar{padding:0 2px 4px}
+.template-create-heading .muted{display:none}
+.template-create-heading h2{font-size:1.02rem}
+.template-create-page .template-split{gap:10px}
+.template-create-page .template-split>.panel{padding:12px 14px}
+.template-create-page .panel-head{padding-bottom:8px;margin-bottom:8px}
+.template-create-page .panel-head h2{font-size:.96rem}
+.template-create-page .template-chat-identity{gap:8px}
+.template-create-page .template-chat-identity .control input{height:34px;padding:6px 9px;font-size:.78rem}
+.template-create-page .template-chat-messages{gap:8px}
+.template-create-page .template-message{padding:7px 9px}
+.template-create-page .template-chat-composer{gap:6px;padding-top:7px}
+.template-create-page .template-chat-composer textarea{min-height:58px;max-height:88px;font-size:.78rem;line-height:1.55}
+.template-create-page .template-chat-composer .button{min-height:36px;padding:7px 10px;font-size:.8rem}
+.template-create-page .template-summary-scroll{gap:8px}
+.template-create-page .template-summary-scroll .prose{font-size:.79rem;line-height:1.6;margin:0}
+.template-create-page .template-summary-scroll .muted{font-size:.76rem;line-height:1.55}
+.template-create-page .template-latest{padding:8px 10px;margin-top:6px}
+.template-create-page .template-analysis{padding:6px 9px}
+@media(max-width:900px){.template-create-page{height:auto}.template-create-heading .muted{display:block}}
+
+/* 右侧内容画布：浅边框 + 底色，所有页面在框内排布 */
+.shell{height:100dvh;min-height:0;overflow:hidden}
+.workspace{
+  height:calc(100dvh - 24px);
+  margin:12px 12px 12px 0;
+  padding:0 clamp(22px,3.2vw,46px) 28px;
+  border:1px solid #e2ddd2;
+  border-radius:16px;
+  background:#fbfaf5;
+  box-shadow:0 6px 22px #20262b0a;
+  overflow-y:auto;
+  overflow-x:hidden;
+  scrollbar-gutter:stable;
+  align-self:stretch;
+}
+.workspace::-webkit-scrollbar{width:8px}
+.workspace::-webkit-scrollbar-thumb{background:#d7d1c5;border-radius:999px}
+.workspace .topnav{margin-top:2px}
+.template-create-page{height:calc(100dvh - 230px)}
+@media(max-width:900px){
+  .shell{height:auto;min-height:100vh;overflow:visible}
+  .workspace{height:auto;margin:0;border:0;border-radius:0;background:transparent;box-shadow:none;overflow:visible;padding:0 20px 40px}
+  .template-create-page{height:auto}
+}
+
+/* 剧情模板卡片与节点时间线 */
+.plot-template-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.plot-template-card{display:grid;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--surface);cursor:pointer;min-height:190px;align-content:start}
+.plot-template-card:hover{border-color:#b9cbd9;box-shadow:var(--shadow-sm)}
+.plot-template-card[aria-expanded=true]{grid-column:1/-1}
+.plot-template-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+.plot-template-head strong{font-family:var(--font-display);font-size:1.08rem}
+.plot-template-head input{margin-right:6px}
+.plot-template-card .template-intro{-webkit-line-clamp:3}
+.plot-node-list{display:grid;gap:8px;margin-top:4px}
+.plot-node{padding:10px 12px;border-left:3px solid #b9cbd9;background:#fbfaf5;border-radius:0 8px 8px 0}
+.plot-node-head{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+.plot-phase{display:inline-block;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-size:.7rem;font-weight:700}
+.plot-node p{margin:0;font-size:.82rem;line-height:1.65}
+@media(max-width:700px){.plot-template-cards{grid-template-columns:1fr}.plot-template-card[aria-expanded=true]{grid-column:1/-1}}
