@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=unified-workbench-20261211b">
-  <script src="/runtime-config.js?v=unified-workbench-20261211b"></script>
+  <link rel="stylesheet" href="/workbench.css?v=template-share-20261211">
+  <script src="/runtime-config.js?v=template-share-20261211"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=unified-workbench-20261211b",
-      "/api-client.js": "/api-client.js?v=unified-workbench-20261211b",
-      "/generation-stream.js": "/generation-stream.js?v=unified-workbench-20261211b"
+      "/workbench.js": "/workbench.js?v=template-share-20261211",
+      "/api-client.js": "/api-client.js?v=template-share-20261211",
+      "/generation-stream.js": "/generation-stream.js?v=template-share-20261211"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=unified-workbench-20261211b"></script>
+  <script defer src="/bootstrap.js?v=template-share-20261211"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -46,6 +46,7 @@
       <nav class="topnav" id="topnav" aria-label="工作台导航">
         <button class="topnav-item" type="button" id="open-library" aria-current="false">项目书架</button>
         <button class="topnav-item" type="button" id="open-trends" aria-current="false">文件选题</button>
+        <button class="topnav-item" type="button" id="character-templates" aria-current="false">角色模板库</button>
         
         <button class="topnav-item" type="button" id="generation-tasks" aria-controls="section-submenu" aria-current="false">任务中心 <span class="topnav-count" id="generation-task-count">0</span></button>
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>

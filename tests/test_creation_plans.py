@@ -746,3 +746,23 @@ def test_continuation_options_use_previous_volume(novel, monkeypatch):
     data = response.json()
     assert len(data["options"]) == 3
     assert data["previous"]["volume_number"] >= 1
+
+
+def test_outline_list_filters_by_project(novel):
+    second = novel["client"].post(
+        "/api/v1/projects",
+        json={"title": "另一本", "genre": "都市", "setting": "现代", "tone": "自然",
+              "target_length": "短篇", "protagonist_goal": "生活"},
+        headers=novel["headers"]["writer"]).json()
+    for project_id, title, version in ((novel["project"], "第一本", 2), (second["id"], "第二本", 1)):
+        response = novel["client"].post(
+            "/api/v1/outlines",
+            json={"project_id": project_id, "version_no": version, "summary": title,
+                  "central_conflict": "冲突", "themes": "主题"},
+            headers=novel["headers"]["writer"])
+        assert response.status_code == 201, response.text
+    page = novel["client"].get(
+        f"/api/v1/outlines?project_id={novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    assert page["items"]
+    assert all(item["project_id"] == novel["project"] for item in page["items"])

@@ -2821,7 +2821,7 @@ async function openProject(projectId, options = {}) {
   try {
     const [project, worlds, outlines, projectStats] = await Promise.all([
       api(`/projects/${projectId}`), allRows('/worlds', {project_id: projectId, is_current: true}),
-      allRows('/outlines', {project_id: projectId}),
+      allRows('/outlines', {project_id: projectId}).then(rows => rows.filter(row => String(row.project_id) === String(projectId))),
       api(`/writing/projects/${projectId}/stats`).catch(() => null),
     ]);
     if (!current('project', token)) return;
@@ -3850,16 +3850,28 @@ function characterDetailDialog(row) {
 let characterTemplateResults = [];
 let characterTemplateSaved = [];
 let characterTemplateQuery = '';
+let characterTemplateWork = '';
 
 function characterTemplateSavedPanel() {
   if (!characterTemplateSaved.length) return muted('模板库还是空的。检索并保存后，生成角色时会自动参考。');
   return panel(`已保存模板（${characterTemplateSaved.length}）`, stack(
-    ...characterTemplateSaved.map(item => element('div', {class: 'character-template-row'},
-      element('div', {class: 'character-template-check'},
-        element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
-        item.archetype ? pill(item.archetype) : null),
-      item.summary ? prose(item.summary) : null,
-      actions(button('删除', () => deleteCharacterTemplate(item.id), 'danger'))))));
+    muted('勾选「共享给全账号」后，其他账号也能在模板库和角色生成时使用；共享模板只有创建者能取消或删除。'),
+    ...characterTemplateSaved.map(item => {
+      const own = String(item.account_id) === String(account?.id);
+      return element('div', {class: 'character-template-row'},
+        element('div', {class: 'character-template-check'},
+          element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
+          item.archetype ? pill(item.archetype) : null,
+          item.is_shared ? pill('全账号共享') : null,
+          !own ? pill('他人共享') : null),
+        item.summary ? prose(item.summary) : null,
+        actions(
+          own ? element('label', {class: 'template-share'},
+            element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
+              change: () => void toggleCharacterTemplateShared(item)}),
+            '共享给全账号') : muted('来自其他账号的共享模板'),
+          own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null));
+    })));
 }
 
 function characterTemplateResultsPanel() {
@@ -3888,26 +3900,31 @@ async function characterTemplateDialog() {
   }
   openAction({
     title: '角色模板库',
-    description: '联网检索经典网文人物原型，保存后生成角色时会自动参考；只参考功能位、动机与成长弧线，不照搬姓名和原文。',
+    description: '输入具体角色名和作品名，抓取该角色在指定作品中的性格、经历、动机、冲突与成长弧线；同名角色按作品分开分析。生成原创角色时只参考人物构造，不照搬姓名和原文。',
     submit: '联网检索',
     pending: '正在联网检索并整理…',
     wide: true,
     fields: [
-      {name: 'query', label: '检索关键词', value: characterTemplateQuery || '经典网文 角色 原型 反派 成长', maxlength: 100},
+      {name: 'query', label: '角色名', value: characterTemplateQuery, maxlength: 80,
+        placeholder: '例如：萧炎'},
+      {name: 'work', label: '作品（可选）', value: characterTemplateWork, maxlength: 120,
+        placeholder: '例如：斗破苍穹；留空则按作品区分同名角色'},
       {name: 'genre', label: '题材（可选）', value: state.project?.genre || '', maxlength: 40},
     ],
     extra: stack(characterTemplateSavedPanel(), characterTemplateResultsPanel()),
     send: async data => {
       characterTemplateQuery = data.query;
+      characterTemplateWork = data.work || '';
       const result = await post('/character-templates/search', {
         query: data.query,
+        work: data.work || '',
         genre: data.genre || '',
         ...(state.modelChoice ? {model: state.modelChoice} : {}),
       });
       characterTemplateResults = result.templates || [];
       return {count: characterTemplateResults.length};
     },
-    success: receipt => `检索到 ${receipt.count} 个模板，请勾选后保存。`,
+    success: receipt => `检索到 ${receipt.count} 个角色分析，请勾选后保存。`,
     after: () => { void characterTemplateDialog(); },
   });
 }
@@ -3930,6 +3947,19 @@ async function saveSelectedCharacterTemplates() {
     await characterTemplateDialog();
   } catch (error) {
     notify(`模板保存失败：${error.message}`, 'error');
+  }
+}
+
+async function toggleCharacterTemplateShared(item) {
+  try {
+    const data = await api(`/character-templates/${item.id}`, {
+      method: 'PATCH', data: {shared: !item.is_shared},
+    });
+    notify(data.item?.is_shared ? '已共享给全账号。' : '已取消共享。');
+    await characterTemplateDialog();
+  } catch (error) {
+    notify(`共享设置失败：${error.message}`, 'error');
+    await characterTemplateDialog();
   }
 }
 
@@ -4233,9 +4263,9 @@ async function openWorkshop() {
     const plan = await api(`/creation-plans/projects/${state.project.id}`);
     const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
     state.creationPlan = plan;
-    const outlines = (state.outlines || []).length
-      ? state.outlines
-      : await api('/outlines', {filters: {project_id: state.project.id}}).then(page => page.items || []).catch(() => []);
+    const outlines = await api('/outlines', {filters: {project_id: state.project.id}})
+      .then(page => (page.items || []).filter(item => String(item.project_id) === String(state.project.id)))
+      .catch(() => []);
     state.creationMode = outlines.length ? 'continuation' : 'seed';
     state.creationContinuation = null;
     state.creationContinuationOptions = [];
@@ -7474,6 +7504,7 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 });
 $('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
+$('character-templates').onclick = () => void characterTemplateDialog();
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

@@ -3,8 +3,8 @@
 import json
 from datetime import datetime, timezone
 
-from sqlalchemy import (BigInteger, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text,
-                        UniqueConstraint, delete, insert, select)
+from sqlalchemy import (BigInteger, Boolean, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text,
+                        UniqueConstraint, delete, insert, or_, select, update)
 from sqlalchemy.dialects.mysql import BIGINT
 
 from api.database import transaction
@@ -32,6 +32,7 @@ character_template = Table(
     Column("tags", Text, nullable=False, default="[]"),
     Column("source_url", Text, nullable=False, default=""),
     Column("injected_count", Integer, nullable=False, default=0),
+    Column("is_shared", Boolean, nullable=False, default=False),
     Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
     UniqueConstraint("account_id", "name", "source", name="uk_character_template"),
 )
@@ -52,12 +53,15 @@ def _row(row) -> dict:
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
         "tags": _load_list(row["tags"]), "source_url": row["source_url"],
+        "account_id": row["account_id"], "is_shared": bool(row["is_shared"]),
         "created_at": row["created_at"].isoformat() if row["created_at"] else "",
     }
 
 
 def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
-    statement = select(character_template).where(character_template.c.account_id == account_id)
+    statement = select(character_template).where(or_(
+        character_template.c.account_id == account_id,
+        character_template.c.is_shared.is_(True)))
     query = (query or "").strip()
     if query:
         like = f"%{query}%"
@@ -121,3 +125,15 @@ def mark_injected(engine, account_id: int, ids: list[int]) -> None:
             character_template.c.account_id == account_id,
             character_template.c.id.in_(ids)).values(
             injected_count=character_template.c.injected_count + 1))
+
+
+def set_template_shared(engine, account_id: int, template_id: int, shared: bool) -> dict | None:
+    with transaction(engine) as connection:
+        result = connection.execute(update(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id).values(is_shared=bool(shared)))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(character_template).where(
+            character_template.c.id == template_id)).mappings().one()
+    return _row(row)

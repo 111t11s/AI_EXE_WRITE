@@ -126,10 +126,12 @@ SUPPORTING_CHARACTERS = WritingRole(
 
 CHARACTER_TEMPLATE_CURATOR = WritingRole(
     "网文角色模板整理师",
-    "根据 context.query、context.genre 与 context.search_results（网页标题、摘要、链接）整理 3—8 个经典网文角色原型模板。"
-    "只提炼人物原型、剧情职能、核心动机、关键冲突、成长弧线与读者记忆点，不要复制搜索结果或原文的长段落，不编造不存在于结果中的作品名。"
-    "name 写角色名或可识别的原型名；source 写真实作品名（能从结果确认时）；source_url 只能从搜索结果中选择。"
-    "同一作品同一人物只保留一条；优先选对后续原创有复用价值的模板，不要凑数。"
+    "根据 context.query（具体角色名）、context.work（指定作品，可为空）与 context.search_results（网页标题、摘要、链接）"
+    "整理该角色在作品中的 1—8 个分析模板，重点写清性格、关键经历、核心动机、冲突、成长弧线与读者记忆点。"
+    "如果用户指定了作品，只分析该作品中的这个角色；如果没有指定，按作品分开分析同名角色，绝不能把不同作品的同名角色合并。"
+    "source 必须写真实作品名；name 写角色名；archetype 写该角色在作品中的功能定位（如主角/反派/导师），不要写泛化类别。"
+    "summary 写性格与经历，不要只写原型标签；不要复制搜索结果或原文的长段落，不编造结果中没有的设定。"
+    "同一作品同一人物只保留一条；source_url 只能从搜索结果中选择。"
     "输出 CharacterTemplateList。",
     CharacterTemplateList, (),
 )

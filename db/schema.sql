@@ -572,6 +572,7 @@ CREATE TABLE IF NOT EXISTS app_character_template (
     tags TEXT NOT NULL COMMENT '标签 JSON',
     source_url TEXT NOT NULL COMMENT '检索来源链接',
     injected_count INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '注入生成次数',
+  is_shared TINYINT(1) NOT NULL DEFAULT 0 COMMENT '是否共享给全账号',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     UNIQUE KEY uk_character_template (account_id, name, source),

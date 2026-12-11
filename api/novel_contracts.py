@@ -96,7 +96,7 @@ CRUD_RESOURCES = (
     CrudResource("/character-relationships", "novel_character_relationship", "角色关系", schemas.CharacterRelationshipCreate,
                  owner="source_character_id", filters=("target_character_id",)),
     CrudResource("/outlines", "novel_outline", "小说大纲版本", schemas.OutlineCreate,
-                 owner="project_id", filters=("status",), order=("project_id", "version_no"), timestamps=CREATED),
+                 owner="project_id", filters=("project_id", "status"), order=("project_id", "version_no"), timestamps=CREATED),
     CrudResource("/outline-volumes", "novel_outline_volume", "大纲分卷", schemas.OutlineVolumeCreate,
                  owner="outline_id", order=("outline_id", "volume_number")),
     CrudResource("/plot-beats", "novel_plot_beat", "剧情节点", schemas.PlotBeatCreate,

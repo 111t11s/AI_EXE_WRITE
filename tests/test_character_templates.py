@@ -48,3 +48,28 @@ def test_character_template_prompt_marks_archetype_only():
     text = character_template_prompt([{"name": "沈青", "source": "测试书", "archetype": "反派",
                                        "summary": "冷静克制"}])
     assert "沈青" in text and "不要照搬姓名" in text
+
+
+def test_shared_character_template_visible_to_other_accounts(novel):
+    headers = novel["headers"]["writer"]
+    other = novel["headers"]["other"]
+    client = novel["client"]
+    candidate = CharacterTemplateDraft(
+        name="共享原型", source="测试书", archetype="盟友", summary="可以共享的模板。").model_dump()
+    saved = client.post("/api/v1/character-templates", json={"templates": [candidate]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = saved.json()["items"][0]
+    shared = client.patch(f"/api/v1/character-templates/{item['id']}", json={"shared": True}, headers=headers)
+    assert shared.status_code == 200, shared.text
+    assert shared.json()["item"]["is_shared"] is True
+
+    visible = client.get("/api/v1/character-templates", headers=other)
+    assert visible.status_code == 200
+    assert any(row["name"] == "共享原型" and row["is_shared"] for row in visible.json()["items"])
+    assert client.patch(f"/api/v1/character-templates/{item['id']}", json={"shared": False},
+                        headers=other).status_code == 404
+    assert client.delete(f"/api/v1/character-templates/{item['id']}", headers=other).status_code == 404
+
+    client.patch(f"/api/v1/character-templates/{item['id']}", json={"shared": False}, headers=headers)
+    hidden = client.get("/api/v1/character-templates", headers=other)
+    assert all(row["name"] != "共享原型" for row in hidden.json()["items"])
