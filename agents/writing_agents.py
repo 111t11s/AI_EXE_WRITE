@@ -24,7 +24,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList)
+    CreationContinuationOptionList, CharacterTemplateChatReply)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -122,6 +122,19 @@ SUPPORTING_CHARACTERS = WritingRole(
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
+)
+
+CHARACTER_TEMPLATE_CHAT = WritingRole(
+    "角色模板对话整理师",
+    "你在和用户围绕一个具体角色进行持续对话，目标是边聊边把角色整理成可保存的人物模板。"
+    "context.character、context.work 是用户指定的角色与作品，context.messages 是完整对话（最后一条通常是用户新补充的信息），"
+    "context.template 是上一轮已经整理出的模板，可能为空。"
+    "每轮先写 reply：用 1—3 句回应用户新增的信息，指出它让你确认或修正了哪一点，并可以追问一个最有价值的问题。"
+    "同时更新 template：name/source/category/archetype/summary/traits/motivation/conflict/arc/appeal/analysis 中已有把握的字段；"
+    "category 只能是「主角、反派、女主、配角、其他」，analysis 写 3—5 句判断依据。"
+    "只写你确有把握的公开设定，不编造原文或未公开细节；信息不足时保留已有字段，不要为了填满而编造。"
+    "输出 CharacterTemplateChatReply。",
+    CharacterTemplateChatReply, (),
 )
 
 CHARACTER_TEMPLATE_ANALYST = WritingRole(

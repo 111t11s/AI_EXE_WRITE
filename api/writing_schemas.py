@@ -668,6 +668,24 @@ class CharacterTemplateList(Generated):
     templates: list[CharacterTemplateDraft] = Field(default_factory=list, max_length=8)
 
 
+class CharacterTemplateChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=3000)
+
+
+class CharacterTemplateChatRequest(WritingInput):
+    character: str = Field(min_length=1, max_length=80)
+    work: str = Field(default="", max_length=120)
+    genre: str = Field(default="", max_length=40)
+    messages: list[CharacterTemplateChatMessage] = Field(min_length=1, max_length=24)
+    template: CharacterTemplateDraft | None = None
+
+
+class CharacterTemplateChatReply(Generated):
+    reply: str = Field(min_length=1, max_length=1500)
+    template: CharacterTemplateDraft | None = None
+
+
 class CharacterDraftList(Generated):
     characters: list[CharacterDraft] = Field(default_factory=list)
     new_factions: list[CharacterFactionDraft] = Field(default_factory=list, max_length=12)

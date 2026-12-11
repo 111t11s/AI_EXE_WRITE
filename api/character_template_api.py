@@ -8,7 +8,7 @@ from agents import writing_agents as agents
 from api.account_api import CurrentAccount
 from api.database import Database
 from api.novel_writing_api import generate
-from api.writing_schemas import CharacterTemplateDraft, WritingInput
+from api.writing_schemas import CharacterTemplateChatRequest, CharacterTemplateDraft, WritingInput
 from db import character_templates as template_db
 
 
@@ -48,6 +48,21 @@ async def analyze_character_template(payload: CharacterTemplateAnalyzeRequest,
     artifact = await generate(agents.CHARACTER_TEMPLATE_ANALYST, context, payload)
     return {"character": payload.character.strip(),
             "templates": [item.model_dump() for item in artifact.templates]}
+
+
+@router.post("/chat", summary="通过持续对话整理角色模板")
+async def chat_character_template(payload: CharacterTemplateChatRequest,
+                                  account: CurrentAccount, engine: Database):
+    context = {
+        "character": payload.character.strip(),
+        "work": payload.work.strip(),
+        "genre": payload.genre.strip(),
+        "messages": [message.model_dump() for message in payload.messages],
+        "template": payload.template.model_dump() if payload.template else None,
+    }
+    artifact = await generate(agents.CHARACTER_TEMPLATE_CHAT, context, payload)
+    return {"reply": artifact.reply,
+            "template": artifact.template.model_dump() if artifact.template else None}
 
 
 @router.post("", summary="保存选中的角色模板")

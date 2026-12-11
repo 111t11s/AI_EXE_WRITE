@@ -3864,6 +3864,9 @@ let characterTemplateSharedFilter = 'all';
 let characterTemplateCategoryFilter = 'all';
 let characterTemplatePage = 1;
 let characterTemplateExpanded = '';
+let characterTemplateChat = [];
+let characterTemplateChatDraft = null;
+let characterTemplateChatBusy = false;
 const characterTemplatePageSize = 6;
 const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
 
@@ -3942,7 +3945,6 @@ function characterTemplateFilters() {
 }
 
 function characterTemplateSavedPanel() {
-  if (!characterTemplateSaved.length) return panel('已保存模板', muted('模板库还是空的。分析角色并保存后，生成角色时会自动参考。'));
   const filtered = characterTemplateSaved.filter(item => {
     if (characterTemplateSharedFilter === 'shared' && !item.is_shared) return false;
     if (characterTemplateSharedFilter === 'private' && item.is_shared) return false;
@@ -3952,15 +3954,17 @@ function characterTemplateSavedPanel() {
   characterTemplatePage = Math.min(Math.max(1, characterTemplatePage), pages);
   const rows = filtered.slice((characterTemplatePage - 1) * characterTemplatePageSize,
     characterTemplatePage * characterTemplatePageSize);
-  return panel(`已保存模板（${filtered.length}）`, stack(
+  return panel('角色模板库', stack(
     characterTemplateFilters(),
     rows.length ? element('div', {class: 'character-template-cards'}, ...rows.map(item => characterTemplateCard(item, 0)))
-      : muted('没有符合筛选条件的模板。'),
+      : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
     pages > 1 ? element('div', {class: 'template-pager'},
       button('上一页', () => { characterTemplatePage -= 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage <= 1),
       muted(`第 ${characterTemplatePage} / ${pages} 页`),
       button('下一页', () => { characterTemplatePage += 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage >= pages)) : null,
-    muted('每页 6 张；点击卡片查看完整人物构造、分析思路，并管理共享。')));
+    muted('每页 6 张；点击卡片查看完整人物构造、分析思路，并管理共享。')),
+    `已保存 ${filtered.length} 张 · 每页 6 张`,
+    actions(button('＋ 新增角色模板', startCharacterTemplateChat, 'primary')));
 }
 
 function characterTemplateCreatePanel() {
@@ -3973,7 +3977,7 @@ function characterTemplateCreatePanel() {
   const genre = element('input', {id: 'template-genre', maxlength: 40,
     value: characterTemplateGenre || state.project?.genre || '', placeholder: '例如：东方玄幻'});
   genre.addEventListener('input', () => { characterTemplateGenre = genre.value; });
-  return panel('新增角色模板', stack(
+  return element('div', {class: 'template-create-wrap'}, panel('新增角色模板', stack(
     muted('经典角色分析智能体根据作品公开设定，总结角色的性格、关键经历、动机、冲突与成长弧线；同名角色按作品区分。'),
     element('div', {class: 'template-query-grid'},
       element('label', {class: 'control'}, '角色名', character),
@@ -3981,21 +3985,132 @@ function characterTemplateCreatePanel() {
       element('label', {class: 'control'}, '题材（可选）', genre)),
     actions(button(characterTemplateAnalyzing ? '正在分析…' : '分析人物构造',
       () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
-    button('取消', () => { characterTemplateCreating = false; render(); }, 'secondary'))));
+    button('取消', () => { characterTemplateCreating = false; render(); }, 'secondary')))));
+}
+
+function characterTemplateChatScroll() {
+  requestAnimationFrame(() => {
+    const box = $('template-chat-messages');
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+
+function characterTemplateLiveSummary() {
+  const draft = characterTemplateChatDraft;
+  if (!draft) return stack(
+    muted('还没有足够信息。左侧继续描述角色，右侧会实时生成人物总结。'),
+    element('div', {class: 'template-summary-empty'}, '等待角色信息'));
+  return stack(
+    element('div', {class: 'hero-meta'},
+      pill('总结完成'),
+      draft.category ? pill(draft.category) : null,
+      draft.source ? pill(draft.source) : null),
+    element('h3', {class: 'template-summary-name'}, draft.name || '未命名角色'),
+    draft.summary ? prose(draft.summary) : muted('等待补充角色经历与性格。'),
+    draft.traits?.length ? element('div', {class: 'template-meta'}, ...draft.traits.map(trait => pill(trait))) : null,
+    draft.motivation ? muted(`核心动机：${draft.motivation}`) : null,
+    draft.conflict ? muted(`主要冲突：${draft.conflict}`) : null,
+    draft.arc ? muted(`成长弧线：${draft.arc}`) : null,
+    draft.appeal ? muted(`记忆点：${draft.appeal}`) : null,
+    draft.analysis ? element('details', {class: 'template-analysis', open: true},
+      element('summary', {}, '分析思路'), prose(draft.analysis)) : null,
+    actions(button('保存为角色模板', () => void saveCharacterTemplateDraft(), 'primary')));
+}
+
+function characterTemplateCreateView() {
+  const character = element('input', {id: 'template-chat-character', maxlength: 80,
+    value: characterTemplateQuery, placeholder: '角色名，例如：萧炎'});
+  character.addEventListener('input', () => { characterTemplateQuery = character.value; });
+  const work = element('input', {id: 'template-chat-work', maxlength: 120,
+    value: characterTemplateWork, placeholder: '作品，例如：斗破苍穹'});
+  work.addEventListener('input', () => { characterTemplateWork = work.value; });
+  const messages = element('div', {class: 'template-chat-messages', id: 'template-chat-messages'},
+    ...characterTemplateChat.map(message => element('div', {class: `template-message ${message.role}`},
+      element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '分析智能体'),
+      prose(message.content))));
+  const input = element('textarea', {id: 'template-chat-input', rows: 3, maxlength: 3000,
+    placeholder: '继续补充：你想让我重点分析他的哪段经历、性格矛盾或人物关系？'});
+  const composer = element('form', {class: 'template-chat-composer',
+    submit: async event => { event.preventDefault(); await sendCharacterTemplateChat(); }},
+    input,
+    element('button', {type: 'submit', class: 'button primary', disabled: characterTemplateChatBusy},
+      characterTemplateChatBusy ? '正在整理…' : '发送并更新总结'));
+  return element('div', {class: 'template-workshop'}, stack(
+    element('section', {class: 'panel template-create-head'},
+      element('div', {}, element('h2', {}, '新增角色模板'),
+        muted('左侧持续对话，右侧实时整理；每次补充都会更新人物总结。')),
+      actions(button('返回模板库', () => { characterTemplateCreating = false; render(); }, 'secondary'),
+        button('清空重来', () => { characterTemplateChat = []; characterTemplateChatDraft = null; startCharacterTemplateChat(); }, 'secondary'))),
+    element('div', {class: 'template-split'},
+      panel('对话历史', stack(
+        element('div', {class: 'template-chat-identity'},
+          element('label', {class: 'control'}, '角色', character),
+          element('label', {class: 'control'}, '作品', work)),
+        messages,
+        composer)),
+      panel('实时总结', characterTemplateLiveSummary()))));
+}
+
+function startCharacterTemplateChat() {
+  characterTemplateCreating = true;
+  if (!characterTemplateChat.length) {
+    characterTemplateChat = [{role: 'assistant',
+      content: '请先填写角色名和作品，然后告诉我你想重点了解的部分。我会边聊边在右侧整理性格、经历、动机、冲突和成长弧线。'}];
+  }
+  render();
+  characterTemplateChatScroll();
+}
+
+async function sendCharacterTemplateChat() {
+  if (characterTemplateChatBusy) return;
+  const text = $('template-chat-input')?.value.trim() || '';
+  if (!text) { notify('请先输入要补充的信息。', 'error'); return; }
+  characterTemplateQuery = $('template-chat-character')?.value.trim() || characterTemplateQuery;
+  characterTemplateWork = $('template-chat-work')?.value.trim() || characterTemplateWork;
+  if (!characterTemplateQuery) { notify('请先填写角色名。', 'error'); return; }
+  characterTemplateChat.push({role: 'user', content: text});
+  characterTemplateChatBusy = true;
+  render();
+  characterTemplateChatScroll();
+  try {
+    const result = await post('/character-templates/chat', {
+      character: characterTemplateQuery,
+      work: characterTemplateWork,
+      genre: characterTemplateGenre || state.project?.genre || '',
+      messages: characterTemplateChat,
+      template: characterTemplateChatDraft,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    characterTemplateChat.push({role: 'assistant', content: result.reply});
+    if (result.template) characterTemplateChatDraft = result.template;
+  } catch (error) {
+    notify(`角色整理失败：${error.message}`, 'error');
+  } finally {
+    characterTemplateChatBusy = false;
+    render();
+    characterTemplateChatScroll();
+  }
+}
+
+async function saveCharacterTemplateDraft() {
+  if (!characterTemplateChatDraft) { notify('还没有可保存的总结。', 'error'); return; }
+  try {
+    const data = await post('/character-templates', {templates: [characterTemplateChatDraft]});
+    characterTemplateSaved = data.items || [];
+    characterTemplateCreating = false;
+    characterTemplateChat = [];
+    characterTemplateChatDraft = null;
+    characterTemplatePage = 1;
+    notify('角色模板已保存。');
+    render();
+  } catch (error) {
+    notify(`模板保存失败：${error.message}`, 'error');
+  }
 }
 
 function characterTemplateView() {
+  if (characterTemplateCreating) return characterTemplateCreateView();
   return element('div', {class: 'template-workshop'}, stack(
-    element('section', {class: 'panel template-toolbar'},
-      element('div', {}, element('h2', {}, '角色模板库'),
-        muted('按角色名与作品分析人物构造；点击卡片查看全部信息。')),
-      actions(button(characterTemplateCreating ? '收起新增' : '＋ 新增角色模板', () => {
-        characterTemplateCreating = !characterTemplateCreating;
-        render();
-      }, 'primary'))),
-    characterTemplateCreating ? characterTemplateCreatePanel() : null,
-    characterTemplateAnalyzing ? panel('分析中', muted('智能体正在整理角色经历、性格与成长弧线…')) : null,
-    characterTemplateResultsPanel(),
     characterTemplateSavedPanel()));
 }
 

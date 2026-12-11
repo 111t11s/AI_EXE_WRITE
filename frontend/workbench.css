@@ -1068,3 +1068,25 @@ hr,.details details{border-color:var(--line)}
 .template-pager{display:flex;align-items:center;justify-content:center;gap:12px;padding-top:4px}
 @media(max-width:1100px){.character-template-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.character-template-card[aria-expanded=true]{grid-column:span 2}}
 @media(max-width:700px){.template-toolbar{align-items:stretch;flex-direction:column}.character-template-cards{grid-template-columns:1fr}.character-template-card[aria-expanded=true]{grid-column:span 1}}
+
+/* 新增只占右上角，模板卡片铺满信息栏 */
+.template-create-wrap{max-width:760px;margin-left:auto}
+.character-template-cards{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+@media(max-width:700px){.template-create-wrap{max-width:none}}
+
+/* 新增角色模板：左对话、右实时总结 */
+.template-create-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.template-create-head h2{font-family:var(--font-display);font-size:1.35rem;margin-bottom:4px}
+.template-split{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+.template-chat-identity{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.template-chat-messages{display:grid;gap:10px;max-height:calc(100dvh - 430px);min-height:180px;overflow-y:auto;padding:4px;scrollbar-gutter:stable}
+.template-message{max-width:92%;padding:10px 12px;border-radius:10px;background:#f7f4ec;border:1px solid var(--line)}
+.template-message.user{margin-left:auto;background:var(--accent-soft);border-color:#c3d2dc}
+.template-message-role{display:block;margin-bottom:3px;color:var(--muted);font-size:.72rem}
+.template-message p{margin:0;font-size:.84rem;line-height:1.7}
+.template-chat-composer{display:grid;gap:8px;border-top:1px solid var(--line);padding-top:10px}
+.template-chat-composer textarea{width:100%;resize:vertical}
+.template-summary-name{font-family:var(--font-display);font-size:1.3rem;margin:0}
+.template-summary-empty{display:grid;place-items:center;min-height:180px;color:var(--muted);border:1px dashed var(--line);border-radius:var(--radius-md);font-size:.85rem}
+@media(max-width:900px){.template-split{grid-template-columns:1fr}.template-chat-messages{max-height:320px}}
+@media(max-width:700px){.template-chat-identity{grid-template-columns:1fr}.template-create-head{align-items:stretch;flex-direction:column}}

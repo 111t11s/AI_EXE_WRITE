@@ -1,7 +1,7 @@
 """角色模板库：联网检索、保存、列表与删除。"""
 
 from agents import writing_agents as agents
-from api.writing_schemas import CharacterTemplateDraft, CharacterTemplateList
+from api.writing_schemas import CharacterTemplateChatReply, CharacterTemplateDraft, CharacterTemplateList
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -73,3 +73,28 @@ def test_shared_character_template_visible_to_other_accounts(novel):
     client.patch(f"/api/v1/character-templates/{item['id']}", json={"shared": False}, headers=headers)
     hidden = client.get("/api/v1/character-templates", headers=other)
     assert all(row["name"] != "共享原型" for row in hidden.json()["items"])
+
+
+def test_character_template_chat_updates_live_summary(novel, monkeypatch):
+    used = {}
+
+    def fake_generate(role, context, profile=None):
+        used.update(context)
+        return CharacterTemplateChatReply(
+            reply="你补充的三年之约能解释他的隐忍，我把它写进经历与动机。",
+            template=CharacterTemplateDraft(
+                name="萧炎", source="斗破苍穹", category="主角", archetype="主角",
+                summary="从天才跌落，在三年之约与持续修炼中重建尊严。",
+                traits=["坚韧", "重情"], motivation="证明自己并守护重要的人",
+                conflict="与宗门和强权对抗", arc="从被退婚的少年到炎帝",
+                appeal="逆境翻盘", analysis="从三年之约和越级战斗可以推出他的隐忍与重情。"))
+
+    monkeypatch.setattr(agents, "generate", fake_generate)
+    response = novel["client"].post(
+        "/api/v1/character-templates/chat",
+        json={"character": "萧炎", "work": "斗破苍穹",
+              "messages": [{"role": "user", "content": "重点分析三年之约"}]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["template"]["name"] == "萧炎"
+    assert used["messages"][-1]["content"] == "重点分析三年之约"
