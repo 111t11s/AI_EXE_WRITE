@@ -31,6 +31,7 @@ character_template = Table(
     Column("appeal", Text, nullable=False, default=""),
     Column("tags", Text, nullable=False, default="[]"),
     Column("source_url", Text, nullable=False, default=""),
+    Column("analysis", Text, nullable=False, default=""),
     Column("injected_count", Integer, nullable=False, default=0),
     Column("is_shared", Boolean, nullable=False, default=False),
     Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
@@ -53,6 +54,7 @@ def _row(row) -> dict:
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
         "tags": _load_list(row["tags"]), "source_url": row["source_url"],
+        "analysis": row["analysis"],
         "account_id": row["account_id"], "is_shared": bool(row["is_shared"]),
         "created_at": row["created_at"].isoformat() if row["created_at"] else "",
     }
@@ -97,6 +99,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]
                 "appeal": str(item.get("appeal") or "").strip(),
                 "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
                 "source_url": str(item.get("source_url") or "").strip(),
+                "analysis": str(item.get("analysis") or "").strip(),
             }
             if existing is None:
                 template_id = connection.execute(insert(character_template).values(

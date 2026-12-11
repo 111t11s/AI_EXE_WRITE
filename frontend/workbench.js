@@ -355,7 +355,7 @@ async function deleteJobs(ids) {
 
 // 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
 const topNavSections = [['library', 'open-library'], ['files', 'open-trends'],
-  ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
+  ['templates', 'character-templates'], ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
 const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
 
 function activeSection() {
@@ -363,6 +363,7 @@ function activeSection() {
   if (['trends', 'document-report', 'setting-report'].includes(screen)) return 'files';
     if (['tasks', 'progress'].includes(screen)) return 'tasks';
   if (screen === 'approvals') return 'approvals';
+  if (screen === 'templates') return 'templates';
   // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
   return 'library';
 }
@@ -457,9 +458,9 @@ function renderSectionMenu() {
   const section = activeSection();
   const onShelf = section === 'library';
   // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
-  nav.hidden = onShelf;
+  nav.hidden = onShelf || section === 'templates';
   $('library-block').hidden = !onShelf;
-  if (onShelf) {
+  if (onShelf || section === 'templates') {
     nav.replaceChildren();
     return;
   }
@@ -3095,11 +3096,11 @@ function render() {
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
-  $('topline-title').textContent = state.screen === 'project' ?
+  $('topline-title').textContent = state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
   // 快捷入口只对打开的作品有意义，书架页隐藏。
-  $('workspace').querySelector('.topline-quick').hidden = state.screen === 'project' && !state.project;
+  $('workspace').querySelector('.topline-quick').hidden = !(state.screen === 'project' && state.project);
   document.querySelectorAll('[data-quick-tab]').forEach(item => {
     item.setAttribute('aria-current', state.screen === 'project' && state.tab === item.dataset.quickTab ? 'page' : 'false');
   });
@@ -3135,6 +3136,10 @@ function render() {
   }
   if (state.screen === 'setting-report') {
     view.replaceChildren(settingReportView());
+    return;
+  }
+  if (state.screen === 'templates') {
+    view.replaceChildren(characterTemplateView());
     return;
   }
   if (state.screen === 'project' && state.tab === 'workshop') {
@@ -3851,82 +3856,139 @@ let characterTemplateResults = [];
 let characterTemplateSaved = [];
 let characterTemplateQuery = '';
 let characterTemplateWork = '';
+let characterTemplateGenre = '';
+let characterTemplateAnalyzing = false;
+let characterTemplateAnalyzed = false;
+
+function characterTemplateAnalysis(item) {
+  const analysis = String(item.analysis || '').trim();
+  if (!analysis) return null;
+  return element('details', {class: 'template-analysis'},
+    element('summary', {}, '分析思路'), prose(analysis));
+}
 
 function characterTemplateSavedPanel() {
-  if (!characterTemplateSaved.length) return muted('模板库还是空的。检索并保存后，生成角色时会自动参考。');
+  if (!characterTemplateSaved.length) return panel('已保存模板', muted('模板库还是空的。分析角色并保存后，生成角色时会自动参考。'));
   return panel(`已保存模板（${characterTemplateSaved.length}）`, stack(
     muted('勾选「共享给全账号」后，其他账号也能在模板库和角色生成时使用；共享模板只有创建者能取消或删除。'),
-    ...characterTemplateSaved.map(item => {
+    element('div', {class: 'character-template-cards'}, ...characterTemplateSaved.map(item => {
       const own = String(item.account_id) === String(account?.id);
-      return element('div', {class: 'character-template-row'},
-        element('div', {class: 'character-template-check'},
-          element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
-          item.archetype ? pill(item.archetype) : null,
-          item.is_shared ? pill('全账号共享') : null,
-          !own ? pill('他人共享') : null),
+      return element('article', {class: 'character-template-card'},
+        element('header', {class: 'character-template-head'},
+          element('div', {class: 'character-template-title'},
+            element('strong', {}, item.name),
+            item.source ? element('span', {class: 'template-source'}, item.source) : null),
+          element('div', {class: 'hero-meta'},
+            item.archetype ? pill(item.archetype) : null,
+            item.is_shared ? pill('全账号共享') : null,
+            !own ? pill('他人共享') : null)),
         item.summary ? prose(item.summary) : null,
-        actions(
+        characterTemplateAnalysis(item),
+        element('div', {class: 'template-meta'},
+          ...(item.traits || []).map(trait => pill(trait)),
+          item.arc ? muted(`弧线：${item.arc}`) : null),
+        element('footer', {class: 'character-template-foot'},
           own ? element('label', {class: 'template-share'},
             element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
               change: () => void toggleCharacterTemplateShared(item)}),
             '共享给全账号') : muted('来自其他账号的共享模板'),
           own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null));
-    })));
+    }))));
 }
 
 function characterTemplateResultsPanel() {
-  if (!characterTemplateResults.length) return muted('没有检索结果。');
-  return panel('检索结果', stack(
-    ...characterTemplateResults.map((item, index) => element('label', {class: 'character-template-row'},
-      element('div', {class: 'character-template-check'},
-        element('input', {type: 'checkbox', checked: true, 'data-template-index': String(index)}),
-        element('strong', {}, `${item.name}${item.source ? ` · ${item.source}` : ''}`),
-        item.archetype ? pill(item.archetype) : null),
-      item.summary ? prose(item.summary) : null,
-      item.arc ? muted(`弧线：${item.arc}`) : null,
-      item.source_url ? muted(item.source_url) : null)),
-    actions(button('保存选中模板', saveSelectedCharacterTemplates, 'primary'))));
+  if (!characterTemplateResults.length) {
+    return characterTemplateAnalyzed ? panel('分析结果', muted('没有识别到角色。请补充作品名，或换一个角色再试。')) : null;
+  }
+  return panel(`分析结果（${characterTemplateResults.length}）`, stack(
+    muted('勾选要保存的角色版本；每张卡片都保留了分析思路，保存后仍可查看。'),
+    element('div', {class: 'character-template-cards'}, ...characterTemplateResults.map((item, index) =>
+      element('article', {class: 'character-template-card'},
+        element('header', {class: 'character-template-head'},
+          element('label', {class: 'template-select'},
+            element('input', {type: 'checkbox', checked: true, 'data-template-index': String(index)}),
+            element('strong', {}, item.name)),
+          element('div', {class: 'hero-meta'},
+            item.source ? pill(item.source) : null,
+            item.archetype ? pill(item.archetype) : null)),
+        item.summary ? prose(item.summary) : null,
+        characterTemplateAnalysis(item),
+        element('div', {class: 'template-meta'},
+          ...(item.traits || []).map(trait => pill(trait)),
+          item.arc ? muted(`弧线：${item.arc}`) : null)))),
+    actions(button('保存选中模板', () => void saveSelectedCharacterTemplates(), 'primary'))));
 }
 
-async function characterTemplateDialog() {
-  setBusy('正在读取角色模板…');
+function characterTemplateView() {
+  const character = element('input', {id: 'template-character', maxlength: 80, value: characterTemplateQuery,
+    placeholder: '例如：萧炎'});
+  character.addEventListener('input', () => { characterTemplateQuery = character.value; });
+  const work = element('input', {id: 'template-work', maxlength: 120, value: characterTemplateWork,
+    placeholder: '例如：斗破苍穹；留空则按作品区分同名角色'});
+  work.addEventListener('input', () => { characterTemplateWork = work.value; });
+  const genre = element('input', {id: 'template-genre', maxlength: 40,
+    value: characterTemplateGenre || state.project?.genre || '', placeholder: '例如：东方玄幻'});
+  genre.addEventListener('input', () => { characterTemplateGenre = genre.value; });
+  return element('div', {class: 'template-workshop'}, stack(
+    panel('角色模板库', stack(
+      muted('经典角色分析智能体直接根据模型对作品公开设定的理解，总结角色的性格、关键经历、动机、冲突与成长弧线；同名角色按作品区分，不联网抓取网页。'),
+      element('div', {class: 'template-query-grid'},
+        element('label', {class: 'control'}, '角色名', character),
+        element('label', {class: 'control'}, '作品（可选）', work),
+        element('label', {class: 'control'}, '题材（可选）', genre)),
+      actions(button(characterTemplateAnalyzing ? '正在分析…' : '分析人物构造',
+        () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
+      button('刷新模板库', () => void loadCharacterTemplates(), 'secondary', characterTemplateAnalyzing)))),
+    characterTemplateAnalyzing ? panel('分析中', muted('智能体正在整理角色经历、性格与成长弧线…')) : null,
+    characterTemplateResultsPanel(),
+    characterTemplateSavedPanel()));
+}
+
+async function loadCharacterTemplates() {
   try {
     const data = await api('/character-templates', {filters: {limit: 200}});
     characterTemplateSaved = data.items || [];
   } catch (error) {
     characterTemplateSaved = [];
-  } finally {
-    setBusy();
   }
-  openAction({
-    title: '角色模板库',
-    description: '输入具体角色名和作品名，抓取该角色在指定作品中的性格、经历、动机、冲突与成长弧线；同名角色按作品分开分析。生成原创角色时只参考人物构造，不照搬姓名和原文。',
-    submit: '联网检索',
-    pending: '正在联网检索并整理…',
-    wide: true,
-    fields: [
-      {name: 'query', label: '角色名', value: characterTemplateQuery, maxlength: 80,
-        placeholder: '例如：萧炎'},
-      {name: 'work', label: '作品（可选）', value: characterTemplateWork, maxlength: 120,
-        placeholder: '例如：斗破苍穹；留空则按作品区分同名角色'},
-      {name: 'genre', label: '题材（可选）', value: state.project?.genre || '', maxlength: 40},
-    ],
-    extra: stack(characterTemplateSavedPanel(), characterTemplateResultsPanel()),
-    send: async data => {
-      characterTemplateQuery = data.query;
-      characterTemplateWork = data.work || '';
-      const result = await post('/character-templates/search', {
-        query: data.query,
-        work: data.work || '',
-        genre: data.genre || '',
-        ...(state.modelChoice ? {model: state.modelChoice} : {}),
-      });
-      characterTemplateResults = result.templates || [];
-      return {count: characterTemplateResults.length};
-    },
-    success: receipt => `检索到 ${receipt.count} 个角色分析，请勾选后保存。`,
-    after: () => { void characterTemplateDialog(); },
-  });
+  if (state.screen === 'templates') render();
+}
+
+function openCharacterTemplateLibrary() {
+  if (!account) return;
+  state.screen = 'templates';
+  state.projectError = null;
+  render();
+  void loadCharacterTemplates();
+}
+
+async function analyzeCharacterTemplates() {
+  if (characterTemplateAnalyzing) return;
+  const character = $('template-character')?.value.trim() || '';
+  if (!character) { notify('请先填写角色名。', 'error'); return; }
+  characterTemplateQuery = character;
+  characterTemplateWork = $('template-work')?.value.trim() || '';
+  characterTemplateGenre = $('template-genre')?.value.trim() || '';
+  characterTemplateAnalyzing = true;
+  characterTemplateAnalyzed = false;
+  characterTemplateResults = [];
+  render();
+  try {
+    const result = await post('/character-templates/analyze', {
+      character: characterTemplateQuery,
+      work: characterTemplateWork,
+      genre: characterTemplateGenre,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    characterTemplateResults = result.templates || [];
+    characterTemplateAnalyzed = true;
+    notify(characterTemplateResults.length ? `分析了 ${characterTemplateResults.length} 个角色版本。` : '没有识别到该角色。', characterTemplateResults.length ? '' : 'error');
+  } catch (error) {
+    notify(`人物分析失败：${error.message}`, 'error');
+  } finally {
+    characterTemplateAnalyzing = false;
+    render();
+  }
 }
 
 async function saveSelectedCharacterTemplates() {
@@ -3943,8 +4005,9 @@ async function saveSelectedCharacterTemplates() {
     const data = await post('/character-templates', {templates: selected});
     characterTemplateSaved = data.items || [];
     characterTemplateResults = [];
+    characterTemplateAnalyzed = false;
     notify(`已保存 ${selected.length} 个角色模板。`);
-    await characterTemplateDialog();
+    render();
   } catch (error) {
     notify(`模板保存失败：${error.message}`, 'error');
   }
@@ -3956,10 +4019,10 @@ async function toggleCharacterTemplateShared(item) {
       method: 'PATCH', data: {shared: !item.is_shared},
     });
     notify(data.item?.is_shared ? '已共享给全账号。' : '已取消共享。');
-    await characterTemplateDialog();
+    await loadCharacterTemplates();
   } catch (error) {
     notify(`共享设置失败：${error.message}`, 'error');
-    await characterTemplateDialog();
+    await loadCharacterTemplates();
   }
 }
 
@@ -3968,7 +4031,7 @@ async function deleteCharacterTemplate(id) {
   try {
     await api(`/character-templates/${id}`, {method: 'DELETE'});
     notify('角色模板已删除。');
-    await characterTemplateDialog();
+    await loadCharacterTemplates();
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
   }
@@ -3988,7 +4051,7 @@ function characterView() {
       mutationButton('重新生成角色档案', characterRegeneratePicker, 'secondary', state.busy || !(state.characters || []).length),
       mutationButton('新增角色关系', () => characterRelationshipDialog(), 'secondary', state.busy || (state.characters || []).length < 2),
       mutationButton('新建势力', createFactionDialog, 'secondary', state.busy || state.worlds.length !== 1),
-      button('角色模板库', characterTemplateDialog, 'secondary', state.busy),
+      button('角色模板库', openCharacterTemplateLibrary, 'secondary', state.busy),
       button('刷新角色', loadCharacters, 'secondary', state.characterLoading)),
     muted('正文生成和重写只保存正文；批量生成会在全部章节完成后统一分析人物进展。也可打开已保存章节单独分析；手动修改正文会清除该章旧进展，需重新分析。'),
     state.worlds.length !== 1 ? muted('请先设置唯一的当前世界观。') : null,
@@ -7504,7 +7567,7 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 });
 $('open-library').onclick = openLibrary;
 $('open-trends').onclick = openTrends;
-$('character-templates').onclick = () => void characterTemplateDialog();
+$('character-templates').onclick = openCharacterTemplateLibrary;
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

@@ -1021,3 +1021,31 @@ hr,.details details{border-color:var(--line)}
   .seed-card-foot .button{flex:1}
 }
 .template-share{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:.78rem;white-space:nowrap}
+
+/* 角色模板库：卡片页，不用弹窗 */
+.template-workshop{max-width:1080px;margin:0 auto}
+.template-query-grid{display:grid;grid-template-columns:minmax(180px,1fr) minmax(220px,1.3fr) minmax(150px,.8fr);gap:12px}
+.character-template-cards{display:grid;gap:12px}
+.character-template-card{
+  display:grid;
+  gap:10px;
+  padding:16px 18px;
+  border:1px solid var(--line);
+  border-radius:var(--radius-md);
+  background:var(--surface);
+}
+.character-template-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.character-template-title{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.character-template-title strong{font-family:var(--font-display);font-size:1.08rem;color:#1d252b}
+.template-source{color:var(--muted);font-size:.82rem}
+.template-select{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.template-select strong{font-family:var(--font-display);font-size:1.08rem}
+.template-meta{display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:var(--muted);font-size:.8rem}
+.template-analysis{border-left:3px solid #b9cbd9;background:var(--accent-soft);border-radius:0 8px 8px 0;padding:8px 12px}
+.template-analysis summary{cursor:pointer;color:var(--accent-strong);font-size:.82rem;font-weight:600}
+.template-analysis p{margin:8px 0 0;font-size:.84rem;line-height:1.7;color:#3f4a52}
+.character-template-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:720px){
+  .template-query-grid{grid-template-columns:1fr}
+  .character-template-card{padding:14px}
+}

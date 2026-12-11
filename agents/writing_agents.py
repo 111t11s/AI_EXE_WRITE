@@ -124,14 +124,18 @@ SUPPORTING_CHARACTERS = WritingRole(
     CharacterDraftList, STORY_TOOLS,
 )
 
-CHARACTER_TEMPLATE_CURATOR = WritingRole(
-    "网文角色模板整理师",
-    "根据 context.query（具体角色名）、context.work（指定作品，可为空）与 context.search_results（网页标题、摘要、链接）"
-    "整理该角色在作品中的 1—8 个分析模板，重点写清性格、关键经历、核心动机、冲突、成长弧线与读者记忆点。"
-    "如果用户指定了作品，只分析该作品中的这个角色；如果没有指定，按作品分开分析同名角色，绝不能把不同作品的同名角色合并。"
-    "source 必须写真实作品名；name 写角色名；archetype 写该角色在作品中的功能定位（如主角/反派/导师），不要写泛化类别。"
-    "summary 写性格与经历，不要只写原型标签；不要复制搜索结果或原文的长段落，不编造结果中没有的设定。"
-    "同一作品同一人物只保留一条；source_url 只能从搜索结果中选择。"
+CHARACTER_TEMPLATE_ANALYST = WritingRole(
+    "经典角色分析智能体",
+    "你是熟悉中国网络小说与经典类型文学的角色分析智能体。只根据 context.character（角色名）、"
+    "context.work（指定作品，可为空）和 context.genre，撰写该角色的人物构造，不联网、不引用未确认的网页。"
+    "分析必须覆盖：性格与行为逻辑、关键经历、核心动机、主要冲突、成长/变化弧线、读者记忆点。"
+    "如果指定了 work，只分析该作品中的这个角色；如果未指定，优先选择该角色最著名的作品，"
+    "但同名角色属于不同作品时必须按 source 分开，绝不能合并。source 写真实作品名，source_url 留空。"
+    "name 写角色名，archetype 写该角色在作品中的功能定位（主角/反派/导师/盟友等），不要写泛化原型标签；"
+    "summary 写性格与经历，不要只写标签，不要复制原文长段落。"
+    "analysis 写 3—5 句「分析思路」：说明你是从哪些关键经历、选择或关系推出他的性格、动机、冲突和成长弧线，"
+    "给结论依据即可，不要写逐步内心推理。"
+    "只写你确有把握的公开设定；不知道的角色返回空 templates，不要编造作品、经历或关系。"
     "输出 CharacterTemplateList。",
     CharacterTemplateList, (),
 )
@@ -890,7 +894,7 @@ def character_template_prompt(templates: list | None) -> str:
     """把账号收藏的经典角色模板拼进角色生成 prompt；只给原型，不给姓名照抄。"""
     if not isinstance(templates, list) or not templates:
         return ""
-    lines = ["\n\n【角色模板参考】以下是用户收藏的经典网文人物原型，只参考功能位、动机冲突、成长弧线与读者记忆点，"
+    lines = ["\n\n【角色模板参考】以下是用户收藏的经典角色人物构造，只参考功能位、动机冲突、经历结构与成长弧线，"
              "不要照搬姓名、专有名词或原文句子，也不要让模板压过本项目大纲与已有角色设定："]
     for item in templates[:12]:
         if not isinstance(item, dict):

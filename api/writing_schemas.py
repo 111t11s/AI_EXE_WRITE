@@ -660,10 +660,11 @@ class CharacterTemplateDraft(Generated):
     appeal: str = Field(default="", max_length=400)
     tags: list[str] = Field(default_factory=list, max_length=8)
     source_url: str = Field(default="", max_length=500)
+    analysis: str = Field(default="", max_length=2000)
 
 
 class CharacterTemplateList(Generated):
-    templates: list[CharacterTemplateDraft] = Field(min_length=1, max_length=8)
+    templates: list[CharacterTemplateDraft] = Field(default_factory=list, max_length=8)
 
 
 class CharacterDraftList(Generated):

@@ -1,11 +1,10 @@
-"""账号级角色模板库：联网检索、保存、删除，供角色生成参考。"""
+"""账号级角色模板库：由经典角色分析智能体生成人物构造，保存、共享、删除。"""
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
-from agents.web_search import WebSearchError, search_web
 from api.account_api import CurrentAccount
 from api.database import Database
 from api.novel_writing_api import generate
@@ -16,8 +15,8 @@ from db import character_templates as template_db
 router = APIRouter(prefix="/character-templates", tags=["角色模板库"])
 
 
-class CharacterTemplateSearchRequest(WritingInput):
-    query: str = Field(min_length=1, max_length=80)
+class CharacterTemplateAnalyzeRequest(WritingInput):
+    character: str = Field(min_length=1, max_length=80)
     work: str = Field(default="", max_length=120)
     genre: str = Field(default="", max_length=40)
 
@@ -38,23 +37,17 @@ async def list_character_templates(account: CurrentAccount, engine: Database,
     return {"items": items}
 
 
-@router.post("/search", summary="联网检索并整理经典角色模板")
-async def search_character_templates(payload: CharacterTemplateSearchRequest,
+@router.post("/analyze", summary="由角色分析智能体生成人物构造")
+async def analyze_character_template(payload: CharacterTemplateAnalyzeRequest,
                                      account: CurrentAccount, engine: Database):
-    query = " ".join(part for part in (payload.query.strip(), payload.work.strip(),
-                                       "人物 性格 经历 成长 分析 小说") if part)
-    try:
-        results = await run_in_threadpool(search_web, query, 8)
-    except WebSearchError as exc:
-        raise HTTPException(502, str(exc)) from None
     context = {
-        "query": payload.query.strip(),
+        "character": payload.character.strip(),
         "work": payload.work.strip(),
         "genre": payload.genre.strip(),
-        "search_results": results,
     }
-    artifact = await generate(agents.CHARACTER_TEMPLATE_CURATOR, context, payload)
-    return {"query": payload.query.strip(), "templates": [item.model_dump() for item in artifact.templates]}
+    artifact = await generate(agents.CHARACTER_TEMPLATE_ANALYST, context, payload)
+    return {"character": payload.character.strip(),
+            "templates": [item.model_dump() for item in artifact.templates]}
 
 
 @router.post("", summary="保存选中的角色模板")
