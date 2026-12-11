@@ -4030,11 +4030,14 @@ function characterTemplateCreateView() {
       prose(message.content))));
   const input = element('textarea', {id: 'template-chat-input', rows: 3, maxlength: 3000,
     placeholder: '继续补充：你想让我重点分析他的哪段经历、性格矛盾或人物关系？'});
-  const composer = element('form', {class: 'template-chat-composer',
-    submit: async event => { event.preventDefault(); await sendCharacterTemplateChat(); }},
+  const composer = element('form', {class: 'template-chat-composer'},
     input,
     element('button', {type: 'submit', class: 'button primary', disabled: characterTemplateChatBusy},
       characterTemplateChatBusy ? '正在整理…' : '发送并更新总结'));
+  composer.addEventListener('submit', event => {
+    event.preventDefault();
+    void sendCharacterTemplateChat();
+  });
   return element('div', {class: 'template-workshop'}, stack(
     element('section', {class: 'panel template-create-head'},
       element('div', {}, element('h2', {}, '新增角色模板'),
