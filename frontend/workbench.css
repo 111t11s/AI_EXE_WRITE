@@ -1090,3 +1090,18 @@ hr,.details details{border-color:var(--line)}
 .template-summary-empty{display:grid;place-items:center;min-height:180px;color:var(--muted);border:1px dashed var(--line);border-radius:var(--radius-md);font-size:.85rem}
 @media(max-width:900px){.template-split{grid-template-columns:1fr}.template-chat-messages{max-height:320px}}
 @media(max-width:700px){.template-chat-identity{grid-template-columns:1fr}.template-create-head{align-items:stretch;flex-direction:column}}
+
+/* 新增页固定在视口内：左右独立滚动，不撑出浏览器滚动条 */
+.template-create-page{display:flex;flex-direction:column;height:calc(100dvh - 250px);min-height:520px}
+.template-create-page>.stack{display:flex;flex-direction:column;flex:1;min-height:0}
+.template-create-page .template-split{flex:1;min-height:0;align-items:stretch}
+.template-create-page .template-split>.panel{display:flex;flex-direction:column;min-height:0;overflow:hidden;margin:0}
+.template-create-page .template-split>.panel>.panel-head{flex:none}
+.template-create-page .template-split>.panel>.stack{display:flex;flex-direction:column;flex:1;min-height:0;gap:10px}
+.template-create-page .template-chat-identity,
+.template-create-page .template-chat-composer{flex:none}
+.template-create-page .template-chat-messages{flex:1;min-height:0;max-height:none;overflow-y:auto;overscroll-behavior:contain}
+.template-summary-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:6px}
+.template-summary-scroll::-webkit-scrollbar,.template-chat-messages::-webkit-scrollbar{width:8px}
+.template-summary-scroll::-webkit-scrollbar-thumb,.template-chat-messages::-webkit-scrollbar-thumb{background:#d7d1c5;border-radius:999px}
+@media(max-width:900px){.template-create-page{height:auto;min-height:0}.template-create-page .template-chat-messages{max-height:320px}}

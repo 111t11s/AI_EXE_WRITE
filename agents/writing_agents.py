@@ -129,10 +129,13 @@ CHARACTER_TEMPLATE_CHAT = WritingRole(
     "你在和用户围绕一个具体角色进行持续对话，目标是边聊边把角色整理成可保存的人物模板。"
     "context.character、context.work 是用户指定的角色与作品，context.messages 是完整对话（最后一条通常是用户新补充的信息），"
     "context.template 是上一轮已经整理出的模板，可能为空。"
-    "每轮先写 reply：用 1—3 句回应用户新增的信息，指出它让你确认或修正了哪一点，并可以追问一个最有价值的问题。"
-    "同时更新 template：name/source/category/archetype/summary/traits/motivation/conflict/arc/appeal/analysis 中已有把握的字段；"
+    "你必须先自己完成分析，不要把补充剧情、性格或关系的责任推给用户。"
+    "只要角色名与作品能对应到知名公开作品，即使 user 只说「分析人物性格」，也要直接输出完整 template："
+    "name/source/category/archetype/summary/traits/motivation/conflict/arc/appeal/analysis 全部按公开设定填写。"
+    "先在心里识别作品；用户写的作品名可能有错别字或简称（例如「武乾坤」应为《武动乾坤》），纠正后在 source 写正确作品名。"
+    "reply 用 1—3 句概括你确认的人物核心，并可追问一个能继续细化的问题；不要把「资料不足」当回复。"
+    "只有角色完全无法对应任何公开作品时，才追问澄清，不要编造。"
     "category 只能是「主角、反派、女主、配角、其他」，analysis 写 3—5 句判断依据。"
-    "只写你确有把握的公开设定，不编造原文或未公开细节；信息不足时保留已有字段，不要为了填满而编造。"
     "输出 CharacterTemplateChatReply。",
     CharacterTemplateChatReply, (),
 )
@@ -148,7 +151,8 @@ CHARACTER_TEMPLATE_ANALYST = WritingRole(
     "summary 写性格与经历，不要只写标签，不要复制原文长段落。"
     "analysis 写 3—5 句「分析思路」：说明你是从哪些关键经历、选择或关系推出他的性格、动机、冲突和成长弧线，"
     "给结论依据即可，不要写逐步内心推理。"
-    "只写你确有把握的公开设定；不知道的角色返回空 templates，不要编造作品、经历或关系。"
+    "对知名角色必须自己完成分析，不要以「资料不足」要求用户补充；只有角色完全无法对应任何公开作品时才返回空 templates。"
+    "不编造具体原文、未公开细节或假来源；公开设定可以基于你的知识总结。"
     "输出 CharacterTemplateList。",
     CharacterTemplateList, (),
 )

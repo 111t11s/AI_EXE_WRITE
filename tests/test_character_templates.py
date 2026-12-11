@@ -98,3 +98,25 @@ def test_character_template_chat_updates_live_summary(novel, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.json()["template"]["name"] == "萧炎"
     assert used["messages"][-1]["content"] == "重点分析三年之约"
+
+
+def test_update_existing_character_template(novel):
+    headers = novel["headers"]["writer"]
+    candidate = CharacterTemplateDraft(
+        name="可扩展角色", source="测试书", category="配角", summary="旧简介。").model_dump()
+    saved = novel["client"].post("/api/v1/character-templates",
+                                 json={"templates": [candidate]}, headers=headers)
+    item = saved.json()["items"][0]
+    updated = novel["client"].put(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"name": "可扩展角色", "source": "测试书", "category": "配角",
+              "summary": "扩展后的简介。", "analysis": "扩展后的分析。"},
+        headers=headers)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["item"]["summary"] == "扩展后的简介。"
+    assert updated.json()["item"]["analysis"] == "扩展后的分析。"
+    denied = novel["client"].put(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"name": "可扩展角色", "source": "测试书", "summary": "越权。"},
+        headers=novel["headers"]["other"])
+    assert denied.status_code == 404

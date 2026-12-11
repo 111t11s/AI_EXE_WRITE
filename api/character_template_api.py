@@ -74,6 +74,16 @@ async def save_character_templates(payload: CharacterTemplateSaveRequest,
     return {"items": rows}
 
 
+@router.put("/{template_id}", summary="更新已有角色模板")
+async def update_character_template(template_id: int, payload: CharacterTemplateDraft,
+                                    account: CurrentAccount, engine: Database):
+    item = await run_in_threadpool(
+        template_db.update_template, engine, account.id, template_id, payload.model_dump(mode="json"))
+    if not item:
+        raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    return {"item": item}
+
+
 @router.patch("/{template_id}", summary="设置角色模板是否共享给全账号")
 async def share_character_template(template_id: int, payload: CharacterTemplateShareRequest,
                                    account: CurrentAccount, engine: Database):

@@ -131,6 +131,36 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]
     return list_templates(engine, account_id, limit=200) if saved else []
 
 
+def update_template(engine, account_id: int, template_id: int, item: dict) -> dict | None:
+    name = str(item.get("name") or "").strip()[:160]
+    source = str(item.get("source") or "").strip()[:200]
+    if not name:
+        return None
+    values = {
+        "name": name, "source": source,
+        "category": _category(item.get("category"), item.get("archetype"), name),
+        "archetype": str(item.get("archetype") or "").strip()[:80],
+        "summary": str(item.get("summary") or "").strip(),
+        "traits": json.dumps(item.get("traits") or [], ensure_ascii=False),
+        "motivation": str(item.get("motivation") or "").strip(),
+        "conflict": str(item.get("conflict") or "").strip(),
+        "arc": str(item.get("arc") or "").strip(),
+        "appeal": str(item.get("appeal") or "").strip(),
+        "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
+        "source_url": str(item.get("source_url") or "").strip(),
+        "analysis": str(item.get("analysis") or "").strip(),
+    }
+    with transaction(engine) as connection:
+        result = connection.execute(update(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id).values(**values))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(character_template).where(
+            character_template.c.id == template_id)).mappings().one()
+    return _row(row)
+
+
 def delete_template(engine, account_id: int, template_id: int) -> bool:
     with transaction(engine) as connection:
         result = connection.execute(delete(character_template).where(
