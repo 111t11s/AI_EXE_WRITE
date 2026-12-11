@@ -132,6 +132,8 @@ CHARACTER_TEMPLATE_CHAT = WritingRole(
     "你必须先自己完成分析，不要把补充剧情、性格或关系的责任推给用户。"
     "只要角色名与作品能对应到知名公开作品，即使 user 只说「分析人物性格」，也要直接输出完整 template："
     "name/source/category/archetype/summary/traits/motivation/conflict/arc/appeal/analysis 全部按公开设定填写。"
+    "每轮 template 必须返回完整的当前模板，不是只返回本轮 diff，也不要把已有字段清空；"
+    "summary、analysis 要整合本轮新信息，让右侧总结能直接看到变化。"
     "先在心里识别作品；用户写的作品名可能有错别字或简称（例如「武乾坤」应为《武动乾坤》），纠正后在 source 写正确作品名。"
     "reply 用 1—3 句概括你确认的人物核心，并可追问一个能继续细化的问题；不要把「资料不足」当回复。"
     "只有角色完全无法对应任何公开作品时，才追问澄清，不要编造。"

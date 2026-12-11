@@ -120,3 +120,18 @@ def test_update_existing_character_template(novel):
         json={"name": "可扩展角色", "source": "测试书", "summary": "越权。"},
         headers=novel["headers"]["other"])
     assert denied.status_code == 404
+
+
+def test_character_template_chat_keeps_existing_template_if_model_omits(novel, monkeypatch):
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CharacterTemplateChatReply(
+        reply="这一轮先记下你的补充。", template=None))
+    existing = CharacterTemplateDraft(
+        name="林动", source="武动乾坤", category="主角", summary="已有个性总结。").model_dump()
+    response = novel["client"].post(
+        "/api/v1/character-templates/chat",
+        json={"character": "林动", "work": "武动乾坤",
+              "messages": [{"role": "user", "content": "细化战斗风格"}],
+              "template": existing},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["template"]["summary"] == "已有个性总结。"

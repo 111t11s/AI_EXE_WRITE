@@ -1105,3 +1105,26 @@ hr,.details details{border-color:var(--line)}
 .template-summary-scroll::-webkit-scrollbar,.template-chat-messages::-webkit-scrollbar{width:8px}
 .template-summary-scroll::-webkit-scrollbar-thumb,.template-chat-messages::-webkit-scrollbar-thumb{background:#d7d1c5;border-radius:999px}
 @media(max-width:900px){.template-create-page{height:auto;min-height:0}.template-create-page .template-chat-messages{max-height:320px}}
+.template-latest{margin-top:10px;padding:10px 12px;border:1px dashed #c3d2dc;border-radius:8px;background:#fbfaf5}
+
+/* 新增角色模板：工具栏上移，压缩标题字号，把空间还给对话与总结 */
+.template-create-page{height:calc(100dvh - 200px)}
+.template-create-topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 2px 2px;flex:none}
+.template-create-heading{display:flex;align-items:baseline;gap:10px;min-width:0}
+.template-create-heading h2{font-family:var(--font-display);font-size:1.15rem;margin:0;white-space:nowrap}
+.template-create-heading .muted{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.template-create-topbar .button{min-height:34px;padding:6px 11px;font-size:.76rem}
+.template-create-page .template-split{gap:12px}
+.template-create-page .panel-head{padding:12px 16px}
+.template-create-page .panel-head h2{font-size:1.02rem}
+.template-create-page .template-chat-identity{gap:8px}
+.template-create-page .template-chat-identity .control{font-size:.74rem;gap:4px}
+.template-create-page .template-message p{font-size:.78rem;line-height:1.6}
+.template-create-page .template-message-role{font-size:.68rem}
+.template-create-page .template-message{padding:8px 10px}
+.template-create-page .template-summary-scroll .prose{font-size:.8rem;line-height:1.65}
+.template-create-page .template-summary-name{font-size:1.15rem}
+.template-create-page .template-summary-scroll .muted{font-size:.78rem;line-height:1.6}
+.template-create-page .template-latest .prose{font-size:.78rem}
+.template-create-page .hero-meta .pill{font-size:.68rem}
+@media(max-width:900px){.template-create-page{height:auto}.template-create-heading{flex-wrap:wrap;gap:4px}.template-create-heading .muted{white-space:normal}.template-create-topbar{align-items:flex-start;flex-direction:column}}

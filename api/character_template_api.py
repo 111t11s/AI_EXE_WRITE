@@ -61,8 +61,13 @@ async def chat_character_template(payload: CharacterTemplateChatRequest,
         "template": payload.template.model_dump() if payload.template else None,
     }
     artifact = await generate(agents.CHARACTER_TEMPLATE_CHAT, context, payload)
-    return {"reply": artifact.reply,
-            "template": artifact.template.model_dump() if artifact.template else None}
+    base = payload.template.model_dump() if payload.template else {}
+    updated = artifact.template.model_dump() if artifact.template else {}
+    # 模型偶尔只返回本轮改动/空 template；保留旧字段并合并非空值，避免右侧总结被清空。
+    for key, value in updated.items():
+        if value not in (None, "", [], {}):
+            base[key] = value
+    return {"reply": artifact.reply, "template": base or None}
 
 
 @router.post("", summary="保存选中的角色模板")

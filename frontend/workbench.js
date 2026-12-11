@@ -3868,6 +3868,7 @@ let characterTemplateChat = [];
 let characterTemplateChatDraft = null;
 let characterTemplateChatBusy = false;
 let characterTemplateEditingId = null;
+let characterTemplateLatestReply = '';
 const characterTemplatePageSize = 6;
 const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
 
@@ -4017,6 +4018,8 @@ function characterTemplateLiveSummary() {
     draft.appeal ? muted(`记忆点：${draft.appeal}`) : null,
     draft.analysis ? element('details', {class: 'template-analysis', open: true},
       element('summary', {}, '分析思路'), prose(draft.analysis)) : null,
+    characterTemplateLatestReply ? element('div', {class: 'template-latest'},
+      muted('本轮新增'), prose(characterTemplateLatestReply)) : null,
     actions(button(characterTemplateEditingId ? '保存扩展' : '保存为角色模板', () => void saveCharacterTemplateDraft(), 'primary')));
 }
 
@@ -4042,11 +4045,12 @@ function characterTemplateCreateView() {
     void sendCharacterTemplateChat();
   });
   return element('div', {class: 'template-workshop template-create-page'}, stack(
-    element('section', {class: 'panel template-create-head'},
-      element('div', {}, element('h2', {}, characterTemplateEditingId ? '扩展角色模板' : '新增角色模板'),
-        muted(characterTemplateEditingId ? '带着现有模板继续对话，右侧实时更新；保存会覆盖当前模板。' : '左侧持续对话，右侧实时整理；每次补充都会更新人物总结。')),
+    element('div', {class: 'template-create-topbar'},
+      element('div', {class: 'template-create-heading'},
+        element('h2', {}, characterTemplateEditingId ? '扩展角色模板' : '新增角色模板'),
+        muted(characterTemplateEditingId ? '带着现有模板继续对话，保存会覆盖当前模板。' : '左侧对话，右侧实时整理。')),
       actions(button('返回模板库', () => { characterTemplateCreating = false; characterTemplateEditingId = null; render(); }, 'secondary'),
-        button('清空重来', () => { characterTemplateEditingId = null; characterTemplateChat = []; characterTemplateChatDraft = null; startCharacterTemplateChat(); }, 'secondary'))),
+        button('清空重来', () => { characterTemplateEditingId = null; characterTemplateLatestReply = ''; characterTemplateChat = []; characterTemplateChatDraft = null; startCharacterTemplateChat(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('对话历史', stack(
         element('div', {class: 'template-chat-identity'},
@@ -4068,6 +4072,7 @@ function editCharacterTemplate(item) {
   characterTemplateQuery = item.name || '';
   characterTemplateWork = item.source || '';
   characterTemplateChatDraft = characterTemplateDraftOf(item);
+  characterTemplateLatestReply = '';
   characterTemplateChat = [{role: 'assistant',
     content: `已载入「${item.name}」的现有模板。你可以继续补充经历、性格矛盾或人物关系，我会在右侧实时扩展并更新它。`}];
   characterTemplateCreating = true;
@@ -4078,6 +4083,7 @@ function editCharacterTemplate(item) {
 function startCharacterTemplateChat(editItem = null) {
   if (editItem && editItem.id) { editCharacterTemplate(editItem); return; }
   characterTemplateEditingId = null;
+  characterTemplateLatestReply = '';
   characterTemplateCreating = true;
   if (!characterTemplateChat.length) {
     characterTemplateChat = [{role: 'assistant',
@@ -4108,7 +4114,10 @@ async function sendCharacterTemplateChat() {
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
     characterTemplateChat.push({role: 'assistant', content: result.reply});
-    if (result.template) characterTemplateChatDraft = result.template;
+    characterTemplateLatestReply = result.reply;
+    if (result.template) {
+      characterTemplateChatDraft = {...(characterTemplateChatDraft || {}), ...result.template};
+    }
   } catch (error) {
     notify(`角色整理失败：${error.message}`, 'error');
   } finally {
@@ -4135,6 +4144,7 @@ async function saveCharacterTemplateDraft() {
     }
     characterTemplateCreating = false;
     characterTemplateEditingId = null;
+    characterTemplateLatestReply = '';
     characterTemplateChat = [];
     characterTemplateChatDraft = null;
     characterTemplatePage = 1;
