@@ -54,6 +54,12 @@ def _row(row) -> dict:
     }
 
 
+def _normalize_key(*values) -> str:
+    import re
+    text = " ".join(str(value or "") for value in values).lower()
+    return re.sub(r"[\s\W_]+", "", text)
+
+
 def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
     statement = select(plot_template).where(plot_template.c.account_id == account_id)
     query = (query or "").strip()
@@ -69,18 +75,19 @@ def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -
     return [_row(row) for row in rows]
 
 
-def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]:
-    saved = []
+def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list[dict], int, int]:
+    created = 0
+    updated = 0
     with transaction(engine) as connection:
+        existing_rows = connection.execute(select(plot_template).where(
+            plot_template.c.account_id == account_id)).mappings().all()
+        by_key = {_normalize_key(row["name"], row["source"]): row["id"] for row in existing_rows}
         for item in templates:
             name = str(item.get("name") or "").strip()[:160]
             source = str(item.get("source") or "").strip()[:200]
             if not name:
                 continue
-            existing = connection.execute(select(plot_template.c.id).where(
-                plot_template.c.account_id == account_id,
-                plot_template.c.name == name,
-                plot_template.c.source == source)).scalar()
+            key = _normalize_key(name, source)
             values = {
                 "genre": str(item.get("genre") or "").strip()[:40],
                 "template_type": item.get("template_type") if item.get("template_type") in
@@ -92,15 +99,18 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]
                 "analysis": str(item.get("analysis") or "").strip(),
                 "nodes": json.dumps(item.get("nodes") or [], ensure_ascii=False),
             }
+            existing = by_key.get(key)
             if existing is None:
-                template_id = connection.execute(insert(plot_template).values(
+                existing = connection.execute(insert(plot_template).values(
                     account_id=account_id, name=name, source=source, **values)).inserted_primary_key[0]
+                by_key[key] = existing
+                created += 1
             else:
-                template_id = existing
                 connection.execute(plot_template.update().where(
                     plot_template.c.id == existing).values(**values))
-            saved.append(template_id)
-    return list_templates(engine, account_id, limit=200) if saved else []
+                updated += 1
+    rows = list_templates(engine, account_id, limit=200)
+    return rows, created, updated
 
 
 def delete_template(engine, account_id: int, template_id: int) -> bool:

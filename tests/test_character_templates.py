@@ -135,3 +135,18 @@ def test_character_template_chat_keeps_existing_template_if_model_omits(novel, m
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert response.json()["template"]["summary"] == "已有个性总结。"
+
+
+def test_character_template_normalizes_same_name_and_source(novel):
+    headers = novel["headers"]["writer"]
+    first = CharacterTemplateDraft(name="归一角色", source="测试书", category="配角",
+                                   summary="第一版。").model_dump()
+    created = novel["client"].post("/api/v1/character-templates",
+                                   json={"templates": [first]}, headers=headers).json()
+    assert created["created"] == 1 and created["updated"] == 0
+    again = dict(first, summary="新角度合并后的第二版。")
+    merged = novel["client"].post("/api/v1/character-templates",
+                                  json={"templates": [again]}, headers=headers).json()
+    assert merged["created"] == 0 and merged["updated"] == 1
+    assert len([item for item in merged["items"] if item["name"] == "归一角色"]) == 1
+    assert next(item for item in merged["items"] if item["name"] == "归一角色")["summary"] == "新角度合并后的第二版。"

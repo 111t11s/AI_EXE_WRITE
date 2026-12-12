@@ -73,10 +73,11 @@ async def chat_character_template(payload: CharacterTemplateChatRequest,
 @router.post("", summary="保存选中的角色模板")
 async def save_character_templates(payload: CharacterTemplateSaveRequest,
                                    account: CurrentAccount, engine: Database):
-    rows = await run_in_threadpool(
+    rows, created, updated = await run_in_threadpool(
         template_db.save_templates, engine, account.id,
         [item.model_dump() for item in payload.templates])
-    return {"items": rows}
+    summary = f"新增 {created} 个，更新 {updated} 个已有模板。"
+    return {"items": rows, "created": created, "updated": updated, "summary": summary}
 
 
 @router.put("/{template_id}", summary="更新已有角色模板")

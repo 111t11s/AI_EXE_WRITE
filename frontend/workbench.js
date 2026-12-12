@@ -3872,6 +3872,7 @@ let characterTemplateSharedFilter = 'all';
 let characterTemplateCategoryFilter = 'all';
 let characterTemplatePage = 1;
 let characterTemplateExpanded = '';
+let characterTemplateSelectedId = null;
 let characterTemplateChat = [];
 let characterTemplateChatDraft = null;
 let characterTemplateChatBusy = false;
@@ -3944,7 +3945,7 @@ function characterTemplateFilters() {
   const chip = (value, label, current, apply) => element('button', {type: 'button',
     class: `template-filter${value === current ? ' active' : ''}`,
     'aria-pressed': String(value === current),
-    click: () => { apply(value); characterTemplatePage = 1; characterTemplateExpanded = ''; render(); }}, label);
+    click: () => { apply(value); characterTemplatePage = 1; characterTemplateSelectedId = null; render(); }}, label);
   return element('div', {class: 'template-filters'},
     element('div', {class: 'template-filter-group'}, muted('共享'),
       chip('all', '全部', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; }),
@@ -3954,6 +3955,47 @@ function characterTemplateFilters() {
       chip('all', '全部', characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }),
       ...characterTemplateCategories.map(category =>
         chip(category, category, characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }))));
+}
+
+function characterTemplateListCard(item, selected) {
+  const category = item.category || '其他';
+  return element('button', {type: 'button', class: 'template-library-item',
+    'aria-current': selected ? 'true' : 'false',
+    click: () => { characterTemplateSelectedId = item.id; render(); }},
+  element('div', {class: 'template-library-item-head'},
+    element('strong', {}, item.name),
+    item.source ? element('span', {}, item.source) : null),
+  element('p', {}, item.summary || '暂无简介'),
+  element('div', {class: 'template-library-item-meta'},
+    pill(category), item.is_shared ? pill('共享') : null));
+}
+
+function characterTemplateDetail(item) {
+  if (!item) return muted('左侧没有可展示的模板。');
+  const own = String(item.account_id) === String(account?.id);
+  return element('div', {class: 'template-detail-scroll'}, stack(
+    element('div', {class: 'hero-meta'},
+      item.category ? pill(item.category) : null,
+      item.is_shared ? pill('全账号共享') : null,
+      !own ? pill('他人共享') : null,
+      item.source ? pill(item.source) : null),
+    element('h3', {class: 'template-summary-name'}, item.name),
+    item.source ? muted(`模板来源：${item.source}`) : null,
+    item.summary ? prose(item.summary) : null,
+    item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
+    item.motivation ? muted(`核心动机：${item.motivation}`) : null,
+    item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
+    item.arc ? muted(`成长弧线：${item.arc}`) : null,
+    item.appeal ? muted(`记忆点：${item.appeal}`) : null,
+    characterTemplateAnalysis(item),
+    item.source_url ? muted(`来源链接：${item.source_url}`) : null,
+    element('footer', {class: 'character-template-foot'},
+      own ? element('button', {type: 'button', class: 'button secondary',
+        click: () => startCharacterTemplateChat(item)}, '扩展角色') : null,
+      own ? element('label', {class: 'template-share'},
+        element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
+          change: () => void toggleCharacterTemplateShared(item)}), '共享给全账号') : muted('来自其他账号的共享模板'),
+      own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null)));
 }
 
 function characterTemplateSavedPanel() {
@@ -3966,17 +4008,21 @@ function characterTemplateSavedPanel() {
   characterTemplatePage = Math.min(Math.max(1, characterTemplatePage), pages);
   const rows = filtered.slice((characterTemplatePage - 1) * characterTemplatePageSize,
     characterTemplatePage * characterTemplatePageSize);
-  return panel('角色模板库', stack(
-    characterTemplateFilters(),
-    rows.length ? element('div', {class: 'character-template-cards'}, ...rows.map(item => characterTemplateCard(item, 0)))
-      : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
-    pages > 1 ? element('div', {class: 'template-pager'},
-      button('上一页', () => { characterTemplatePage -= 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage <= 1),
-      muted(`第 ${characterTemplatePage} / ${pages} 页`),
-      button('下一页', () => { characterTemplatePage += 1; characterTemplateExpanded = ''; render(); }, 'secondary', characterTemplatePage >= pages)) : null,
-    muted('每页 6 张；点击卡片查看完整人物构造、分析思路，并管理共享。')),
-    `已保存 ${filtered.length} 张 · 每页 6 张`,
-    actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary')));
+  const selected = rows.find(item => item.id === characterTemplateSelectedId) || rows[0] || null;
+  characterTemplateSelectedId = selected?.id ?? null;
+  return element('div', {class: 'template-library-layout'},
+    panel('角色模板库', stack(
+      characterTemplateFilters(),
+      rows.length ? element('div', {class: 'template-library-list'},
+        ...rows.map(item => characterTemplateListCard(item, item.id === selected?.id))) : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
+      pages > 1 ? element('div', {class: 'template-pager'},
+        button('上一页', () => { characterTemplatePage -= 1; characterTemplateSelectedId = null; render(); }, 'secondary', characterTemplatePage <= 1),
+        muted(`第 ${characterTemplatePage} / ${pages} 页`),
+        button('下一页', () => { characterTemplatePage += 1; characterTemplateSelectedId = null; render(); }, 'secondary', characterTemplatePage >= pages)) : null,
+      muted(`已保存 ${filtered.length} 张 · 每页 6 张`)),
+      `已保存 ${filtered.length} 张`,
+      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))),
+    panel('角色信息', characterTemplateDetail(selected)));
 }
 
 function characterTemplateCreatePanel() {
@@ -4158,7 +4204,7 @@ async function saveCharacterTemplateDraft() {
     } else {
       const data = await post('/character-templates', {templates: [characterTemplateChatDraft]});
       characterTemplateSaved = data.items || [];
-      notify('角色模板已保存。');
+      notify(data.summary || '角色模板已保存。');
     }
     characterTemplateCreating = false;
     characterTemplateEditingId = null;
@@ -4245,7 +4291,7 @@ async function saveSelectedCharacterTemplates() {
     characterTemplateCreating = false;
     characterTemplatePage = 1;
     characterTemplateExpanded = '';
-    notify(`已保存 ${selected.length} 个角色模板。`);
+    notify(data.summary || `已保存 ${selected.length} 个角色模板。`);
     render();
   } catch (error) {
     notify(`模板保存失败：${error.message}`, 'error');
@@ -4282,6 +4328,7 @@ let plotTemplateCreating = false;
 let plotTemplateAnalyzing = false;
 let plotTemplatePage = 1;
 let plotTemplateExpanded = '';
+let plotTemplateSelectedId = null;
 let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
@@ -4324,49 +4371,28 @@ function plotTemplateCard(item, index = 0, selectable = false) {
     : muted('点击卡片查看发起、推进、结局和节点分布'));
 }
 
-function plotTemplateSavedPanel() {
-  const filtered = plotTemplateSaved.filter(item =>
-    plotTemplateTypeFilter === 'all' || (item.template_type || '完整剧情') === plotTemplateTypeFilter);
-  const pages = Math.max(1, Math.ceil(filtered.length / plotTemplatePageSize));
-  plotTemplatePage = Math.min(Math.max(1, plotTemplatePage), pages);
-  const rows = filtered.slice((plotTemplatePage - 1) * plotTemplatePageSize,
-    plotTemplatePage * plotTemplatePageSize);
-  const types = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
-  return panel('剧情模板库', stack(
-    element('div', {class: 'template-filters'},
-      element('div', {class: 'template-filter-group'}, muted('类型'),
-        ...['all', ...types].map(type => element('button', {type: 'button',
-          class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
-          click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateExpanded = ''; render(); }},
-          type === 'all' ? '全部' : type)))),
-    rows.length ? element('div', {class: 'plot-template-cards'}, ...rows.map(plotTemplateCard))
-      : muted(plotTemplateSaved.length ? '没有符合筛选条件的剧情模板。' : '还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
-    pages > 1 ? element('div', {class: 'template-pager'},
-      button('上一页', () => { plotTemplatePage -= 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage <= 1),
-      muted(`第 ${plotTemplatePage} / ${pages} 页`),
-      button('下一页', () => { plotTemplatePage += 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
-    muted(`已保存 ${filtered.length} 个 · 每页 6 个`)),
-    `已保存 ${filtered.length} 个 · 每页 6 个`,
-    actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary')));
+function plotTemplateListCard(item, selected) {
+  return element('button', {type: 'button', class: 'template-library-item',
+    'aria-current': selected ? 'true' : 'false',
+    click: () => { plotTemplateSelectedId = item.id; render(); }},
+  element('div', {class: 'template-library-item-head'},
+    element('strong', {}, item.name),
+    item.source ? element('span', {}, item.source) : null),
+  element('p', {}, item.summary || '暂无简介'),
+  element('div', {class: 'template-library-item-meta'},
+    item.template_type ? pill(item.template_type) : null,
+    item.genre ? pill(item.genre) : null));
 }
 
-function plotTemplateSummary() {
-  const item = plotTemplateResults[plotTemplateSelected] || plotTemplateResults[0];
-  if (!item) {
-    return stack(
-      muted('还没有分析结果。左侧填入作品和关键剧情，右侧会实时整理发起、推进、结局与节点。'),
-      element('div', {class: 'template-summary-empty'}, '等待剧情信息'));
-  }
-  return stack(
+function plotTemplateDetail(item) {
+  if (!item) return muted('左侧没有可展示的剧情模板。');
+  return element('div', {class: 'template-detail-scroll'}, stack(
     element('div', {class: 'hero-meta'},
-      pill(item.template_type || '完整剧情'),
+      item.template_type ? pill(item.template_type) : null,
       item.genre ? pill(item.genre) : null,
       item.source ? pill(item.source) : null),
-    plotTemplateResults.length > 1 ? element('div', {class: 'plot-result-tabs'},
-      ...plotTemplateResults.map((option, index) => element('button', {type: 'button',
-        class: `template-filter${index === plotTemplateSelected ? ' active' : ''}`,
-        click: () => { plotTemplateSelected = index; render(); }}, option.template_type || '完整剧情'))) : null,
-    element('h3', {class: 'template-summary-name'}, item.name || '未命名剧情'),
+    element('h3', {class: 'template-summary-name'}, item.name),
+    item.source ? muted(`模板来源：${item.source}`) : null,
     item.summary ? prose(item.summary) : null,
     item.initiation ? muted(`发起：${item.initiation}`) : null,
     item.progression ? muted(`推进：${item.progression}`) : null,
@@ -4374,7 +4400,38 @@ function plotTemplateSummary() {
     item.analysis ? element('details', {class: 'template-analysis', open: true},
       element('summary', {}, '结构分析'), prose(item.analysis)) : null,
     element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
-    actions(button('保存全部剧情模板', () => void savePlotTemplates(), 'primary')));
+    element('footer', {class: 'character-template-foot'},
+      button('删除', () => deletePlotTemplate(item.id), 'danger'))));
+}
+
+function plotTemplateSavedPanel() {
+  const filtered = plotTemplateSaved.filter(item =>
+    plotTemplateTypeFilter === 'all' || (item.template_type || '完整剧情') === plotTemplateTypeFilter);
+  const pages = Math.max(1, Math.ceil(filtered.length / plotTemplatePageSize));
+  plotTemplatePage = Math.min(Math.max(1, plotTemplatePage), pages);
+  const rows = filtered.slice((plotTemplatePage - 1) * plotTemplatePageSize,
+    plotTemplatePage * plotTemplatePageSize);
+  const selected = rows.find(item => item.id === plotTemplateSelectedId) || rows[0] || null;
+  plotTemplateSelectedId = selected?.id ?? null;
+  const types = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
+  return element('div', {class: 'template-library-layout'},
+    panel('剧情模板库', stack(
+      element('div', {class: 'template-filters'},
+        element('div', {class: 'template-filter-group'}, muted('类型'),
+          ...['all', ...types].map(type => element('button', {type: 'button',
+            class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
+            click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateSelectedId = null; render(); }},
+            type === 'all' ? '全部' : type)))),
+      rows.length ? element('div', {class: 'template-library-list'},
+        ...rows.map(item => plotTemplateListCard(item, item.id === selected?.id))) : muted(plotTemplateSaved.length ? '没有符合筛选条件的剧情模板。' : '还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
+      pages > 1 ? element('div', {class: 'template-pager'},
+        button('上一页', () => { plotTemplatePage -= 1; plotTemplateSelectedId = null; render(); }, 'secondary', plotTemplatePage <= 1),
+        muted(`第 ${plotTemplatePage} / ${pages} 页`),
+        button('下一页', () => { plotTemplatePage += 1; plotTemplateSelectedId = null; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
+      muted(`已保存 ${filtered.length} 个 · 每页 6 个`)),
+      `已保存 ${filtered.length} 个`,
+      actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'))),
+    panel('剧情信息', plotTemplateDetail(selected)));
 }
 
 function plotTemplateCreateView() {
@@ -4464,7 +4521,7 @@ async function savePlotTemplates() {
     plotTemplateSelected = 0;
     plotTemplatePage = 1;
     plotTemplateExpanded = '';
-    notify(`已保存 ${selected.length} 个剧情模板。`);
+    notify(data.summary || `已保存 ${selected.length} 个剧情模板。`);
     render();
   } catch (error) {
     notify(`保存失败：${error.message}`, 'error');

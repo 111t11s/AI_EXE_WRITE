@@ -42,3 +42,22 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     removed = novel["client"].delete(f"/api/v1/plot-templates/{item['id']}",
                                      headers=novel["headers"]["writer"])
     assert removed.status_code == 204
+
+
+def test_plot_template_normalizes_same_name_and_source(novel, monkeypatch):
+    template = PlotTemplateDraft(
+        name="归一剧情", source="测试书", genre="玄幻", summary="第一版。",
+        initiation="起", progression="推", ending="结", analysis="分析",
+        nodes=[PlotTemplateNode(phase="发起", title="起", summary="开始"),
+               PlotTemplateNode(phase="推进", title="推", summary="推进"),
+               PlotTemplateNode(phase="高潮", title="高", summary="高潮"),
+               PlotTemplateNode(phase="结局", title="结", summary="结局")])
+    first = novel["client"].post("/api/v1/plot-templates",
+                                 json={"templates": [template.model_dump()]},
+                                 headers=novel["headers"]["writer"]).json()
+    assert first["created"] == 1 and first["updated"] == 0
+    second = novel["client"].post("/api/v1/plot-templates",
+                                  json={"templates": [dict(template.model_dump(), summary="第二版。")]},
+                                  headers=novel["headers"]["writer"]).json()
+    assert second["created"] == 0 and second["updated"] == 1
+    assert next(item for item in second["items"] if item["name"] == "归一剧情")["summary"] == "第二版。"

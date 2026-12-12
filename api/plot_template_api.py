@@ -43,9 +43,10 @@ async def analyze_plot_template(payload: PlotTemplateAnalyzeRequest,
 @router.post("", summary="保存剧情模板")
 async def save_plot_templates(payload: PlotTemplateSaveRequest,
                               account: CurrentAccount, engine: Database):
-    rows = await run_in_threadpool(
+    rows, created, updated = await run_in_threadpool(
         plot_db.save_templates, engine, account.id, [item.model_dump() for item in payload.templates])
-    return {"items": rows}
+    summary = f"新增 {created} 个，更新 {updated} 个已有模板。"
+    return {"items": rows, "created": created, "updated": updated, "summary": summary}
 
 
 @router.delete("/{template_id}", status_code=204, summary="删除剧情模板")
