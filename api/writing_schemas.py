@@ -1374,5 +1374,78 @@ class PlotTemplateAnalyzeRequest(WritingInput):
 
 
 class CreationTemplateRefs(BaseModel):
+    world_ids: list[int] = Field(default_factory=list, max_length=30)
     character_ids: list[int] = Field(default_factory=list, max_length=30)
     plot_ids: list[int] = Field(default_factory=list, max_length=30)
+
+
+class WorldTemplateDraft(Generated):
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=40)
+    era: str = Field(default="", max_length=500)
+    main_regions: str = Field(default="", max_length=800)
+    civilization_level: str = Field(default="", max_length=500)
+    core_concept: str = Field(default="", max_length=1200)
+    special_feature: str = Field(default="", max_length=800)
+    allowed: str = Field(default="", max_length=1000)
+    forbidden: str = Field(default="", max_length=1000)
+    power_core: str = Field(default="", max_length=1000)
+    use_conditions: str = Field(default="", max_length=800)
+    costs: str = Field(default="", max_length=800)
+    failure_consequences: str = Field(default="", max_length=800)
+    countermeasures: str = Field(default="", max_length=800)
+    summary: str = Field(default="", max_length=1000)
+    analysis: str = Field(default="", max_length=2000)
+
+
+class WorldTemplateChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=3000)
+
+
+class WorldTemplateChatRequest(WritingInput):
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    messages: list[WorldTemplateChatMessage] = Field(min_length=1, max_length=24)
+    template: WorldTemplateDraft | None = None
+
+
+class WorldTemplateChatReply(Generated):
+    reply: str = Field(min_length=1, max_length=1500)
+    template: WorldTemplateDraft | None = None
+
+
+class FactionTemplateDraft(Generated):
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=40)
+    faction_type: str = Field(default="其他", max_length=20)
+    goal: str = Field(default="", max_length=800)
+    doctrine: str = Field(default="", max_length=800)
+    resources: str = Field(default="", max_length=800)
+    territory: str = Field(default="", max_length=800)
+    structure: str = Field(default="", max_length=1000)
+    history: str = Field(default="", max_length=1200)
+    allies: str = Field(default="", max_length=600)
+    enemies: str = Field(default="", max_length=600)
+    conflict: str = Field(default="", max_length=1000)
+    summary: str = Field(default="", max_length=1000)
+    analysis: str = Field(default="", max_length=2000)
+
+
+class FactionTemplateChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=3000)
+
+
+class FactionTemplateChatRequest(WritingInput):
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    messages: list[FactionTemplateChatMessage] = Field(min_length=1, max_length=24)
+    template: FactionTemplateDraft | None = None
+
+
+class FactionTemplateChatReply(Generated):
+    reply: str = Field(min_length=1, max_length=1500)
+    template: FactionTemplateDraft | None = None

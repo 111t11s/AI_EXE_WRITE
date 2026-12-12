@@ -197,6 +197,10 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'app_plot_template' AS t, 'template_type' AS c
     UNION ALL
+    SELECT 'app_world_template' AS t, 'analysis' AS c
+    UNION ALL
+    SELECT 'app_faction_template' AS t, 'faction_type' AS c
+    UNION ALL
     SELECT 'app_creation_entity' AS t, 'finalized_version' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c

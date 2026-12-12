@@ -68,8 +68,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   creationSeedEditing: false, creationSeedSaving: false, creationSeedSaveTimer: null,
   creationMode: 'seed', creationContinuation: null, creationContinuationOptions: [],
   creationContinuationLoading: false, creationContinuationSelected: -1,
-  workshopCharacterTemplates: [], workshopPlotTemplates: [],
-  workshopCharacterSelection: new Set(), workshopPlotSelection: new Set(),
+  workshopWorldTemplates: [], workshopCharacterTemplates: [], workshopPlotTemplates: [],
+  workshopWorldSelection: new Set(), workshopCharacterSelection: new Set(), workshopPlotSelection: new Set(),
   workshopTemplateSaving: false,
   creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
@@ -358,7 +358,9 @@ async function deleteJobs(ids) {
 
 // 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
 const topNavSections = [['library', 'open-library'],
-  ['templates', 'character-templates'], ['plot-templates', 'plot-templates'], ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
+  ['templates', 'character-templates'], ['plot-templates', 'plot-templates'],
+  ['world-templates', 'world-templates'], ['faction-templates', 'faction-templates'],
+  ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
 const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
 
 function activeSection() {
@@ -367,6 +369,8 @@ function activeSection() {
   if (screen === 'approvals') return 'approvals';
   if (screen === 'templates') return 'templates';
   if (screen === 'plot-templates') return 'plot-templates';
+  if (screen === 'world-templates') return 'world-templates';
+  if (screen === 'faction-templates') return 'faction-templates';
   // 项目页与回收站都属于书架栏目；未知状态也回落到书架，避免导航全暗。
   return 'library';
 }
@@ -461,9 +465,9 @@ function renderSectionMenu() {
   const section = activeSection();
   const onShelf = section === 'library';
   // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
-  nav.hidden = onShelf || section === 'templates' || section === 'plot-templates';
+  nav.hidden = onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section);
   $('library-block').hidden = !onShelf;
-  if (onShelf || section === 'templates' || section === 'plot-templates') {
+  if (onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section)) {
     nav.replaceChildren();
     return;
   }
@@ -3099,7 +3103,7 @@ function render() {
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
-  $('topline-title').textContent = state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
+  $('topline-title').textContent = state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
   // 快捷入口只对打开的作品有意义，书架页隐藏。
@@ -3147,6 +3151,14 @@ function render() {
   }
   if (state.screen === 'plot-templates') {
     view.replaceChildren(plotTemplateView());
+    return;
+  }
+  if (state.screen === 'world-templates') {
+    view.replaceChildren(worldTemplateLibraryPage());
+    return;
+  }
+  if (state.screen === 'faction-templates') {
+    view.replaceChildren(factionTemplateLibraryPage());
     return;
   }
   if (state.screen === 'project' && state.tab === 'workshop') {
@@ -4401,6 +4413,8 @@ let plotTemplateAnalyzing = false;
 let plotTemplatePage = 1;
 let plotTemplateExpanded = '';
 let plotTemplateSelectedId = null;
+let plotTemplateDetailId = null;
+let plotTemplateSearch = '';
 let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
@@ -4443,69 +4457,101 @@ function plotTemplateCard(item, index = 0, selectable = false) {
     : muted('点击卡片查看发起、推进、结局和节点分布'));
 }
 
-function plotTemplateListCard(item, selected) {
-  return element('button', {type: 'button', class: 'template-library-item',
-    'aria-current': selected ? 'true' : 'false',
-    click: () => { plotTemplateSelectedId = item.id; render(); }},
-  element('div', {class: 'template-library-item-head'},
-    element('strong', {}, item.name),
-    item.source ? element('span', {}, item.source) : null),
-  element('p', {}, item.summary || '暂无简介'),
-  element('div', {class: 'template-library-item-meta'},
-    item.template_type ? pill(item.template_type) : null,
-    item.genre ? pill(item.genre) : null));
+function plotKitCard(item) {
+  const type = item.template_type || '完整剧情';
+  const tone = {'完整剧情': 'sage', '开头模板': 'rose', '过渡模板': 'sky', '副本探索模板': 'sand'}[type] || 'plain';
+  return element('button', {type: 'button', class: `character-kit-card tone-${tone}`,
+    click: () => { plotTemplateDetailId = item.id; render(); }},
+  element('div', {class: 'character-kit-card-top'},
+    element('span', {class: 'character-kit-category'}, type),
+    element('span', {class: 'character-kit-shared'}, `${(item.nodes || []).length} 节点`)),
+  element('h3', {}, item.name),
+  item.source ? element('p', {class: 'character-kit-source'}, item.source) : null,
+  element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'),
+  element('div', {class: 'character-kit-tags'},
+    item.genre ? element('span', {}, item.genre) : null,
+    ...(item.nodes || []).slice(0, 3).map(node => element('span', {}, node.phase || '节点'))));
 }
 
-function plotTemplateDetail(item) {
-  if (!item) return muted('左侧没有可展示的剧情模板。');
-  return element('div', {class: 'template-detail-wrap'},
-    element('div', {class: 'template-detail-head'},
-      element('div', {class: 'hero-meta'},
-        item.template_type ? pill(item.template_type) : null,
-        item.genre ? pill(item.genre) : null,
-        item.source ? pill(item.source) : null),
-      element('h3', {class: 'template-summary-name'}, item.name),
-      item.source ? muted(`模板来源：${item.source}`) : null),
-    element('div', {class: 'template-detail-scroll'}, stack(
-      item.summary ? prose(item.summary) : null,
-      item.initiation ? muted(`发起：${item.initiation}`) : null,
-      item.progression ? muted(`推进：${item.progression}`) : null,
-      item.ending ? muted(`结局：${item.ending}`) : null,
-      item.analysis ? element('details', {class: 'template-analysis', open: true},
-        element('summary', {}, '结构分析'), prose(item.analysis)) : null,
-      element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)))),
-    element('footer', {class: 'character-template-foot template-detail-foot'},
-      button('删除', () => deletePlotTemplate(item.id), 'danger')));
+function plotKitDetail(item) {
+  if (!item) return muted('模板不存在。');
+  const type = item.template_type || '完整剧情';
+  const tone = {'完整剧情': 'sage', '开头模板': 'rose', '过渡模板': 'sky', '副本探索模板': 'sand'}[type] || 'plain';
+  const mainSections = [
+    element('section', {}, element('h3', {}, '剧情概括'), prose(item.summary || '暂无简介')),
+    item.initiation ? element('section', {}, element('h3', {}, '发起'), prose(item.initiation)) : null,
+    item.progression ? element('section', {}, element('h3', {}, '推进'), prose(item.progression)) : null,
+    item.ending ? element('section', {}, element('h3', {}, '结局'), prose(item.ending)) : null,
+    item.analysis ? element('section', {}, element('h3', {}, '结构分析'), prose(item.analysis)) : null,
+    element('section', {}, element('h3', {}, '节点分布'),
+      element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView))),
+  ];
+  const asideSections = [
+    element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
+    element('section', {}, element('h3', {}, '模板类型'), muted(type)),
+    element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明')),
+    element('section', {}, element('h3', {}, '节点数量'), muted(`${(item.nodes || []).length} 个`)),
+  ];
+  return element('div', {class: 'character-kit-detail'},
+    element('div', {class: 'character-kit-detail-bar'},
+      button('← 返回模板库', () => { plotTemplateDetailId = null; render(); }, 'secondary'),
+      actions(button('删除', () => deletePlotTemplate(item.id), 'danger'))),
+    element('div', {class: 'character-kit-detail-scroll'},
+      element('header', {class: `character-kit-hero tone-${tone}`},
+        element('div', {class: 'character-kit-monogram'}, (item.name || '剧').slice(0, 1)),
+        element('div', {class: 'character-kit-hero-copy'},
+          element('span', {class: 'character-kit-category'}, type),
+          element('h2', {}, item.name),
+          item.source ? element('p', {}, item.source) : null,
+          element('div', {class: 'character-kit-tags'},
+            item.genre ? element('span', {}, item.genre) : null,
+            element('span', {}, `${(item.nodes || []).length} 个节点`)))),
+      element('div', {class: 'character-kit-detail-grid'},
+        element('div', {class: 'character-kit-main'}, ...mainSections.filter(Boolean)),
+        element('aside', {class: 'character-kit-aside'}, ...asideSections.filter(Boolean)))));
 }
 
 function plotTemplateSavedPanel() {
-  const filtered = plotTemplateSaved.filter(item =>
-    plotTemplateTypeFilter === 'all' || (item.template_type || '完整剧情') === plotTemplateTypeFilter);
+  const searchText = plotTemplateSearch.trim().toLowerCase();
+  const filtered = plotTemplateSaved.filter(item => {
+    if (plotTemplateTypeFilter !== 'all' && (item.template_type || '完整剧情') !== plotTemplateTypeFilter) return false;
+    return !searchText || [item.name, item.source, item.summary, item.genre]
+      .some(value => String(value || '').toLowerCase().includes(searchText));
+  });
+  const detail = filtered.find(item => item.id === plotTemplateDetailId);
+  if (plotTemplateDetailId && detail) return plotKitDetail(detail);
+  plotTemplateDetailId = null;
   const pages = Math.max(1, Math.ceil(filtered.length / plotTemplatePageSize));
   plotTemplatePage = Math.min(Math.max(1, plotTemplatePage), pages);
   const rows = filtered.slice((plotTemplatePage - 1) * plotTemplatePageSize,
     plotTemplatePage * plotTemplatePageSize);
-  const selected = rows.find(item => item.id === plotTemplateSelectedId) || rows[0] || null;
-  plotTemplateSelectedId = selected?.id ?? null;
   const types = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
-  return element('div', {class: 'template-library-layout template-editorial'},
+  const publicCount = plotTemplateSaved.filter(item => (item.template_type || '完整剧情') !== '完整剧情').length;
+  const typeCount = new Set(plotTemplateSaved.map(item => item.template_type || '完整剧情')).size;
+  const search = element('input', {class: 'character-kit-search', maxlength: 100,
+    value: plotTemplateSearch, placeholder: '搜索剧情、来源、类型或节点'});
+  search.addEventListener('change', () => { plotTemplateSearch = search.value; plotTemplatePage = 1; render(); });
+  return element('div', {class: 'character-kit'},
     panel('剧情模板库', stack(
+      element('div', {class: 'character-kit-stats'},
+        element('div', {}, element('strong', {}, String(plotTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
+        element('div', {}, element('strong', {}, String(publicCount).padStart(2, '0')), element('span', {}, '公共模板')),
+        element('div', {}, element('strong', {}, String(typeCount).padStart(2, '0')), element('span', {}, '模板类型'))),
+      search,
       element('div', {class: 'template-filters'},
         element('div', {class: 'template-filter-group'}, muted('类型'),
           ...['all', ...types].map(type => element('button', {type: 'button',
             class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
-            click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateSelectedId = null; render(); }},
+            click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateDetailId = null; render(); }},
             type === 'all' ? '全部' : type)))),
-      rows.length ? element('div', {class: 'template-library-list'},
-        ...rows.map(item => plotTemplateListCard(item, item.id === selected?.id))) : muted(plotTemplateSaved.length ? '没有符合筛选条件的剧情模板。' : '还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
+      rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(plotKitCard))
+        : muted(plotTemplateSaved.length ? '没有符合筛选条件的剧情模板。' : '还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
       pages > 1 ? element('div', {class: 'template-pager'},
-        button('上一页', () => { plotTemplatePage -= 1; plotTemplateSelectedId = null; render(); }, 'secondary', plotTemplatePage <= 1),
+        button('上一页', () => { plotTemplatePage -= 1; render(); }, 'secondary', plotTemplatePage <= 1),
         muted(`第 ${plotTemplatePage} / ${pages} 页`),
-        button('下一页', () => { plotTemplatePage += 1; plotTemplateSelectedId = null; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
-      muted(`已保存 ${filtered.length} 个 · 每页 6 个`)),
+        button('下一页', () => { plotTemplatePage += 1; render(); }, 'secondary', plotTemplatePage >= pages)) : null),
       `已保存 ${filtered.length} 个`,
-      actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'))),
-    panel('剧情信息', plotTemplateDetail(selected)));
+      actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'))));
 }
 
 function plotTemplateCreateView() {
@@ -4611,6 +4657,456 @@ async function deletePlotTemplate(id) {
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
   }
+}
+
+let worldTemplateSaved = [];
+let worldTemplateCreating = false;
+let worldTemplateBusy = false;
+let worldTemplateDetailId = null;
+let worldTemplateSearch = '';
+let worldTemplatePage = 1;
+let worldChatMessages = [];
+let worldChatDraft = null;
+let worldChatName = '';
+let worldChatSource = '';
+const worldTemplatePageSize = 6;
+
+function worldTemplateTone(item) {
+  const genre = String(item.genre || '');
+  if (/都市|现实/.test(genre)) return 'sky';
+  if (/科幻|末世/.test(genre)) return 'sand';
+  if (/悬疑|灵异/.test(genre)) return 'rose';
+  return 'sage';
+}
+
+function worldTemplateCard(item) {
+  return element('button', {type: 'button', class: `character-kit-card tone-${worldTemplateTone(item)}`,
+    click: () => { worldTemplateDetailId = item.id; render(); }},
+  element('div', {class: 'character-kit-card-top'},
+    element('span', {class: 'character-kit-category'}, item.genre || '世界观'),
+    element('span', {class: 'character-kit-shared'}, item.source || '')),
+  element('h3', {}, item.name),
+  element('p', {class: 'character-kit-summary'}, item.summary || item.core_concept || '暂无简介'),
+  element('div', {class: 'character-kit-tags'},
+    item.power_core ? element('span', {}, item.power_core.slice(0, 18)) : null,
+    item.era ? element('span', {}, item.era.slice(0, 18)) : null));
+}
+
+function worldTemplateDetail(item) {
+  if (!item) return muted('模板不存在。');
+  const main = [
+    element('section', {}, element('h3', {}, '核心概念'), prose(item.core_concept || item.summary || '暂无')),
+    item.special_feature ? element('section', {}, element('h3', {}, '世界特色'), prose(item.special_feature)) : null,
+    item.era ? element('section', {}, element('h3', {}, '时代与地理'), prose(`${item.era}${item.main_regions ? `；${item.main_regions}` : ''}`)) : null,
+    item.civilization_level ? element('section', {}, element('h3', {}, '文明与科技'), prose(item.civilization_level)) : null,
+    item.allowed ? element('section', {}, element('h3', {}, '世界允许'), prose(item.allowed)) : null,
+    item.forbidden ? element('section', {}, element('h3', {}, '世界禁止'), prose(item.forbidden)) : null,
+    item.power_core ? element('section', {}, element('h3', {}, '力量体系'), prose(item.power_core)) : null,
+    item.costs ? element('section', {}, element('h3', {}, '代价与限制'), prose(`${item.use_conditions ? `${item.use_conditions}；` : ''}${item.costs}${item.failure_consequences ? `；失败：${item.failure_consequences}` : ''}`)) : null,
+    item.countermeasures ? element('section', {}, element('h3', {}, '反制方式'), prose(item.countermeasures)) : null,
+    item.analysis ? element('details', {class: 'template-analysis', open: true},
+      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+  ];
+  return element('div', {class: 'character-kit-detail'},
+    element('div', {class: 'character-kit-detail-bar'},
+      button('← 返回模板库', () => { worldTemplateDetailId = null; render(); }, 'secondary'),
+      actions(button('删除', () => deleteWorldTemplate(item.id), 'danger'))),
+    element('div', {class: 'character-kit-detail-scroll'},
+      element('header', {class: `character-kit-hero tone-${worldTemplateTone(item)}`},
+        element('div', {class: 'character-kit-monogram'}, (item.name || '界').slice(0, 1)),
+        element('div', {class: 'character-kit-hero-copy'},
+          element('span', {class: 'character-kit-category'}, item.genre || '世界观'),
+          element('h2', {}, item.name),
+          item.source ? element('p', {}, item.source) : null,
+          element('div', {class: 'character-kit-tags'},
+            item.power_core ? element('span', {}, item.power_core.slice(0, 24)) : null,
+            item.era ? element('span', {}, item.era.slice(0, 24)) : null))),
+      element('div', {class: 'character-kit-detail-grid'},
+        element('div', {class: 'character-kit-main'}, ...main.filter(Boolean)),
+        element('aside', {class: 'character-kit-aside'},
+          element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
+          element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明'))))));
+}
+
+function worldTemplateLibrary() {
+  const searchText = worldTemplateSearch.trim().toLowerCase();
+  const filtered = worldTemplateSaved.filter(item => !searchText ||
+    [item.name, item.source, item.genre, item.summary].some(value => String(value || '').toLowerCase().includes(searchText)));
+  const detail = filtered.find(item => item.id === worldTemplateDetailId);
+  if (worldTemplateDetailId && detail) return worldTemplateDetail(detail);
+  worldTemplateDetailId = null;
+  const pages = Math.max(1, Math.ceil(filtered.length / worldTemplatePageSize));
+  worldTemplatePage = Math.min(Math.max(1, worldTemplatePage), pages);
+  const rows = filtered.slice((worldTemplatePage - 1) * worldTemplatePageSize, worldTemplatePage * worldTemplatePageSize);
+  const search = element('input', {class: 'character-kit-search', maxlength: 100, value: worldTemplateSearch,
+    placeholder: '搜索世界、来源、题材或规则'});
+  search.addEventListener('change', () => { worldTemplateSearch = search.value; worldTemplatePage = 1; render(); });
+  const genres = new Set(worldTemplateSaved.map(item => item.genre || '其他'));
+  return element('div', {class: 'character-kit'},
+    panel('世界观模板库', stack(
+      element('div', {class: 'character-kit-stats'},
+        element('div', {}, element('strong', {}, String(worldTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
+        element('div', {}, element('strong', {}, String(genres.size).padStart(2, '0')), element('span', {}, '题材分类')),
+        element('div', {}, element('strong', {}, String(worldTemplateSaved.filter(item => item.power_core).length).padStart(2, '0')), element('span', {}, '含力量体系'))),
+      search,
+      rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(worldTemplateCard))
+        : muted(worldTemplateSaved.length ? '没有符合筛选条件的世界观模板。' : '还没有世界观模板。点右上角「新增世界观模板」开始整理。'),
+      pages > 1 ? element('div', {class: 'template-pager'},
+        button('上一页', () => { worldTemplatePage -= 1; render(); }, 'secondary', worldTemplatePage <= 1),
+        muted(`第 ${worldTemplatePage} / ${pages} 页`),
+        button('下一页', () => { worldTemplatePage += 1; render(); }, 'secondary', worldTemplatePage >= pages)) : null),
+      `已保存 ${filtered.length} 个`,
+      actions(button('＋ 新增世界观模板', startWorldTemplateChat, 'primary'))));
+}
+
+function worldTemplateSummary() {
+  const item = worldChatDraft;
+  if (!item) return stack(muted('左侧继续描述世界，右侧会实时整理规则、力量、代价与限制。'),
+    element('div', {class: 'template-summary-empty'}, '等待世界观信息'));
+  return stack(
+    element('div', {class: 'hero-meta'}, pill('世界观'), item.genre ? pill(item.genre) : null,
+      item.source ? pill(item.source) : null),
+    element('h3', {class: 'template-summary-name'}, item.name || '未命名世界'),
+    item.core_concept ? prose(item.core_concept) : null,
+    item.power_core ? muted(`力量体系：${item.power_core}`) : null,
+    item.costs ? muted(`代价：${item.costs}`) : null,
+    item.forbidden ? muted(`禁止：${item.forbidden}`) : null,
+    item.analysis ? element('details', {class: 'template-analysis', open: true},
+      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+    actions(button('保存世界观模板', saveWorldTemplateDraft, 'primary')));
+}
+
+function worldTemplateCreateView() {
+  const name = element('input', {id: 'world-chat-name', maxlength: 160, value: worldChatName, placeholder: '世界/作品名称'});
+  name.addEventListener('input', () => { worldChatName = name.value; });
+  const source = element('input', {id: 'world-chat-source', maxlength: 200, value: worldChatSource, placeholder: '模板来源'});
+  source.addEventListener('input', () => { worldChatSource = source.value; });
+  const messages = element('div', {class: 'template-chat-messages', id: 'world-chat-messages'},
+    ...worldChatMessages.map(message => element('div', {class: `template-message ${message.role}`},
+      element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '世界观整理师'),
+      prose(message.content))));
+  const input = element('textarea', {id: 'world-chat-input', rows: 3, maxlength: 3000,
+    placeholder: '继续补充：世界规则、力量代价、地理、势力或你想要的氛围'});
+  const composer = element('form', {class: 'template-chat-composer'}, input,
+    element('button', {type: 'submit', class: 'button primary', disabled: worldTemplateBusy},
+      worldTemplateBusy ? '正在整理…' : '发送并更新总结'));
+  composer.addEventListener('submit', event => { event.preventDefault(); void sendWorldTemplateChat(); });
+  return element('div', {class: 'template-workshop template-create-page'}, stack(
+    element('div', {class: 'template-create-topbar'},
+      element('div', {class: 'template-create-heading'}, element('h2', {}, '新增世界观模板')),
+      actions(button('返回模板库', () => { worldTemplateCreating = false; render(); }, 'secondary'),
+        button('清空重来', () => { worldChatMessages = []; worldChatDraft = null; startWorldTemplateChat(); }, 'secondary'))),
+    element('div', {class: 'template-split'},
+      panel('对话历史', stack(
+        element('div', {class: 'template-chat-identity'},
+          element('label', {class: 'control'}, '世界/作品', name),
+          element('label', {class: 'control'}, '模板来源', source)),
+        messages, composer)),
+      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, worldTemplateSummary())))));
+}
+
+function worldTemplateLibraryPage() {
+  return worldTemplateCreating ? worldTemplateCreateView() : worldTemplateLibrary();
+}
+
+function worldChatScroll() {
+  requestAnimationFrame(() => {
+    const box = $('world-chat-messages');
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+
+function startWorldTemplateChat() {
+  worldTemplateCreating = true;
+  if (!worldChatMessages.length) {
+    worldChatMessages = [{role: 'assistant',
+      content: '先告诉我世界名称、题材，以及最核心的一条规则或代价；我会边聊边整理成可保存的世界观模板。'}];
+  }
+  render();
+  worldChatScroll();
+}
+
+async function sendWorldTemplateChat() {
+  if (worldTemplateBusy) return;
+  const text = $('world-chat-input')?.value.trim() || '';
+  if (!text) { notify('请先输入要补充的世界观信息。', 'error'); return; }
+  worldChatName = $('world-chat-name')?.value.trim() || worldChatName;
+  worldChatSource = $('world-chat-source')?.value.trim() || worldChatSource;
+  if (!worldChatName) { notify('请先填写世界/作品名称。', 'error'); return; }
+  worldChatMessages.push({role: 'user', content: text});
+  worldTemplateBusy = true;
+  render();
+  worldChatScroll();
+  try {
+    const result = await post('/world-templates/chat', {
+      name: worldChatName, source: worldChatSource, messages: worldChatMessages,
+      template: worldChatDraft, ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    worldChatMessages.push({role: 'assistant', content: result.reply});
+    if (result.template) worldChatDraft = {...(worldChatDraft || {}), ...result.template};
+  } catch (error) {
+    notify(`世界观整理失败：${error.message}`, 'error');
+  } finally {
+    worldTemplateBusy = false;
+    render();
+    worldChatScroll();
+  }
+}
+
+async function saveWorldTemplateDraft() {
+  if (!worldChatDraft) { notify('还没有可保存的世界观总结。', 'error'); return; }
+  try {
+    const data = await post('/world-templates', {templates: [worldChatDraft]});
+    worldTemplateSaved = data.items || [];
+    worldTemplateCreating = false;
+    worldChatMessages = [];
+    worldChatDraft = null;
+    worldTemplatePage = 1;
+    notify(data.summary || '世界观模板已保存。');
+    render();
+  } catch (error) {
+    notify(`保存失败：${error.message}`, 'error');
+  }
+}
+
+async function loadWorldTemplates() {
+  try {
+    const data = await api('/world-templates', {filters: {limit: 200}});
+    worldTemplateSaved = data.items || [];
+  } catch (error) { worldTemplateSaved = []; }
+  if (state.screen === 'world-templates') render();
+}
+
+function openWorldTemplateLibrary() {
+  if (!account) return;
+  state.screen = 'world-templates';
+  render();
+  void loadWorldTemplates();
+}
+
+async function deleteWorldTemplate(id) {
+  if (!window.confirm('确定删除这个世界观模板吗？')) return;
+  try {
+    await api(`/world-templates/${id}`, {method: 'DELETE'});
+    notify('世界观模板已删除。');
+    await loadWorldTemplates();
+  } catch (error) { notify(`删除失败：${error.message}`, 'error'); }
+}
+
+let factionTemplateSaved = [];
+let factionTemplateCreating = false;
+let factionTemplateBusy = false;
+let factionTemplateDetailId = null;
+let factionTemplateSearch = '';
+let factionTemplatePage = 1;
+let factionChatMessages = [];
+let factionChatDraft = null;
+let factionChatName = '';
+let factionChatSource = '';
+const factionTemplatePageSize = 6;
+const factionTemplateTypes = ['宗门', '家族', '王朝', '组织', '商盟', '军队', '其他'];
+
+function factionTemplateTone(item) {
+  const type = item.faction_type || '其他';
+  return {'宗门': 'sage', '家族': 'sand', '王朝': 'rose', '组织': 'sky',
+    '商盟': 'sand', '军队': 'rose'}[type] || 'plain';
+}
+
+function factionTemplateCard(item) {
+  return element('button', {type: 'button', class: `character-kit-card tone-${factionTemplateTone(item)}`,
+    click: () => { factionTemplateDetailId = item.id; render(); }},
+  element('div', {class: 'character-kit-card-top'},
+    element('span', {class: 'character-kit-category'}, item.faction_type || '势力'),
+    element('span', {class: 'character-kit-shared'}, item.source || '')),
+  element('h3', {}, item.name),
+  element('p', {class: 'character-kit-summary'}, item.summary || item.goal || '暂无简介'),
+  element('div', {class: 'character-kit-tags'},
+    ...(item.enemies ? [element('span', {}, `敌对：${item.enemies.slice(0, 12)}`)] : []),
+    ...(item.allies ? [element('span', {}, `盟友：${item.allies.slice(0, 12)}`)] : [])));
+}
+
+function factionTemplateDetail(item) {
+  if (!item) return muted('模板不存在。');
+  const sections = [
+    ['势力目标', item.goal], ['理念与规矩', item.doctrine], ['资源', item.resources],
+    ['地盘', item.territory], ['组织结构', item.structure], ['历史', item.history],
+    ['盟友', item.allies], ['敌人', item.enemies], ['核心冲突', item.conflict],
+    ['势力概括', item.summary],
+  ].filter(([, value]) => value);
+  return element('div', {class: 'character-kit-detail'},
+    element('div', {class: 'character-kit-detail-bar'},
+      button('← 返回模板库', () => { factionTemplateDetailId = null; render(); }, 'secondary'),
+      actions(button('删除', () => deleteFactionTemplate(item.id), 'danger'))),
+    element('div', {class: 'character-kit-detail-scroll'},
+      element('header', {class: `character-kit-hero tone-${factionTemplateTone(item)}`},
+        element('div', {class: 'character-kit-monogram'}, (item.name || '势').slice(0, 1)),
+        element('div', {class: 'character-kit-hero-copy'},
+          element('span', {class: 'character-kit-category'}, item.faction_type || '势力'),
+          element('h2', {}, item.name),
+          item.source ? element('p', {}, item.source) : null,
+          element('div', {class: 'character-kit-tags'},
+            item.genre ? element('span', {}, item.genre) : null,
+            item.enemies ? element('span', {}, `敌对：${item.enemies.slice(0, 18)}`) : null))),
+      element('div', {class: 'character-kit-detail-grid'},
+        element('div', {class: 'character-kit-main'},
+          ...sections.map(([title, value]) => element('section', {}, element('h3', {}, title), prose(value))),
+          item.analysis ? element('details', {class: 'template-analysis', open: true},
+            element('summary', {}, '结构分析'), prose(item.analysis)) : null),
+        element('aside', {class: 'character-kit-aside'},
+          element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
+          element('section', {}, element('h3', {}, '势力类型'), muted(item.faction_type || '其他')),
+          element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明'))))));
+}
+
+function factionTemplateLibrary() {
+  const searchText = factionTemplateSearch.trim().toLowerCase();
+  const filtered = factionTemplateSaved.filter(item => !searchText ||
+    [item.name, item.source, item.summary, item.faction_type, item.goal, item.enemies]
+      .some(value => String(value || '').toLowerCase().includes(searchText)));
+  const detail = filtered.find(item => item.id === factionTemplateDetailId);
+  if (factionTemplateDetailId && detail) return factionTemplateDetail(detail);
+  factionTemplateDetailId = null;
+  const pages = Math.max(1, Math.ceil(filtered.length / factionTemplatePageSize));
+  factionTemplatePage = Math.min(Math.max(1, factionTemplatePage), pages);
+  const rows = filtered.slice((factionTemplatePage - 1) * factionTemplatePageSize,
+    factionTemplatePage * factionTemplatePageSize);
+  const types = new Set(factionTemplateSaved.map(item => item.faction_type || '其他'));
+  const search = element('input', {class: 'character-kit-search', maxlength: 100,
+    value: factionTemplateSearch, placeholder: '搜索势力、来源、类型或目标'});
+  search.addEventListener('change', () => { factionTemplateSearch = search.value; factionTemplatePage = 1; render(); });
+  return element('div', {class: 'character-kit'},
+    panel('势力模板库', stack(
+      element('div', {class: 'character-kit-stats'},
+        element('div', {}, element('strong', {}, String(factionTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部势力')),
+        element('div', {}, element('strong', {}, String(types.size).padStart(2, '0')), element('span', {}, '势力类型')),
+        element('div', {}, element('strong', {}, String(factionTemplateSaved.filter(item => item.enemies).length).padStart(2, '0')), element('span', {}, '含敌对关系'))),
+      search,
+      rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(factionTemplateCard))
+        : muted(factionTemplateSaved.length ? '没有符合筛选条件的势力模板。' : '还没有势力模板。点右上角「新增势力模板」开始整理。'),
+      pages > 1 ? element('div', {class: 'template-pager'},
+        button('上一页', () => { factionTemplatePage -= 1; render(); }, 'secondary', factionTemplatePage <= 1),
+        muted(`第 ${factionTemplatePage} / ${pages} 页`),
+        button('下一页', () => { factionTemplatePage += 1; render(); }, 'secondary', factionTemplatePage >= pages)) : null),
+      `已保存 ${filtered.length} 个`,
+      actions(button('＋ 新增势力模板', startFactionTemplateChat, 'primary'))));
+}
+
+function factionTemplateSummary() {
+  const item = factionChatDraft;
+  if (!item) return stack(muted('左侧继续描述势力，右侧会实时整理目标、理念、资源、结构和外部冲突。'),
+    element('div', {class: 'template-summary-empty'}, '等待势力信息'));
+  return stack(
+    element('div', {class: 'hero-meta'}, pill(item.faction_type || '势力'), item.genre ? pill(item.genre) : null,
+      item.source ? pill(item.source) : null),
+    element('h3', {class: 'template-summary-name'}, item.name || '未命名势力'),
+    item.summary ? prose(item.summary) : null,
+    item.goal ? muted(`目标：${item.goal}`) : null,
+    item.resources ? muted(`资源：${item.resources}`) : null,
+    item.enemies ? muted(`敌人：${item.enemies}`) : null,
+    item.analysis ? element('details', {class: 'template-analysis', open: true},
+      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+    actions(button('保存势力模板', saveFactionTemplateDraft, 'primary')));
+}
+
+function factionTemplateCreateView() {
+  const name = element('input', {id: 'faction-chat-name', maxlength: 160, value: factionChatName, placeholder: '势力名称'});
+  name.addEventListener('input', () => { factionChatName = name.value; });
+  const source = element('input', {id: 'faction-chat-source', maxlength: 200, value: factionChatSource, placeholder: '模板来源'});
+  source.addEventListener('input', () => { factionChatSource = source.value; });
+  const messages = element('div', {class: 'template-chat-messages', id: 'faction-chat-messages'},
+    ...factionChatMessages.map(message => element('div', {class: `template-message ${message.role}`},
+      element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '势力整理师'),
+      prose(message.content))));
+  const input = element('textarea', {id: 'faction-chat-input', rows: 3, maxlength: 3000,
+    placeholder: '继续补充：势力目标、资源、地盘、结构、历史、盟友或敌人'});
+  const composer = element('form', {class: 'template-chat-composer'}, input,
+    element('button', {type: 'submit', class: 'button primary', disabled: factionTemplateBusy},
+      factionTemplateBusy ? '正在整理…' : '发送并更新总结'));
+  composer.addEventListener('submit', event => { event.preventDefault(); void sendFactionTemplateChat(); });
+  return element('div', {class: 'template-workshop template-create-page'}, stack(
+    element('div', {class: 'template-create-topbar'},
+      element('div', {class: 'template-create-heading'}, element('h2', {}, '新增势力模板')),
+      actions(button('返回模板库', () => { factionTemplateCreating = false; render(); }, 'secondary'),
+        button('清空重来', () => { factionChatMessages = []; factionChatDraft = null; startFactionTemplateChat(); }, 'secondary'))),
+    element('div', {class: 'template-split'},
+      panel('对话历史', stack(
+        element('div', {class: 'template-chat-identity'},
+          element('label', {class: 'control'}, '势力', name),
+          element('label', {class: 'control'}, '模板来源', source)),
+        messages, composer)),
+      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, factionTemplateSummary())))));
+}
+
+function factionTemplateLibraryPage() {
+  return factionTemplateCreating ? factionTemplateCreateView() : factionTemplateLibrary();
+}
+
+function startFactionTemplateChat() {
+  factionTemplateCreating = true;
+  if (!factionChatMessages.length) {
+    factionChatMessages = [{role: 'assistant',
+      content: '先告诉我势力名称、类型和最核心的目标；我会边聊边整理资源、结构、历史和外部冲突。'}];
+  }
+  render();
+}
+
+async function sendFactionTemplateChat() {
+  if (factionTemplateBusy) return;
+  const text = $('faction-chat-input')?.value.trim() || '';
+  if (!text) { notify('请先输入要补充的势力信息。', 'error'); return; }
+  factionChatName = $('faction-chat-name')?.value.trim() || factionChatName;
+  factionChatSource = $('faction-chat-source')?.value.trim() || factionChatSource;
+  if (!factionChatName) { notify('请先填写势力名称。', 'error'); return; }
+  factionChatMessages.push({role: 'user', content: text});
+  factionTemplateBusy = true;
+  render();
+  try {
+    const result = await post('/faction-templates/chat', {
+      name: factionChatName, source: factionChatSource, messages: factionChatMessages,
+      template: factionChatDraft, ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    factionChatMessages.push({role: 'assistant', content: result.reply});
+    if (result.template) factionChatDraft = {...(factionChatDraft || {}), ...result.template};
+  } catch (error) { notify(`势力整理失败：${error.message}`, 'error'); }
+  finally { factionTemplateBusy = false; render(); }
+}
+
+async function saveFactionTemplateDraft() {
+  if (!factionChatDraft) { notify('还没有可保存的势力总结。', 'error'); return; }
+  try {
+    const data = await post('/faction-templates', {templates: [factionChatDraft]});
+    factionTemplateSaved = data.items || [];
+    factionTemplateCreating = false;
+    factionChatMessages = [];
+    factionChatDraft = null;
+    factionTemplatePage = 1;
+    notify(data.summary || '势力模板已保存。');
+    render();
+  } catch (error) { notify(`保存失败：${error.message}`, 'error'); }
+}
+
+async function loadFactionTemplates() {
+  try {
+    const data = await api('/faction-templates', {filters: {limit: 200}});
+    factionTemplateSaved = data.items || [];
+  } catch (error) { factionTemplateSaved = []; }
+  if (state.screen === 'faction-templates') render();
+}
+
+function openFactionTemplateLibrary() {
+  if (!account) return;
+  state.screen = 'faction-templates';
+  render();
+  void loadFactionTemplates();
+}
+
+async function deleteFactionTemplate(id) {
+  if (!window.confirm('确定删除这个势力模板吗？')) return;
+  try {
+    await api(`/faction-templates/${id}`, {method: 'DELETE'});
+    notify('势力模板已删除。');
+    await loadFactionTemplates();
+  } catch (error) { notify(`删除失败：${error.message}`, 'error'); }
 }
 
 function characterView() {
@@ -4901,13 +5397,16 @@ async function openWorkshop() {
   try {
     const plan = await api(`/creation-plans/projects/${state.project.id}`);
     const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
-    const [characterTemplates, plotTemplates] = await Promise.all([
+    const [worldTemplates, characterTemplates, plotTemplates] = await Promise.all([
+      api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
       api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
       api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
     ]);
+    state.workshopWorldTemplates = worldTemplates;
     state.workshopCharacterTemplates = characterTemplates;
     state.workshopPlotTemplates = plotTemplates;
     const refs = plan.template_refs || {};
+    state.workshopWorldSelection = new Set((refs.world_ids || []).map(String));
     state.workshopCharacterSelection = new Set((refs.character_ids || []).map(String));
     state.workshopPlotSelection = new Set((refs.plot_ids || []).map(String));
     state.creationPlan = plan;
@@ -5509,7 +6008,8 @@ function continuationView() {
   return element('div', {class: 'workshop continuation-workshop'}, stack(
     panel('创作工作台 · 续接上一卷', stack(
       muted('已检测到这本书已有分卷大纲。这里不再从世界观开始，而是读取上一卷的节点、代价和卷末钩子，生成下一卷的承上启下方向。'),
-      actions(button('返回大纲', () => activate('outline'), 'secondary'),
+      actions(button('＋ 新建小说', openWizard, 'secondary'),
+        button('返回大纲', () => activate('outline'), 'secondary'),
         button(state.creationContinuationLoading ? '正在分析…' : options.length ? '重新生成方向' : '分析上一卷并生成 3—4 个方向',
           () => void generateContinuationOptions(), 'primary', state.creationContinuationLoading)))),
     previous ? panel(`上一卷 · 第 ${previous.volume_number} 卷 ${previous.title || ''}`, stack(
@@ -5522,7 +6022,8 @@ function continuationView() {
 }
 
 function creationTemplateToggle(kind, id, checked) {
-  const target = kind === 'character' ? state.workshopCharacterSelection : state.workshopPlotSelection;
+  const target = kind === 'world' ? state.workshopWorldSelection
+    : kind === 'character' ? state.workshopCharacterSelection : state.workshopPlotSelection;
   if (checked) target.add(String(id)); else target.delete(String(id));
 }
 
@@ -5533,6 +6034,7 @@ async function saveWorkshopTemplates() {
   try {
     const updated = await api(`/creation-plans/${plan.id}/template-refs`, {
       method: 'PUT', data: {
+        world_ids: [...state.workshopWorldSelection].map(Number).filter(Number.isFinite),
         character_ids: [...state.workshopCharacterSelection].map(Number).filter(Number.isFinite),
         plot_ids: [...state.workshopPlotSelection].map(Number).filter(Number.isFinite),
       },
@@ -5548,14 +6050,20 @@ async function saveWorkshopTemplates() {
 }
 
 function creationTemplatePanel() {
+  const worlds = state.workshopWorldTemplates || [];
   const characters = state.workshopCharacterTemplates || [];
   const plots = state.workshopPlotTemplates || [];
-  if (!characters.length && !plots.length) {
+  if (!worlds.length && !characters.length && !plots.length) {
     return panel('创作模板', stack(
       muted('还没有可用的角色/剧情模板。'),
       actions(button('去角色模板库', openCharacterTemplateLibrary, 'secondary'),
         button('去剧情模板库', openPlotTemplateLibrary, 'secondary'))));
   }
+  const worldRows = worlds.map(item => element('label', {class: 'creation-template-option'},
+    element('input', {type: 'checkbox', checked: state.workshopWorldSelection.has(String(item.id)),
+      change: event => creationTemplateToggle('world', item.id, event.target.checked)}),
+    element('strong', {}, item.name),
+    item.genre ? muted(item.genre) : null));
   const characterRows = characters.map(item => element('label', {class: 'creation-template-option'},
     element('input', {type: 'checkbox', checked: state.workshopCharacterSelection.has(String(item.id)),
       change: event => creationTemplateToggle('character', item.id, event.target.checked)}),
@@ -5570,7 +6078,9 @@ function creationTemplatePanel() {
     item.source ? muted(item.source) : null));
   return panel('创作模板', stack(
     muted('勾选后保存，世界观、势力、角色和剧情分配生成时会参考；只借结构，不照搬专名。'),
-    element('div', {class: 'creation-template-grid'},
+    element('div', {class: 'creation-template-grid three'},
+      element('div', {}, element('h3', {}, `世界观模板（${worlds.length}）`),
+        worldRows.length ? element('div', {class: 'creation-template-list'}, ...worldRows) : muted('暂无世界观模板')),
       element('div', {}, element('h3', {}, `角色模板（${characters.length}）`),
         characterRows.length ? element('div', {class: 'creation-template-list'}, ...characterRows) : muted('暂无角色模板')),
       element('div', {}, element('h3', {}, `剧情模板（${plots.length}）`),
@@ -5594,7 +6104,8 @@ function workshopView() {
   const header = panel('创作工作台', stack(
     muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
     stageBar,
-    actions(button('返回大纲', () => activate('outline'), 'secondary'),
+    actions(button('＋ 新建小说', openWizard, 'secondary'),
+      button('返回大纲', () => activate('outline'), 'secondary'),
       button('重新读取', () => void openWorkshop(), 'secondary'))));
   if (!plan.world_seed || state.creationSeedEditing) {
     return element('div', {class: 'workshop seed-workshop'}, stack(header, creationSeedPanel()));
@@ -7978,6 +8489,16 @@ async function createProjectFromChat() {
       protagonist_mode: 'dual',
     }});
     state.projects = [project, ...(state.projects || []).filter(item => item.id !== project.id)];
+    try {
+      const plan = await api(`/creation-plans/projects/${project.id}`);
+      await api(`/creation-plans/${plan.id}/template-refs`, {method: 'PUT', data: {
+        world_ids: [...createWorkTemplateIds.world].map(Number).filter(Number.isFinite),
+        character_ids: [...createWorkTemplateIds.character].map(Number).filter(Number.isFinite),
+        plot_ids: [...createWorkTemplateIds.plot].map(Number).filter(Number.isFinite),
+      }});
+    } catch (error) {
+      notify(`模板选择未保存：${error.message}`, 'error');
+    }
     createWorkDialog.close();
     state.novelPlan = null;
     notify('作品已创建，先完成世界观种子向导。');
@@ -7990,16 +8511,81 @@ async function createProjectFromChat() {
   }
 }
 
+const createWorkTemplateOptions = {world: [], character: [], plot: []};
+const createWorkTemplateIds = {world: new Set(), character: new Set(), plot: new Set()};
+
+function renderCreateWorkTemplateOptions(loading = false) {
+  const box = $('create-template-options');
+  if (!box) return;
+  if (loading) {
+    box.replaceChildren(muted('正在读取世界观/角色/剧情模板…'));
+    return;
+  }
+  const groups = [
+    ['world', '世界观模板', createWorkTemplateOptions.world],
+    ['character', '角色模板', createWorkTemplateOptions.character],
+    ['plot', '剧情模板', createWorkTemplateOptions.plot],
+  ];
+  const any = groups.some(([, , items]) => items.length);
+  if (!any) {
+    box.replaceChildren(muted('模板库暂时为空，可以直接进入世界观问询。'));
+    return;
+  }
+  box.replaceChildren(panel('选用已有模板（可选）', stack(
+    muted('钩选后会和后续问询一起构造世界观、初版大纲与第一批角色；不选则完全由问询生成。'),
+    element('div', {class: 'create-template-groups'}, ...groups.map(([kind, title, items]) =>
+      element('div', {class: 'create-template-group'},
+        element('h3', {}, `${title}（${items.length}）`),
+        ...items.map(item => element('label', {class: 'create-template-choice'},
+          element('input', {type: 'checkbox', checked: createWorkTemplateIds[kind].has(String(item.id)),
+            change: event => {
+              if (event.target.checked) createWorkTemplateIds[kind].add(String(item.id));
+              else createWorkTemplateIds[kind].delete(String(item.id));
+            }}),
+          element('strong', {}, item.name),
+          item.source ? muted(item.source) : null,
+          item.category ? pill(item.category) : item.template_type ? pill(item.template_type) : null))))))));
+}
+
+async function loadCreateWorkTemplateOptions() {
+  renderCreateWorkTemplateOptions(true);
+  const [world, character, plot] = await Promise.all([
+    api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+    api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+    api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+  ]);
+  createWorkTemplateOptions.world = world;
+  createWorkTemplateOptions.character = character;
+  createWorkTemplateOptions.plot = plot;
+  renderCreateWorkTemplateOptions();
+}
+
 function openCreateWorkDialog(plan = null) {
   if (state.busy) return;
   state.novelPlan = plan || state.novelPlan;
   const activePlan = state.novelPlan;
+  const prefs = state.preferences || {};
+  createWorkTagState.genres = (prefs.genres || []).slice(0, 1);
+  createWorkTagState.tags = [];
+  createWorkTagState.styles = (prefs.styles || []).slice(0, 2);
+  for (const kind of ['genres', 'tags', 'styles']) renderCreateWorkTags(kind);
+  for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
+    'create-synopsis', 'create-title', 'create-requirements']) {
+    $(id).value = '';
+  }
+  $('create-chapters').value = String(prefs.typical_chapters || (activePlan?.id === 'short' ? 20 : 50));
+  $('create-work-error').hidden = true;
+  $('create-work-submit').disabled = false;
+  $('create-work-submit').textContent = '创建并进入向导';
   $('create-work-plan').hidden = !activePlan;
   $('create-work-plan').textContent = activePlan
     ? `预规划：${activePlan.title} · 目标 ${Number(activePlan.target).toLocaleString()} 字 · ${activePlan.range} · ${activePlan.tagline}`
     : '';
+  $('create-work-form').hidden = false;
+  $('creation-chat-root')?.remove();
+  for (const kind of ['world', 'character', 'plot']) createWorkTemplateIds[kind].clear();
   createWorkDialog.showModal();
-  void startCreationChat();
+  void loadCreateWorkTemplateOptions();
 }
 
 function createWorkError(message) {
@@ -8330,6 +8916,8 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
 $('open-library').onclick = openLibrary;
 $('character-templates').onclick = openCharacterTemplateLibrary;
 $('plot-templates').onclick = openPlotTemplateLibrary;
+$('world-templates').onclick = openWorldTemplateLibrary;
+$('faction-templates').onclick = openFactionTemplateLibrary;
 $('refresh').onclick = () => loadLibrary();
 $('open-trash').onclick = openTrash;
 $('close-world-template').onclick = () => { if (!worldTemplateAnalyzing) worldTemplateDialog.close(); };

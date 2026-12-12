@@ -64,6 +64,8 @@ from api.novel_character_profile_api import router as character_profile_router
 from api.novel_character_progress_api import router as character_progress_router
 from api.character_template_api import router as character_template_router
 from api.plot_template_api import router as plot_template_router
+from api.world_template_api import router as world_template_router
+from api.faction_template_api import router as faction_template_router
 from api.creation_plan_api import router as creation_plan_router
 from api.novel_export_api import router as export_router
 from api.public_library_api import router as public_library_router
@@ -128,6 +130,8 @@ app.include_router(consistency_router, prefix=CRUD_PREFIX)
 app.include_router(character_profile_router, prefix=CRUD_PREFIX)
 app.include_router(character_template_router, prefix=CRUD_PREFIX)
 app.include_router(plot_template_router, prefix=CRUD_PREFIX)
+app.include_router(world_template_router, prefix=CRUD_PREFIX)
+app.include_router(faction_template_router, prefix=CRUD_PREFIX)
 app.include_router(creation_plan_router, prefix=CRUD_PREFIX)
 app.include_router(character_progress_router, prefix=CRUD_PREFIX)
 app.include_router(export_router, prefix=CRUD_PREFIX)

@@ -1355,3 +1355,18 @@ hr,.details details{border-color:var(--line)}
 .character-kit-aside{display:grid;gap:10px}
 @media(max-width:1100px){.character-kit-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:760px){.character-kit,.character-kit-detail{height:auto;min-height:0}.character-kit-grid{grid-template-columns:1fr;max-height:60dvh}.character-kit-detail-grid{grid-template-columns:1fr}.character-kit-hero{padding:16px}.character-kit-monogram{width:54px;height:54px;font-size:1.5rem}.character-kit-hero-copy h2{font-size:1.7rem}}
+.creation-template-grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:900px){.creation-template-grid.three{grid-template-columns:1fr}}
+
+/* 创建作品：可选已有模板 */
+.create-template-options .panel{padding:14px;border-radius:10px}
+.create-template-options .panel-head{margin-bottom:8px;padding-bottom:8px}
+.create-template-options .panel-head h2{font-size:.96rem}
+.create-template-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.create-template-group{display:grid;gap:5px;min-width:0}
+.create-template-group h3{font-size:.78rem;color:#6b5a49;margin:0 0 3px}
+.create-template-choice{display:flex;align-items:center;gap:6px;padding:7px 8px;border:1px solid var(--line);border-radius:7px;background:#fbfaf5;font-size:.76rem;min-width:0}
+.create-template-choice strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.create-template-choice .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem}
+.create-template-choice .pill{font-size:.64rem}
+@media(max-width:760px){.create-template-groups{grid-template-columns:1fr}}

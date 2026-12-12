@@ -24,7 +24,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList)
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -122,6 +122,33 @@ SUPPORTING_CHARACTERS = WritingRole(
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
     + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
+)
+
+FACTION_TEMPLATE_CHAT = WritingRole(
+    "势力模板整理师",
+    "你在和用户围绕一个具体势力进行持续对话，目标是整理成可保存的势力模板。"
+    "context.name 是势力名，context.source 是来源，context.messages 是完整对话，context.template 是上一轮模板。"
+    "每轮先写 reply 回应用户新增信息，再更新 template。"
+    "template 必须覆盖：name/source/genre/faction_type/goal/doctrine/resources/territory/structure/"
+    "history/allies/enemies/conflict/summary/analysis。faction_type 只能是"
+    "「宗门、家族、王朝、组织、商盟、军队、其他」。"
+    "势力必须有可执行的目标、资源、组织结构和外部冲突；analysis 写 3—5 句结构分析。"
+    "只写有把握的公开设定或用户已确认的信息，不编造原文；信息不足时保留已有字段并追问关键问题。"
+    "输出 FactionTemplateChatReply。",
+    FactionTemplateChatReply, (),
+)
+
+WORLD_TEMPLATE_CHAT = WritingRole(
+    "世界观模板整理师",
+    "你在和用户围绕一个世界观进行持续对话，目标是边聊边整理成可保存的世界观模板。"
+    "context.name 是世界/作品名称，context.source 是来源，context.messages 是完整对话，context.template 是上一轮模板。"
+    "每轮先写 reply 回应用户新增的信息，再更新 template。"
+    "template 必须完整覆盖：name/source/genre/era/main_regions/civilization_level/core_concept/special_feature/"
+    "allowed/forbidden/power_core/use_conditions/costs/failure_consequences/countermeasures/summary/analysis。"
+    "核心是让世界规则可执行：力量从哪里来、代价是什么、禁止什么、失败会怎样、各方如何反制。"
+    "只写有把握的公开设定或用户已确认的信息，不编造原文；信息不足时保留已有字段并追问一个关键问题。"
+    "输出 WorldTemplateChatReply。",
+    WorldTemplateChatReply, (),
 )
 
 PLOT_TEMPLATE_ANALYST = WritingRole(
@@ -993,12 +1020,17 @@ def foreshadow_intent_prompt(intent: dict | None) -> str:
 
 
 def creation_template_prompt(context: dict) -> str:
+    worlds = context.get("world_templates") or []
     characters = context.get("character_templates") or []
     plots = context.get("plot_templates") or []
-    if not characters and not plots:
+    if not worlds and not characters and not plots:
         return ""
     lines = ["\n\n【创作模板参考】以下是用户在当前创作计划中勾选的模板。"
              "只参考结构、动机、冲突与节点功能，不要照搬具体姓名、专名或原文；模板不能压过用户已确认的世界观与设定。"]
+    for item in worlds[:6]:
+        lines.append(f"- 世界观模板：{item.get('name')}（{item.get('genre') or '题材未定'}）："
+                     f"{str(item.get('core_concept') or '')[:300]}；力量：{str(item.get('power_core') or '')[:300]}；"
+                     f"代价：{str(item.get('costs') or '')[:250]}")
     for item in characters[:12]:
         lines.append(f"- 角色模板：{item.get('name')}（{item.get('source') or '来源未注明'}，"
                      f"{item.get('category') or '其他'}）：{str(item.get('summary') or '')[:300]}"

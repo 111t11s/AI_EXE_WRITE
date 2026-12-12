@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=character-kit-20261212">
-  <script src="/runtime-config.js?v=character-kit-20261212"></script>
+  <link rel="stylesheet" href="/workbench.css?v=faction-templates-20261212">
+  <script src="/runtime-config.js?v=faction-templates-20261212"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=character-kit-20261212",
-      "/api-client.js": "/api-client.js?v=character-kit-20261212",
-      "/generation-stream.js": "/generation-stream.js?v=character-kit-20261212"
+      "/workbench.js": "/workbench.js?v=faction-templates-20261212",
+      "/api-client.js": "/api-client.js?v=faction-templates-20261212",
+      "/generation-stream.js": "/generation-stream.js?v=faction-templates-20261212"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=character-kit-20261212"></script>
+  <script defer src="/bootstrap.js?v=faction-templates-20261212"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -47,6 +47,8 @@
         <button class="topnav-item" type="button" id="open-library" aria-current="false">项目书架</button>
         <button class="topnav-item" type="button" id="character-templates" aria-current="false">角色模板库</button>
         <button class="topnav-item" type="button" id="plot-templates" aria-current="false">剧情模板</button>
+        <button class="topnav-item" type="button" id="world-templates" aria-current="false">世界观模板</button>
+        <button class="topnav-item" type="button" id="faction-templates" aria-current="false">势力模板</button>
         
         <button class="topnav-item" type="button" id="generation-tasks" aria-controls="section-submenu" aria-current="false">任务中心 <span class="topnav-count" id="generation-task-count">0</span></button>
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>
@@ -173,6 +175,7 @@
         <div class="create-row create-row-text"><span class="create-label">作品简介<em>（可选，向导会补全）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-synopsis" maxlength="3000" placeholder="请输入作品简介"></textarea><button class="ai-help" type="button" data-ai-field="synopsis">✦ AI帮写</button></div><small class="field-hint"><span id="create-synopsis-count">0</span>/3000</small></div></div>
         <div class="create-row"><span class="create-label required">作品名称</span><div class="create-control"><div class="create-title-wrap"><input id="create-title" maxlength="150" placeholder="请输入作品名称"><button class="ai-help static-ai" type="button" data-ai-field="title">✦ AI帮写</button></div></div></div>
         <div class="create-row create-row-text"><span class="create-label">作品要求<em>（非必填）</em></span><div class="create-control"><textarea id="create-requirements" maxlength="5000" placeholder="请输入您对作品的其他要求，例如：您偏爱的写作风格、独特的世界观、巧妙的伏笔、跌宕起伏的情节，以及想要探讨的主题深度等"></textarea><small class="field-hint"><span id="create-requirements-count">0</span>/5000</small></div></div>
+        <div class="create-template-options" id="create-template-options"></div>
         <p class="create-guide">创建后先进入「世界观种子」向导：核心概念、时代、基调、规则、力量体系、禁忌、开篇钩子逐题确认，不再一次性填完整张表。</p>
         <p class="create-warning">严禁上传任何抄袭、涉黄、涉赌、涉毒、涉政、涉黑等违规内容。一经查实，全书屏蔽整改并取消福利，情节严重的会追究其法律责任。</p>
         <p class="form-error" id="create-work-error" role="alert" hidden></p>

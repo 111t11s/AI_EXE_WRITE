@@ -31,6 +31,7 @@ from pydantic import ValidationError
 from db import creation_plans as creation_db
 from db import character_templates as character_template_db
 from db import plot_templates as plot_template_db
+from db import world_templates as world_template_db
 
 
 router = APIRouter(prefix="/creation-plans", tags=["创作工作台"])
@@ -38,13 +39,16 @@ router = APIRouter(prefix="/creation-plans", tags=["创作工作台"])
 
 def _selected_templates(engine, account_id: int, plan: dict) -> dict:
     refs = plan.get("template_refs") or {}
+    world_ids = {int(item) for item in (refs.get("world_ids") or [])}
     character_ids = {int(item) for item in (refs.get("character_ids") or [])}
     plot_ids = {int(item) for item in (refs.get("plot_ids") or [])}
+    worlds = [item for item in world_template_db.list_templates(engine, account_id, limit=200)
+              if int(item["id"]) in world_ids]
     characters = [item for item in character_template_db.list_templates(engine, account_id, limit=200)
                   if int(item["id"]) in character_ids]
     plots = [item for item in plot_template_db.list_templates(engine, account_id, limit=200)
              if int(item["id"]) in plot_ids]
-    return {"character_templates": characters, "plot_templates": plots}
+    return {"world_templates": worlds, "character_templates": characters, "plot_templates": plots}
 
 
 async def _template_context(engine, account_id: int, plan: dict | None) -> dict:

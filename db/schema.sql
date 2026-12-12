@@ -671,3 +671,36 @@ CREATE TABLE IF NOT EXISTS app_plot_template (
   CONSTRAINT fk_plot_template_account FOREIGN KEY (account_id) REFERENCES app_account(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='剧情模板库';
 
+CREATE TABLE IF NOT EXISTS app_world_template (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '世界观模板主键',
+  account_id BIGINT UNSIGNED NOT NULL COMMENT '所属账号',
+  name VARCHAR(160) NOT NULL COMMENT '世界名称',
+  source VARCHAR(200) NOT NULL DEFAULT '' COMMENT '来源作品',
+  genre VARCHAR(40) NOT NULL DEFAULT '' COMMENT '题材',
+  era TEXT NOT NULL, main_regions TEXT NOT NULL, civilization_level TEXT NOT NULL,
+  core_concept TEXT NOT NULL, special_feature TEXT NOT NULL,
+  allowed TEXT NOT NULL, forbidden TEXT NOT NULL, power_core TEXT NOT NULL,
+  use_conditions TEXT NOT NULL, costs TEXT NOT NULL, failure_consequences TEXT NOT NULL,
+  countermeasures TEXT NOT NULL, summary TEXT NOT NULL, analysis TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_world_template (account_id, name, source),
+  CONSTRAINT fk_world_template_account FOREIGN KEY (account_id) REFERENCES app_account(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='世界观模板库';
+
+CREATE TABLE IF NOT EXISTS app_faction_template (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '势力模板主键',
+  account_id BIGINT UNSIGNED NOT NULL COMMENT '所属账号',
+  name VARCHAR(160) NOT NULL COMMENT '势力名称',
+  source VARCHAR(200) NOT NULL DEFAULT '' COMMENT '来源作品',
+  genre VARCHAR(40) NOT NULL DEFAULT '' COMMENT '题材',
+  faction_type VARCHAR(20) NOT NULL DEFAULT '其他' COMMENT '宗门/家族/王朝/组织/商盟/军队/其他',
+  goal TEXT NOT NULL, doctrine TEXT NOT NULL, resources TEXT NOT NULL, territory TEXT NOT NULL,
+  structure TEXT NOT NULL, history TEXT NOT NULL, allies TEXT NOT NULL, enemies TEXT NOT NULL,
+  conflict TEXT NOT NULL, summary TEXT NOT NULL, analysis TEXT NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uk_faction_template (account_id, name, source),
+  CONSTRAINT fk_faction_template_account FOREIGN KEY (account_id) REFERENCES app_account(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='势力模板库';
+
