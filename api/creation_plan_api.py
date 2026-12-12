@@ -275,9 +275,6 @@ async def start_world_seed(plan_id: int, payload: WritingInput, user: CurrentAcc
                            engine: Database):
     plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
-    appearance_errors = character_appearance_errors(characters, count)
-    if appearance_errors:
-        raise HTTPException(409, "角色出场/铺垫规划不可用：" + "；".join(appearance_errors))
 
     async def operation():
         context = {"project": project, "creation_plan": plan,
@@ -648,6 +645,9 @@ async def start_allocation(plan_id: int, payload: CreationAllocationRequest,
     except VolumeBudgetError as exc:
         raise HTTPException(422, str(exc)) from exc
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    appearance_errors = character_appearance_errors(characters, count)
+    if appearance_errors:
+        raise HTTPException(409, "角色出场/铺垫规划不可用：" + "；".join(appearance_errors))
 
     async def operation():
         context = {
