@@ -346,6 +346,9 @@ CREATE TABLE IF NOT EXISTS novel_plot_beat (
     summary TEXT NOT NULL COMMENT '剧情节点内容',
     beat_type VARCHAR(80) NOT NULL DEFAULT 'plot' COMMENT '节点类型',
     foreshadowing LONGTEXT NOT NULL COMMENT '相关伏笔及回收计划说明',
+  phase VARCHAR(20) NOT NULL DEFAULT '过渡' COMMENT '起始/过渡/高潮/结尾',
+  target_words INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '本节点预估字数',
+  next_volume_foreshadow TEXT NULL COMMENT '为下一卷埋设的伏笔',
     PRIMARY KEY (id),
     UNIQUE KEY uk_volume_beat_order (volume_id, sort_order),
     CONSTRAINT fk_beat_volume FOREIGN KEY (volume_id) REFERENCES novel_outline_volume(id) ON DELETE CASCADE

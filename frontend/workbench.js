@@ -516,7 +516,7 @@ function openTasks(category = undefined, projectId = state.taskProjectId) {
 }
 
 function updateApprovalCount() {
-  const total = state.approvals?.counts?.total || 0;
+  const total = (state.approvals?.entity_reviews || []).length;
   $('approval-count').textContent = String(total);
   $('approval-count').setAttribute('aria-label', `${total} 项待审批`);
 }
@@ -753,7 +753,7 @@ function approvalsView() {
   const data = state.approvals;
   if (!data) return stack(panel('审批中心', muted('正在读取待审批任务…')));
   const entities = data.entity_reviews || [];
-  const consistency = data.consistency_issues || [];
+  const consistency = [];  // 一致性核对已移除，历史数据不再在审批台展示
   const books = new Map();
   const bookGroup = item => {
     const key = String(item.project_id || 'unknown');
@@ -2894,7 +2894,6 @@ const projectPages = [
   ['chapters', '正文创作', '章节目录与正文编辑'],
   ['health', '全书体检', '筛选检查项并逐条处理'],
   ['humanize', 'AI 消痕', '批量扫描并改写 AI 痕迹'],
-  ['consistency', '一致性核对', '检查正文与设定衔接'],
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
 ];
@@ -5294,12 +5293,83 @@ async function completeVolumeCast(volume) {
   }
 }
 
+function plotBeatDisplay(volume, beat) {
+  return element('li', {},
+    element('strong', {}, `${volume.title || `第${volume.volume_number}卷`}-${beat.title}（${beat.phase || '过渡'}）`),
+    element('div', {class: 'hero-meta'},
+      beat.phase ? pill(beat.phase) : null,
+      beat.target_words ? pill(`${Number(beat.target_words).toLocaleString()} 字`) : null),
+    prose(beat.summary),
+    beat.foreshadowing ? prose(`伏笔：${beat.foreshadowing}`) : null,
+    beat.next_volume_foreshadow ? prose(`下一卷伏笔：${beat.next_volume_foreshadow}`) : null,
+    actions(element('button', {type: 'button', class: 'button danger', click: event => {
+      event.stopPropagation();
+      void deletePlotBeat(beat, volume);
+    }}, '删除节点')));
+}
+
+function plotBeatList(volume) {
+  if (state.volumeError) return stack(muted(state.volumeError), button('重试节点', () => loadVolume(volume.id)));
+  if (state.beats === null) return muted('正在读取剧情节点…');
+  if (!state.beats.length) return muted('这一卷暂无剧情节点。');
+  return element('ol', {class: 'numbered'}, ...state.beats.map(beat => plotBeatDisplay(volume, beat)));
+}
+
+function plotBeatDialog(volume) {
+  const used = (state.beats || []).reduce((sum, beat) => sum + Number(beat.target_words || 0), 0);
+  const budget = Number(volume.target_word_max || volume.target_word_min || 0);
+  openAction({
+    title: `新增剧情节点 · ${volume.title || `第${volume.volume_number}卷`}`,
+    description: `节点会按“卷名-节点名（阶段）”展示。当前节点预算 ${used.toLocaleString()} / ${budget ? budget.toLocaleString() : '未设置'} 字；总预算不应超过本卷目标的 110%。`,
+    submit: '保存节点',
+    fields: [
+      {name: 'title', label: '节点名称', required: true, maxlength: 200, placeholder: '例如：退婚起始'},
+      {name: 'phase', label: '阶段', type: 'select', value: '过渡',
+        choices: ['起始', '过渡', '高潮', '结尾'].map(item => ({value: item, label: item}))},
+      {name: 'target_words', label: '预估字数', type: 'number', value: Math.max(1000, Math.round(budget / 8) || 10000), min: 0, max: 10000000},
+      {name: 'summary', label: '节点内容', required: true, type: 'textarea', rows: 3, maxlength: 2000},
+      {name: 'foreshadowing', label: '本节点伏笔', type: 'textarea', rows: 2, maxlength: 1000},
+      {name: 'next_volume_foreshadow', label: '为下一卷埋的伏笔', type: 'textarea', rows: 2, maxlength: 1000},
+    ],
+    send: async data => {
+      const target = Number(data.target_words) || 0;
+      if (budget && used + target > budget * 1.1) {
+        throw new Error(`节点预算超出本卷目标 110%（当前 ${used}，新增 ${target}，上限 ${Math.round(budget * 1.1)}）`);
+      }
+      await post('/plot-beats', {
+        volume_id: volume.id,
+        sort_order: Math.max(0, ...(state.beats || []).map(item => Number(item.sort_order) || 0)) + 1,
+        title: data.title,
+        summary: data.summary,
+        phase: data.phase,
+        target_words: target,
+        foreshadowing: data.foreshadowing || '',
+        next_volume_foreshadow: data.next_volume_foreshadow || '',
+        beat_type: 'plot',
+      });
+      await loadVolume(volume.id);
+    },
+    success: () => '剧情节点已保存。',
+  });
+}
+
+async function deletePlotBeat(beat, volume) {
+  if (!window.confirm(`确定删除剧情节点「${beat.title}」吗？`)) return;
+  try {
+    await api(`/plot-beats/${beat.id}`, {method: 'DELETE'});
+    notify('剧情节点已删除。');
+    await loadVolume(volume.id);
+  } catch (error) {
+    notify(`删除失败：${error.message}`, 'error');
+  }
+}
+
 function outlineVolumePane() {
   const volume = state.volume;
   if (!volume) return empty('选择一卷', '在左侧点选分卷，右侧显示本卷摘要、剧情节点与角色戏份。');
-  const beats = state.volumeError ? stack(muted(state.volumeError), button('重试节点', () => loadVolume(volume.id))) :
-    state.beats === null ? muted('正在读取剧情节点…') : state.beats.length ? element('ol', {class: 'numbered'}, state.beats.map((beat) =>
-      element('li', {}, element('strong', {}, beat.title), prose(beat.summary), beat.foreshadowing ? prose(`伏笔：${beat.foreshadowing}`) : null))) : muted('这一卷暂无剧情节点。');
+  const beatTotal = (state.beats || []).reduce((sum, beat) => sum + Number(beat.target_words || 0), 0);
+  const beatBudget = Number(volume.target_word_max || volume.target_word_min || 0);
+  const beats = plotBeatList(volume);
   const cast = state.volumeCast?.length ? stack(rule(), element('h3', {}, '本卷角色阶段档案'),
     ...state.volumeCast.map(row => stack(element('strong', {}, row.name), prose(row.scenes)))) : null;
   const chapters = state.volumeChapters;
@@ -5341,10 +5411,12 @@ function outlineVolumePane() {
         wordRange ? pill(wordRange) : null,
         planPill,
         pill(`剧情节点 ${state.beats?.length ?? 0}`),
+        beatBudget ? pill(`剧情预算 ${beatTotal.toLocaleString()} / ${beatBudget.toLocaleString()} 字`) : null,
         state.volumeCast?.length ? pill(`角色 ${state.volumeCast.length}`) : null),
       actions(
         hasCastPlan ? mutationButton('按简报补全角色与势力', () => completeVolumeCast(volume), 'secondary',
           state.busy || readOnlyProject()) : null,
+        mutationButton('＋ 新增剧情节点', () => plotBeatDialog(volume), 'secondary', state.busy || readOnlyProject()),
         mutationButton('生成本卷配角', () => supportingCharacterDialog(volume), 'secondary',
           state.busy || state.worlds.length !== 1),
         mutationButton('生成已有角色阶段档案', () => characterProfileDialog(volume), 'secondary',

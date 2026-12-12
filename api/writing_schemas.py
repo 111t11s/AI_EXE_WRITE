@@ -263,6 +263,9 @@ class BeatDraft(Generated):
     summary: Detail
     beat_type: str = Field(default="plot", min_length=1, max_length=80)
     foreshadowing: str = Field(default="", max_length=4000)
+    phase: Literal["起始", "过渡", "高潮", "结尾"] = "过渡"
+    target_words: int = Field(default=0, ge=0, le=10_000_000)
+    next_volume_foreshadow: str = Field(default="", max_length=1000)
     # 规划简报里第几阶段；有 brief 时用于校验"每阶段至少一个节点"。
     stage_index: int | None = Field(default=None, ge=1, le=6)
 
@@ -1449,3 +1452,9 @@ class FactionTemplateChatRequest(WritingInput):
 class FactionTemplateChatReply(Generated):
     reply: str = Field(min_length=1, max_length=1500)
     template: FactionTemplateDraft | None = None
+
+
+class ChapterSelfCheck(Generated):
+    summary: str = Field(default="", max_length=1200)
+    consistency_notes: list[str] = Field(default_factory=list, max_length=12)
+    misc_notes: list[MiscNoteCandidate] = Field(default_factory=list, max_length=20)

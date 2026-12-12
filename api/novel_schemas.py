@@ -210,6 +210,9 @@ class PlotBeatCreate(RowInput):
     summary: str
     beat_type: str = Field(default="plot", min_length=1, max_length=80)
     foreshadowing: str = ""
+    phase: str = Field(default="过渡", min_length=1, max_length=20)
+    target_words: int = Field(default=0, ge=0, le=10_000_000)
+    next_volume_foreshadow: str = ""
 
 
 class VolumeCharacterCreate(RowInput):

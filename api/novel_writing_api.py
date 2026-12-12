@@ -492,7 +492,7 @@ async def volume_context(session, volume_id):
                                 "target_word_min", "target_word_max", "plot_progression")
     context["volume_characters"] = await all_context_rows(session, "volume_character", volume_id=volume_id)
     beats = await listing(session, "plot_beat", volume_id=volume_id, limit=12)
-    context["plot_beats"] = [excerpt(item, "sort_order", "title", "summary", "foreshadowing", limit=500)
+    context["plot_beats"] = [excerpt(item, "sort_order", "title", "summary", "foreshadowing", "phase", "target_words", "next_volume_foreshadow", limit=700)
                              | {"node_label": f"第{volume['volume_number']}卷第{index}节点"}
                              for index, item in enumerate(sorted(beats, key=lambda row: (row.get("sort_order") or 0,
                                                                                        row["id"])), 1)]
@@ -1155,9 +1155,54 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    receipt = await with_chapter_self_check(receipt, chapter_id, content, context, payload, user, engine)
     chapter = context["chapter"]
     if int(chapter.get("chapter_number") or 0) == 1:
         await calibrate_style_baseline(chapter["project_id"], content, payload, user, engine)
+    return receipt
+
+
+async def with_chapter_self_check(receipt, chapter_id, content, context, payload, user, engine):
+    """正文落库后自校验，并把重要事件/地点/器物/人物变化写入杂记。"""
+    project_id = context["chapter"]["project_id"]
+    try:
+        existing = await run_in_threadpool(misc_db.titles, engine, project_id)
+        check_context = {
+            "project": context.get("project"),
+            "world": context.get("world"),
+            "characters": context.get("characters"),
+            "character_progress": context.get("character_progress") or [],
+            "chapter": {key: value for key, value in context["chapter"].items()
+                        if key in ("id", "chapter_number", "title", "summary", "volume_id")},
+            "content": str(content or "")[:14000],
+            "existing_misc": existing[-80:],
+        }
+        emit_generation_event("status", message="正文已保存，正在自校验并写入杂记…")
+        artifact = await generate(agents.CHAPTER_SELF_CHECK, check_context, payload)
+        candidates = [item.model_dump() for item in artifact.misc_notes]
+        saved = await run_in_threadpool(
+            misc_db.save_analysis_candidates, engine, project_id,
+            {"id": chapter_id}, candidates) if candidates else 0
+        notes = [str(item).strip() for item in artifact.consistency_notes if str(item).strip()]
+        warning_parts = []
+        if notes:
+            warning_parts.append("自校验差异：" + "；".join(notes[:4]))
+        if saved:
+            warning_parts.append(f"已写入杂记 {saved} 条")
+        if warning_parts:
+            if isinstance(receipt, dict):
+                receipt = {**receipt, "warning": "；".join(filter(None, [receipt.get("warning"), *warning_parts]))}
+            else:
+                receipt = receipt.model_copy(update={"warning":
+                    "；".join(filter(None, [receipt.warning, *warning_parts]))})
+    except Exception as exc:  # 自校验失败不能影响正文交付
+        emit_generation_event("status", message=f"自校验未完成：{exc}")
+        note = f"自校验未完成：{exc}"
+        if isinstance(receipt, dict):
+            receipt = {**receipt, "warning": "；".join(filter(None, [receipt.get("warning"), note]))}
+        else:
+            receipt = receipt.model_copy(update={"warning":
+                "；".join(filter(None, [receipt.warning, note]))})
     return receipt
 
 
