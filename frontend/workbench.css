@@ -1376,3 +1376,11 @@ hr,.details details{border-color:var(--line)}
 .seed-candidate:hover{border-color:#9a5b3f;background:#f8f0e5}
 .seed-candidate strong{font-size:.84rem}
 .seed-candidate p{margin:0;font-size:.76rem;line-height:1.55;color:#5c554d}
+
+.template-thinking{display:grid;gap:8px;padding:14px;border:1px dashed #c9b9a0;border-radius:10px;background:#fbf6ec}
+.template-thinking-head{display:flex;align-items:center;gap:8px;color:#8b5b43;font-weight:700;font-size:.8rem}
+.template-thinking-step{display:grid;grid-template-columns:28px 1fr;gap:8px;align-items:start;opacity:0;animation:thinking-in .22s ease forwards}
+.template-thinking-step:nth-child(2){animation-delay:.04s}.template-thinking-step:nth-child(3){animation-delay:.08s}.template-thinking-step:nth-child(4){animation-delay:.12s}
+.template-thinking-step span{font-size:.66rem;color:#9a5b3f;border:1px solid #d8c6b2;border-radius:999px;text-align:center;padding:1px 0}
+.template-thinking-step p{margin:0;font-size:.78rem;line-height:1.6;color:#4f4a43}
+@keyframes thinking-in{to{opacity:1;transform:none}}

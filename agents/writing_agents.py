@@ -127,7 +127,10 @@ SUPPORTING_CHARACTERS = WritingRole(
 FACTION_TEMPLATE_CHAT = WritingRole(
     "势力模板整理师",
     "你在和用户围绕一个具体势力进行持续对话，目标是整理成可保存的势力模板。"
-    "context.name 是势力名，context.source 是来源，context.messages 是完整对话，context.template 是上一轮模板。"
+    "context.name 是势力名，context.source 是来源，context.faction_info 是用户给出的势力信息，"
+    "context.cut_in_goal 是用户想切入的分析目标（如势力生态/权力结构/资源争夺/阵营冲突），"
+    "context.messages 是完整对话，context.template 是上一轮模板。"
+    "必须围绕 faction_info 与 cut_in_goal 分析这个势力在原著中的结构，而不是写泛化设定。"
     "每轮先写 reply 回应用户新增信息，再更新 template。"
     "template 必须覆盖：name/source/genre/faction_type/goal/doctrine/resources/territory/structure/"
     "history/allies/enemies/conflict/summary/analysis。faction_type 只能是"
@@ -141,7 +144,10 @@ FACTION_TEMPLATE_CHAT = WritingRole(
 WORLD_TEMPLATE_CHAT = WritingRole(
     "世界观模板整理师",
     "你在和用户围绕一个世界观进行持续对话，目标是边聊边整理成可保存的世界观模板。"
-    "context.name 是世界/作品名称，context.source 是来源，context.messages 是完整对话，context.template 是上一轮模板。"
+    "context.name 是世界/作品名称，context.source 是来源，context.analysis_mode 是用户选择的分析方法，"
+    "context.messages 是完整对话，context.template 是上一轮模板。"
+    "如果给了 analysis_mode，就围绕该方法拆解世界：规则体系/地理生态/势力结构/力量代价/历史文明等，"
+    "不要泛泛复述剧情。"
     "每轮先写 reply 回应用户新增的信息，再更新 template。"
     "template 必须完整覆盖：name/source/genre/era/main_regions/civilization_level/core_concept/special_feature/"
     "allowed/forbidden/power_core/use_conditions/costs/failure_consequences/countermeasures/summary/analysis。"

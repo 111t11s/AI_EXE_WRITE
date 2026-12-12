@@ -1419,6 +1419,7 @@ class WorldTemplateChatMessage(BaseModel):
 class WorldTemplateChatRequest(WritingInput):
     name: str = Field(min_length=1, max_length=160)
     source: str = Field(default="", max_length=200)
+    analysis_mode: str = Field(default="", max_length=200)
     messages: list[WorldTemplateChatMessage] = Field(min_length=1, max_length=24)
     template: WorldTemplateDraft | None = None
 
@@ -1454,6 +1455,8 @@ class FactionTemplateChatMessage(BaseModel):
 class FactionTemplateChatRequest(WritingInput):
     name: str = Field(min_length=1, max_length=160)
     source: str = Field(default="", max_length=200)
+    faction_info: str = Field(default="", max_length=2000)
+    cut_in_goal: str = Field(default="", max_length=200)
     messages: list[FactionTemplateChatMessage] = Field(min_length=1, max_length=24)
     template: FactionTemplateDraft | None = None
 

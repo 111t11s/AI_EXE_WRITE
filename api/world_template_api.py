@@ -33,6 +33,7 @@ async def chat_world_template(payload: WorldTemplateChatRequest,
     context = {
         "name": payload.name.strip(),
         "source": payload.source.strip(),
+        "analysis_mode": payload.analysis_mode.strip(),
         "messages": [message.model_dump() for message in payload.messages],
         "template": payload.template.model_dump() if payload.template else None,
     }

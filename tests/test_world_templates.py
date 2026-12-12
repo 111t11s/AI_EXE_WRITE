@@ -15,11 +15,13 @@ def test_world_template_chat_save_list_delete(novel, monkeypatch):
         costs="失去一段记忆", failure_consequences="被旧城识别为债务人",
         countermeasures="封印旧印", summary="一座靠灵脉运转的旧城。",
         analysis="力量、代价与禁区形成闭环，适合推动人物选择。")
-    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: WorldTemplateChatReply(
-        reply="我把它整理成可执行的世界规则。", template=template))
+    def fake_generate(role, context, profile=None):
+        assert context["analysis_mode"] == "规则体系"
+        return WorldTemplateChatReply(reply="我把它整理成可执行的世界规则。", template=template)
+    monkeypatch.setattr(agents, "generate", fake_generate)
     response = novel["client"].post(
         "/api/v1/world-templates/chat",
-        json={"name": "灵脉旧城", "source": "测试书",
+        json={"name": "灵脉旧城", "source": "测试书", "analysis_mode": "规则体系",
               "messages": [{"role": "user", "content": "所有力量都要用记忆交换"}]},
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text

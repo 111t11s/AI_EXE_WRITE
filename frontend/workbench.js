@@ -4669,6 +4669,9 @@ let worldChatMessages = [];
 let worldChatDraft = null;
 let worldChatName = '';
 let worldChatSource = '';
+let worldChatMode = '';
+let worldThinking = [];
+let worldThinkingDone = false;
 const worldTemplatePageSize = 6;
 
 function worldTemplateTone(item) {
@@ -4761,7 +4764,12 @@ function worldTemplateLibrary() {
 
 function worldTemplateSummary() {
   const item = worldChatDraft;
-  if (!item) return stack(muted('左侧继续描述世界，右侧会实时整理规则、力量、代价与限制。'),
+  if (!item) return stack(
+    worldTemplateBusy ? element('div', {class: 'template-thinking'},
+      element('div', {class: 'template-thinking-head'}, element('span', {class: 'spinner'}), '正在整理'),
+      ...worldThinking.map((line, index) => element('div', {class: 'template-thinking-step'},
+        element('span', {}, String(index + 1).padStart(2, '0')), element('p', {}, line)))) : null,
+    muted('左侧继续描述世界，右侧会实时整理规则、力量、代价与限制。'),
     element('div', {class: 'template-summary-empty'}, '等待世界观信息'));
   return stack(
     element('div', {class: 'hero-meta'}, pill('世界观'), item.genre ? pill(item.genre) : null,
@@ -4781,6 +4789,10 @@ function worldTemplateCreateView() {
   name.addEventListener('input', () => { worldChatName = name.value; });
   const source = element('input', {id: 'world-chat-source', maxlength: 200, value: worldChatSource, placeholder: '模板来源'});
   source.addEventListener('input', () => { worldChatSource = source.value; });
+  const mode = element('select', {id: 'world-chat-mode'},
+    ...['规则体系', '地理生态', '势力结构', '力量代价', '历史文明', '综合'].map(value =>
+      element('option', {value, selected: value === (worldChatMode || '综合')}, value)));
+  mode.addEventListener('change', () => { worldChatMode = mode.value; });
   const messages = element('div', {class: 'template-chat-messages', id: 'world-chat-messages'},
     ...worldChatMessages.map(message => element('div', {class: `template-message ${message.role}`},
       element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '世界观整理师'),
@@ -4798,11 +4810,14 @@ function worldTemplateCreateView() {
         button('清空重来', () => { worldChatMessages = []; worldChatDraft = null; startWorldTemplateChat(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('对话历史', stack(
-        element('div', {class: 'template-chat-identity'},
-          element('label', {class: 'control'}, '世界/作品', name),
+        element('div', {class: 'template-chat-identity three'},
+          element('label', {class: 'control'}, '小说名称', name),
+          element('label', {class: 'control'}, '分析方法', mode),
           element('label', {class: 'control'}, '模板来源', source)),
         messages, composer)),
-      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, worldTemplateSummary())))));
+      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, worldTemplateSummary()),
+        worldTemplateBusy ? '整理中' : (worldChatDraft ? '已完成' : '等待输入'),
+        actions(button('思考过程', showWorldThinking, 'secondary', !worldThinking.length))))));
 }
 
 function worldTemplateLibraryPage() {
@@ -4816,11 +4831,29 @@ function worldChatScroll() {
   });
 }
 
+function showWorldThinking() {
+  openAction({
+    title: '思考过程',
+    description: '本次模板整理使用的分析步骤与切入角度。',
+    submit: '关闭',
+    fields: [],
+    extra: stack(
+      muted(`小说：${worldChatName || '未填写'} · 分析方法：${worldChatMode || '综合'}`),
+      ...worldThinking.map((line, index) => element('div', {class: 'template-thinking-step'},
+        element('span', {}, String(index + 1).padStart(2, '0')), element('p', {}, line))),
+      worldThinkingDone ? muted('整理已完成。') : muted('仍在整理中。')),
+    send: async () => ({}),
+    success: () => ' ',
+  });
+}
+
 function startWorldTemplateChat() {
   worldTemplateCreating = true;
+  worldThinking = [];
+  worldThinkingDone = false;
   if (!worldChatMessages.length) {
     worldChatMessages = [{role: 'assistant',
-      content: '先告诉我世界名称、题材，以及最核心的一条规则或代价；我会边聊边整理成可保存的世界观模板。'}];
+      content: '先填写小说名称并选择分析方法；我会按“规则体系/地理生态/势力结构/力量代价”等角度拆解原著世界观，你也可以继续追问补充。'}];
   }
   render();
   worldChatScroll();
@@ -4834,16 +4867,25 @@ async function sendWorldTemplateChat() {
   worldChatSource = $('world-chat-source')?.value.trim() || worldChatSource;
   if (!worldChatName) { notify('请先填写世界/作品名称。', 'error'); return; }
   worldChatMessages.push({role: 'user', content: text});
+  worldThinking = [
+    `读取「${worldChatName}」与「${worldChatMode || '综合'}」分析目标`,
+    '在模型知识中定位原著世界设定',
+    `按「${worldChatMode || '综合'}」拆解规则、力量、代价与限制`,
+    '整理为可保存的世界观模板',
+  ];
+  worldThinkingDone = false;
   worldTemplateBusy = true;
   render();
   worldChatScroll();
   try {
     const result = await post('/world-templates/chat', {
-      name: worldChatName, source: worldChatSource, messages: worldChatMessages,
+      name: worldChatName, source: worldChatSource, analysis_mode: worldChatMode || '综合',
+      messages: worldChatMessages,
       template: worldChatDraft, ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
     worldChatMessages.push({role: 'assistant', content: result.reply});
     if (result.template) worldChatDraft = {...(worldChatDraft || {}), ...result.template};
+    worldThinkingDone = true;
   } catch (error) {
     notify(`世界观整理失败：${error.message}`, 'error');
   } finally {
@@ -4903,6 +4945,10 @@ let factionChatMessages = [];
 let factionChatDraft = null;
 let factionChatName = '';
 let factionChatSource = '';
+let factionChatInfo = '';
+let factionChatGoal = '';
+let factionThinking = [];
+let factionThinkingDone = false;
 const factionTemplatePageSize = 6;
 const factionTemplateTypes = ['宗门', '家族', '王朝', '组织', '商盟', '军队', '其他'];
 
@@ -4993,7 +5039,12 @@ function factionTemplateLibrary() {
 
 function factionTemplateSummary() {
   const item = factionChatDraft;
-  if (!item) return stack(muted('左侧继续描述势力，右侧会实时整理目标、理念、资源、结构和外部冲突。'),
+  if (!item) return stack(
+    factionTemplateBusy ? element('div', {class: 'template-thinking'},
+      element('div', {class: 'template-thinking-head'}, element('span', {class: 'spinner'}), '正在整理'),
+      ...factionThinking.map((line, index) => element('div', {class: 'template-thinking-step'},
+        element('span', {}, String(index + 1).padStart(2, '0')), element('p', {}, line)))) : null,
+    muted('左侧继续描述势力，右侧会实时整理目标、理念、资源、结构和外部冲突。'),
     element('div', {class: 'template-summary-empty'}, '等待势力信息'));
   return stack(
     element('div', {class: 'hero-meta'}, pill(item.faction_type || '势力'), item.genre ? pill(item.genre) : null,
@@ -5013,6 +5064,13 @@ function factionTemplateCreateView() {
   name.addEventListener('input', () => { factionChatName = name.value; });
   const source = element('input', {id: 'faction-chat-source', maxlength: 200, value: factionChatSource, placeholder: '模板来源'});
   source.addEventListener('input', () => { factionChatSource = source.value; });
+  const goal = element('select', {id: 'faction-chat-goal'},
+    ...['势力生态', '权力结构', '资源争夺', '阵营冲突', '组织历史', '综合'].map(value =>
+      element('option', {value, selected: value === (factionChatGoal || '综合')}, value)));
+  goal.addEventListener('change', () => { factionChatGoal = goal.value; });
+  const info = element('textarea', {id: 'faction-chat-info', rows: 3, maxlength: 2000,
+    value: factionChatInfo, placeholder: '输入这个势力在原著中的信息：名称、目标、资源、地盘、人物关系、关键事件'});
+  info.addEventListener('input', () => { factionChatInfo = info.value; });
   const messages = element('div', {class: 'template-chat-messages', id: 'faction-chat-messages'},
     ...factionChatMessages.map(message => element('div', {class: `template-message ${message.role}`},
       element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '势力整理师'),
@@ -5030,22 +5088,44 @@ function factionTemplateCreateView() {
         button('清空重来', () => { factionChatMessages = []; factionChatDraft = null; startFactionTemplateChat(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('对话历史', stack(
-        element('div', {class: 'template-chat-identity'},
-          element('label', {class: 'control'}, '势力', name),
+        element('div', {class: 'template-chat-identity three'},
+          element('label', {class: 'control'}, '小说/势力名称', name),
+          element('label', {class: 'control'}, '切入目标', goal),
           element('label', {class: 'control'}, '模板来源', source)),
+        element('label', {class: 'control'}, '势力信息', info),
         messages, composer)),
-      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, factionTemplateSummary())))));
+      panel('实时总结', element('div', {class: 'plot-summary-scroll'}, factionTemplateSummary()),
+        factionTemplateBusy ? '整理中' : (factionChatDraft ? '已完成' : '等待输入'),
+        actions(button('思考过程', showFactionThinking, 'secondary', !factionThinking.length))))));
 }
 
 function factionTemplateLibraryPage() {
   return factionTemplateCreating ? factionTemplateCreateView() : factionTemplateLibrary();
 }
 
+function showFactionThinking() {
+  openAction({
+    title: '思考过程',
+    description: '本次势力模板整理使用的分析步骤与切入角度。',
+    submit: '关闭',
+    fields: [],
+    extra: stack(
+      muted(`势力：${factionChatName || '未填写'} · 切入目标：${factionChatGoal || '综合'}`),
+      ...factionThinking.map((line, index) => element('div', {class: 'template-thinking-step'},
+        element('span', {}, String(index + 1).padStart(2, '0')), element('p', {}, line))),
+      factionThinkingDone ? muted('整理已完成。') : muted('仍在整理中。')),
+    send: async () => ({}),
+    success: () => ' ',
+  });
+}
+
 function startFactionTemplateChat() {
   factionTemplateCreating = true;
+  factionThinking = [];
+  factionThinkingDone = false;
   if (!factionChatMessages.length) {
     factionChatMessages = [{role: 'assistant',
-      content: '先告诉我势力名称、类型和最核心的目标；我会边聊边整理资源、结构、历史和外部冲突。'}];
+      content: '先填写小说/势力名称、势力信息和切入目标；我会按你选择的角度分析原著中的势力结构，你也可以继续追问补充。'}];
   }
   render();
 }
@@ -5058,15 +5138,25 @@ async function sendFactionTemplateChat() {
   factionChatSource = $('faction-chat-source')?.value.trim() || factionChatSource;
   if (!factionChatName) { notify('请先填写势力名称。', 'error'); return; }
   factionChatMessages.push({role: 'user', content: text});
+  factionThinking = [
+    `读取「${factionChatName}」与「${factionChatGoal || '综合'}」切入目标`,
+    '定位原著中的势力关系、资源与关键事件',
+    '拆解目标、理念、资源、结构、历史与外部冲突',
+    '整理为可保存的势力模板',
+  ];
+  factionThinkingDone = false;
   factionTemplateBusy = true;
   render();
   try {
     const result = await post('/faction-templates/chat', {
-      name: factionChatName, source: factionChatSource, messages: factionChatMessages,
+      name: factionChatName, source: factionChatSource,
+      faction_info: factionChatInfo, cut_in_goal: factionChatGoal || '综合',
+      messages: factionChatMessages,
       template: factionChatDraft, ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
     factionChatMessages.push({role: 'assistant', content: result.reply});
     if (result.template) factionChatDraft = {...(factionChatDraft || {}), ...result.template};
+    factionThinkingDone = true;
   } catch (error) { notify(`势力整理失败：${error.message}`, 'error'); }
   finally { factionTemplateBusy = false; render(); }
 }

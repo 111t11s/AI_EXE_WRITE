@@ -12,11 +12,14 @@ def test_faction_template_chat_save_list_delete(novel, monkeypatch):
         territory="青云山", structure="宗主—长老—内门外门", history="三百年前立宗",
         allies="林家", enemies="魂殿", conflict="灵脉枯竭与外部争夺",
         summary="以灵脉井为核心资源的名门正派。", analysis="资源、理念和外部敌人形成稳定冲突。")
-    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: FactionTemplateChatReply(
-        reply="我把它整理成可执行的势力结构。", template=template))
+    def fake_generate(role, context, profile=None):
+        assert context["cut_in_goal"] == "势力生态"
+        assert "青云山" in context["faction_info"]
+        return FactionTemplateChatReply(reply="我把它整理成可执行的势力结构。", template=template)
+    monkeypatch.setattr(agents, "generate", fake_generate)
     response = novel["client"].post(
         "/api/v1/faction-templates/chat",
-        json={"name": "青云宗", "source": "测试书",
+        json={"name": "青云宗", "source": "测试书", "faction_info": "青云山灵脉井", "cut_in_goal": "势力生态",
               "messages": [{"role": "user", "content": "守住灵脉井"}]},
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text

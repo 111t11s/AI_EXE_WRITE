@@ -33,6 +33,8 @@ async def chat_faction_template(payload: FactionTemplateChatRequest,
     context = {
         "name": payload.name.strip(),
         "source": payload.source.strip(),
+        "faction_info": payload.faction_info.strip(),
+        "cut_in_goal": payload.cut_in_goal.strip(),
         "messages": [message.model_dump() for message in payload.messages],
         "template": payload.template.model_dump() if payload.template else None,
     }
