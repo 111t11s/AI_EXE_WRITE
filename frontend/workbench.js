@@ -3873,6 +3873,8 @@ let characterTemplateCategoryFilter = 'all';
 let characterTemplatePage = 1;
 let characterTemplateExpanded = '';
 let characterTemplateSelectedId = null;
+let characterTemplateDetailId = null;
+let characterTemplateSearch = '';
 let characterTemplateChat = [];
 let characterTemplateChatDraft = null;
 let characterTemplateChatBusy = false;
@@ -3973,56 +3975,126 @@ function characterTemplateListCard(item, selected) {
 function characterTemplateDetail(item) {
   if (!item) return muted('左侧没有可展示的模板。');
   const own = String(item.account_id) === String(account?.id);
-  return element('div', {class: 'template-detail-scroll'}, stack(
-    element('div', {class: 'hero-meta'},
-      item.category ? pill(item.category) : null,
-      item.is_shared ? pill('全账号共享') : null,
-      !own ? pill('他人共享') : null,
-      item.source ? pill(item.source) : null),
-    element('h3', {class: 'template-summary-name'}, item.name),
-    item.source ? muted(`模板来源：${item.source}`) : null,
-    item.summary ? prose(item.summary) : null,
-    item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
-    item.motivation ? muted(`核心动机：${item.motivation}`) : null,
-    item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
-    item.arc ? muted(`成长弧线：${item.arc}`) : null,
-    item.appeal ? muted(`记忆点：${item.appeal}`) : null,
-    characterTemplateAnalysis(item),
-    item.source_url ? muted(`来源链接：${item.source_url}`) : null,
-    element('footer', {class: 'character-template-foot'},
+  return element('div', {class: 'template-detail-wrap'},
+    element('div', {class: 'template-detail-head'},
+      element('div', {class: 'hero-meta'},
+        item.category ? pill(item.category) : null,
+        item.is_shared ? pill('全账号共享') : null,
+        !own ? pill('他人共享') : null,
+        item.source ? pill(item.source) : null),
+      element('h3', {class: 'template-summary-name'}, item.name),
+      item.source ? muted(`模板来源：${item.source}`) : null),
+    element('div', {class: 'template-detail-scroll'}, stack(
+      item.summary ? prose(item.summary) : null,
+      item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
+      item.motivation ? muted(`核心动机：${item.motivation}`) : null,
+      item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
+      item.arc ? muted(`成长弧线：${item.arc}`) : null,
+      item.appeal ? muted(`记忆点：${item.appeal}`) : null,
+      characterTemplateAnalysis(item),
+      item.source_url ? muted(`来源链接：${item.source_url}`) : null)),
+    element('footer', {class: 'character-template-foot template-detail-foot'},
       own ? element('button', {type: 'button', class: 'button secondary',
         click: () => startCharacterTemplateChat(item)}, '扩展角色') : null,
       own ? element('label', {class: 'template-share'},
         element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
           change: () => void toggleCharacterTemplateShared(item)}), '共享给全账号') : muted('来自其他账号的共享模板'),
-      own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null)));
+      own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null));
+}
+
+function characterKitCard(item) {
+  const category = item.category || '其他';
+  const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[category] || 'plain';
+  return element('button', {type: 'button', class: `character-kit-card tone-${tone}`,
+    click: () => { characterTemplateDetailId = item.id; render(); }},
+  element('div', {class: 'character-kit-card-top'},
+    element('span', {class: 'character-kit-category'}, category),
+    item.is_shared ? element('span', {class: 'character-kit-shared'}, '共享') : null),
+  element('h3', {}, item.name),
+  item.source ? element('p', {class: 'character-kit-source'}, item.source) : null,
+  element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'),
+  element('div', {class: 'character-kit-tags'},
+    ...(item.traits || []).slice(0, 4).map(trait => element('span', {}, trait))));
+}
+
+function characterKitDetail(item) {
+  if (!item) return muted('模板不存在。');
+  const own = String(item.account_id) === String(account?.id);
+  const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[item.category] || 'plain';
+  const mainSections = [
+    element('section', {}, element('h3', {}, '人物小传'), prose(item.summary || '暂无简介')),
+    item.motivation ? element('section', {}, element('h3', {}, '核心动机'), prose(item.motivation)) : null,
+    item.conflict ? element('section', {}, element('h3', {}, '主要冲突'), prose(item.conflict)) : null,
+    item.arc ? element('section', {}, element('h3', {}, '成长弧线'), prose(item.arc)) : null,
+    item.appeal ? element('section', {}, element('h3', {}, '记忆点'), prose(item.appeal)) : null,
+    characterTemplateAnalysis(item),
+  ];
+  const asideSections = [
+    element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
+    item.source_url ? element('section', {}, element('h3', {}, '来源链接'), muted(item.source_url)) : null,
+    element('section', {}, element('h3', {}, '共享'),
+      own ? element('label', {class: 'template-share'},
+        element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
+          change: () => void toggleCharacterTemplateShared(item)}), '共享给全账号')
+        : muted('来自其他账号的共享模板')),
+    element('section', {}, element('h3', {}, '分类'), muted(item.category || '其他')),
+  ];
+  return element('div', {class: 'character-kit-detail'},
+    element('div', {class: 'character-kit-detail-bar'},
+      button('← 返回模板库', () => { characterTemplateDetailId = null; render(); }, 'secondary'),
+      actions(own ? button('扩展角色', () => startCharacterTemplateChat(item), 'secondary') : null,
+        own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null)),
+    element('div', {class: 'character-kit-detail-scroll'},
+      element('header', {class: `character-kit-hero tone-${tone}`},
+        element('div', {class: 'character-kit-monogram'}, (item.name || '角').slice(0, 1)),
+        element('div', {class: 'character-kit-hero-copy'},
+          element('span', {class: 'character-kit-category'}, item.category || '其他'),
+          element('h2', {}, item.name),
+          item.source ? element('p', {}, item.source) : null,
+          element('div', {class: 'character-kit-tags'},
+            ...(item.traits || []).map(trait => element('span', {}, trait))))),
+      element('div', {class: 'character-kit-detail-grid'},
+        element('div', {class: 'character-kit-main'}, ...mainSections.filter(Boolean)),
+        element('aside', {class: 'character-kit-aside'}, ...asideSections.filter(Boolean)))));
 }
 
 function characterTemplateSavedPanel() {
   const filtered = characterTemplateSaved.filter(item => {
     if (characterTemplateSharedFilter === 'shared' && !item.is_shared) return false;
     if (characterTemplateSharedFilter === 'private' && item.is_shared) return false;
-    return characterTemplateCategoryFilter === 'all' || (item.category || '其他') === characterTemplateCategoryFilter;
+    if (characterTemplateCategoryFilter !== 'all' && (item.category || '其他') !== characterTemplateCategoryFilter) return false;
+    const search = characterTemplateSearch.trim().toLowerCase();
+    return !search || [item.name, item.source, item.summary, ...(item.traits || [])]
+      .some(value => String(value || '').toLowerCase().includes(search));
   });
+  const detail = filtered.find(item => item.id === characterTemplateDetailId);
+  if (characterTemplateDetailId && detail) return characterKitDetail(detail);
+  characterTemplateDetailId = null;
   const pages = Math.max(1, Math.ceil(filtered.length / characterTemplatePageSize));
   characterTemplatePage = Math.min(Math.max(1, characterTemplatePage), pages);
   const rows = filtered.slice((characterTemplatePage - 1) * characterTemplatePageSize,
     characterTemplatePage * characterTemplatePageSize);
-  const selected = rows.find(item => item.id === characterTemplateSelectedId) || rows[0] || null;
-  characterTemplateSelectedId = selected?.id ?? null;
-  return element('div', {class: 'template-library-layout'},
+  const sharedCount = characterTemplateSaved.filter(item => item.is_shared).length;
+  const categoryCount = new Set(characterTemplateSaved.map(item => item.category || '其他')).size;
+  const search = element('input', {class: 'character-kit-search', maxlength: 100,
+    value: characterTemplateSearch, placeholder: '搜索角色、来源或性格标签'});
+  search.addEventListener('change', () => { characterTemplateSearch = search.value; characterTemplatePage = 1; render(); });
+  return element('div', {class: 'character-kit'},
     panel('角色模板库', stack(
+      element('div', {class: 'character-kit-stats'},
+        element('div', {}, element('strong', {}, String(characterTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
+        element('div', {}, element('strong', {}, String(sharedCount).padStart(2, '0')), element('span', {}, '全账号共享')),
+        element('div', {}, element('strong', {}, String(categoryCount).padStart(2, '0')), element('span', {}, '角色分类'))),
+      search,
       characterTemplateFilters(),
-      rows.length ? element('div', {class: 'template-library-list'},
-        ...rows.map(item => characterTemplateListCard(item, item.id === selected?.id))) : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
+      rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(characterKitCard))
+        : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
       pages > 1 ? element('div', {class: 'template-pager'},
-        button('上一页', () => { characterTemplatePage -= 1; characterTemplateSelectedId = null; render(); }, 'secondary', characterTemplatePage <= 1),
+        button('上一页', () => { characterTemplatePage -= 1; render(); }, 'secondary', characterTemplatePage <= 1),
         muted(`第 ${characterTemplatePage} / ${pages} 页`),
-        button('下一页', () => { characterTemplatePage += 1; characterTemplateSelectedId = null; render(); }, 'secondary', characterTemplatePage >= pages)) : null,
-      muted(`已保存 ${filtered.length} 张 · 每页 6 张`)),
+        button('下一页', () => { characterTemplatePage += 1; render(); }, 'secondary', characterTemplatePage >= pages)) : null),
       `已保存 ${filtered.length} 张`,
-      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))),
-    panel('角色信息', characterTemplateDetail(selected)));
+      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))));
 }
 
 function characterTemplateCreatePanel() {
@@ -4386,22 +4458,24 @@ function plotTemplateListCard(item, selected) {
 
 function plotTemplateDetail(item) {
   if (!item) return muted('左侧没有可展示的剧情模板。');
-  return element('div', {class: 'template-detail-scroll'}, stack(
-    element('div', {class: 'hero-meta'},
-      item.template_type ? pill(item.template_type) : null,
-      item.genre ? pill(item.genre) : null,
-      item.source ? pill(item.source) : null),
-    element('h3', {class: 'template-summary-name'}, item.name),
-    item.source ? muted(`模板来源：${item.source}`) : null,
-    item.summary ? prose(item.summary) : null,
-    item.initiation ? muted(`发起：${item.initiation}`) : null,
-    item.progression ? muted(`推进：${item.progression}`) : null,
-    item.ending ? muted(`结局：${item.ending}`) : null,
-    item.analysis ? element('details', {class: 'template-analysis', open: true},
-      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
-    element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
-    element('footer', {class: 'character-template-foot'},
-      button('删除', () => deletePlotTemplate(item.id), 'danger'))));
+  return element('div', {class: 'template-detail-wrap'},
+    element('div', {class: 'template-detail-head'},
+      element('div', {class: 'hero-meta'},
+        item.template_type ? pill(item.template_type) : null,
+        item.genre ? pill(item.genre) : null,
+        item.source ? pill(item.source) : null),
+      element('h3', {class: 'template-summary-name'}, item.name),
+      item.source ? muted(`模板来源：${item.source}`) : null),
+    element('div', {class: 'template-detail-scroll'}, stack(
+      item.summary ? prose(item.summary) : null,
+      item.initiation ? muted(`发起：${item.initiation}`) : null,
+      item.progression ? muted(`推进：${item.progression}`) : null,
+      item.ending ? muted(`结局：${item.ending}`) : null,
+      item.analysis ? element('details', {class: 'template-analysis', open: true},
+        element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+      element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)))),
+    element('footer', {class: 'character-template-foot template-detail-foot'},
+      button('删除', () => deletePlotTemplate(item.id), 'danger')));
 }
 
 function plotTemplateSavedPanel() {
@@ -4414,7 +4488,7 @@ function plotTemplateSavedPanel() {
   const selected = rows.find(item => item.id === plotTemplateSelectedId) || rows[0] || null;
   plotTemplateSelectedId = selected?.id ?? null;
   const types = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
-  return element('div', {class: 'template-library-layout'},
+  return element('div', {class: 'template-library-layout template-editorial'},
     panel('剧情模板库', stack(
       element('div', {class: 'template-filters'},
         element('div', {class: 'template-filter-group'}, muted('类型'),
