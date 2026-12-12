@@ -23,6 +23,7 @@ plot_template = Table(
     Column("name", String(160), nullable=False),
     Column("source", String(200), nullable=False, default=""),
     Column("genre", String(40), nullable=False, default=""),
+    Column("template_type", String(20), nullable=False, default="完整剧情"),
     Column("summary", Text, nullable=False, default=""),
     Column("initiation", Text, nullable=False, default=""),
     Column("progression", Text, nullable=False, default=""),
@@ -45,7 +46,8 @@ def _load_nodes(value):
 def _row(row) -> dict:
     return {
         "id": row["id"], "account_id": row["account_id"], "name": row["name"],
-        "source": row["source"], "genre": row["genre"], "summary": row["summary"],
+        "source": row["source"], "genre": row["genre"],
+        "template_type": row["template_type"], "summary": row["summary"],
         "initiation": row["initiation"], "progression": row["progression"],
         "ending": row["ending"], "analysis": row["analysis"], "nodes": _load_nodes(row["nodes"]),
         "created_at": row["created_at"].isoformat() if row["created_at"] else "",
@@ -81,6 +83,8 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> list[dict]
                 plot_template.c.source == source)).scalar()
             values = {
                 "genre": str(item.get("genre") or "").strip()[:40],
+                "template_type": item.get("template_type") if item.get("template_type") in
+                    ("完整剧情", "开头模板", "过渡模板", "副本探索模板") else "完整剧情",
                 "summary": str(item.get("summary") or "").strip(),
                 "initiation": str(item.get("initiation") or "").strip(),
                 "progression": str(item.get("progression") or "").strip(),

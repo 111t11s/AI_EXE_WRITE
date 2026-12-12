@@ -20,6 +20,7 @@ from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, 
                                  CreationMessageReceipt, CreationMessageRequest, CreationEntityVersionReceipt,
                                  CreationAllocationRequest, CreationCalibration,
                                  CreationSeedOptionRequest, CreationSeedDraft,
+                                 CreationTemplateRefs,
                                  CreationCalibrationRequest,
                                  WritingInput)
 from api.creation_allocation import allocation_brief, allocation_coverage_errors
@@ -28,9 +29,28 @@ from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
 from pydantic import ValidationError
 from db import creation_plans as creation_db
+from db import character_templates as character_template_db
+from db import plot_templates as plot_template_db
 
 
 router = APIRouter(prefix="/creation-plans", tags=["创作工作台"])
+
+
+def _selected_templates(engine, account_id: int, plan: dict) -> dict:
+    refs = plan.get("template_refs") or {}
+    character_ids = {int(item) for item in (refs.get("character_ids") or [])}
+    plot_ids = {int(item) for item in (refs.get("plot_ids") or [])}
+    characters = [item for item in character_template_db.list_templates(engine, account_id, limit=200)
+                  if int(item["id"]) in character_ids]
+    plots = [item for item in plot_template_db.list_templates(engine, account_id, limit=200)
+             if int(item["id"]) in plot_ids]
+    return {"character_templates": characters, "plot_templates": plots}
+
+
+async def _template_context(engine, account_id: int, plan: dict | None) -> dict:
+    if not plan:
+        return {}
+    return await run_in_threadpool(_selected_templates, engine, account_id, plan)
 
 
 async def _generate(role, context, payload: WritingInput):
@@ -205,6 +225,18 @@ async def save_seed_draft(plan_id: int, payload: CreationSeedDraft, user: Curren
     return CreationPlanReceipt(**plan)
 
 
+@router.put("/{plan_id}/template-refs", response_model=CreationPlanReceipt,
+            summary="保存创作工作台选中的角色/剧情模板")
+async def save_template_refs(plan_id: int, payload: CreationTemplateRefs, user: CurrentAccount,
+                             engine: Database):
+    await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    plan = await run_in_threadpool(
+        creation_db.save_template_refs, engine, user.id, plan_id, payload.model_dump(mode="json"))
+    if not plan:
+        raise HTTPException(404, "创作计划不存在")
+    return CreationPlanReceipt(**plan)
+
+
 @router.put("/{plan_id}/world-seed", response_model=CreationPlanReceipt, summary="保存世界观种子")
 async def save_world_seed(plan_id: int, payload: CreationWorldSeed, user: CurrentAccount,
                           engine: Database):
@@ -227,7 +259,8 @@ async def start_world_seed(plan_id: int, payload: WritingInput, user: CurrentAcc
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
 
     async def operation():
-        context = {"project": project, "creation_plan": plan}
+        context = {"project": project, "creation_plan": plan,
+               **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在根据题材与写作要求建立世界观种子…")
         artifact = await _generate(agents.CREATION_WORLD_SEED, context, payload)
         saved = await run_in_threadpool(
@@ -324,7 +357,8 @@ async def start_factions(plan_id: int, payload: WritingInput, user: CurrentAccou
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
 
     async def operation():
-        context = {"project": project, "world_seed": seed, "creation_plan": plan}
+        context = {"project": project, "world_seed": seed, "creation_plan": plan,
+               **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在根据世界观种子设计势力与历史…")
         artifact = await _generate(agents.CREATION_FACTIONS, context, payload)
         rows = await run_in_threadpool(
@@ -354,7 +388,7 @@ async def start_characters(plan_id: int, payload: WritingInput, user: CurrentAcc
 
     async def operation():
         context = {"project": project, "world_seed": seed, "factions": factions,
-                   "creation_plan": plan}
+                   "creation_plan": plan, **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在根据世界观与势力生成角色自传…")
         artifact = await _generate(agents.CREATION_CHARACTERS, context, payload)
         rows = await run_in_threadpool(
@@ -391,7 +425,7 @@ async def start_entity_rewrite(plan_id: int, entity_id: int, payload: WritingInp
 
     async def operation():
         context = {"project": project, "world_seed": seed, "entity": entity,
-                   "creation_plan": plan}
+                   "creation_plan": plan, **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message=f"正在重写{entity['name']}…")
         artifact = await _generate(role, context, payload)
         draft = artifact.model_dump(mode="json")
@@ -488,7 +522,8 @@ async def start_entity_discussion(plan_id: int, entity_id: int, payload: Creatio
         history = await run_in_threadpool(
             creation_db.list_messages, engine, user.id, entity_id)
         context = {"project": project, "world_seed": seed, "factions": factions,
-                   "entity": entity, "messages": history, "creation_plan": plan}
+                   "entity": entity, "messages": history, "creation_plan": plan,
+                   **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在结合草稿与讨论记录回答…")
         artifact = await _generate(agents.CREATION_ENTITY_DISCUSS, context, payload)
         reply = artifact.reply.strip()
@@ -621,6 +656,17 @@ async def _generate_volume_outline(plan: dict, allocation: dict, volume: dict,
         model=payload.model,
         thinking=payload.thinking,
     )
+    selected = await _template_context(engine, user.id, plan)
+    plot_lines = [
+        f"- {item.get('template_type') or '完整剧情'} / {item.get('name')}: "
+        f"{str(item.get('summary') or '')[:300]}；节点："
+        + "；".join(str(node.get('title') or '') for node in (item.get('nodes') or [])[:6])
+        for item in (selected.get("plot_templates") or [])[:4]
+    ]
+    if plot_lines:
+        outline_payload.instruction = (
+            f"{outline_payload.instruction}\n\n【参考剧情模板】只借结构与节点功能，不照搬专名：\n"
+            + "\n".join(plot_lines)).strip()[:6000]
     emit_generation_event("status", message=f"正在按剧情分配生成第 {outline_payload.volume_number} 卷大纲…")
     return await write_outline(plan["project_id"], outline_payload, user, engine)
 

@@ -68,6 +68,9 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   creationSeedEditing: false, creationSeedSaving: false, creationSeedSaveTimer: null,
   creationMode: 'seed', creationContinuation: null, creationContinuationOptions: [],
   creationContinuationLoading: false, creationContinuationSelected: -1,
+  workshopCharacterTemplates: [], workshopPlotTemplates: [],
+  workshopCharacterSelection: new Set(), workshopPlotSelection: new Set(),
+  workshopTemplateSaving: false,
   creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   facts: [], factsError: '',
@@ -4270,6 +4273,8 @@ let plotTemplateExpanded = '';
 let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
+let plotTemplateSelected = 0;
+let plotTemplateTypeFilter = 'all';
 const plotTemplatePageSize = 6;
 
 function plotTemplateNodeView(node) {
@@ -4290,7 +4295,8 @@ function plotTemplateCard(item, index = 0, selectable = false) {
     element('div', {}, selectable ? element('input', {type: 'checkbox', checked: true,
       'data-plot-index': String(index), click: event => event.stopPropagation()}) : null,
       element('strong', {}, item.name), item.source ? element('span', {class: 'template-source'}, item.source) : null),
-    item.genre ? pill(item.genre) : null),
+    element('div', {class: 'hero-meta'}, item.template_type ? pill(item.template_type) : null,
+      item.genre ? pill(item.genre) : null)),
   element('p', {class: 'template-intro'}, item.summary || '暂无简介'),
   expanded ? stack(
     item.initiation ? muted(`发起：${item.initiation}`) : null,
@@ -4306,24 +4312,33 @@ function plotTemplateCard(item, index = 0, selectable = false) {
 }
 
 function plotTemplateSavedPanel() {
-  const pages = Math.max(1, Math.ceil(plotTemplateSaved.length / plotTemplatePageSize));
+  const filtered = plotTemplateSaved.filter(item =>
+    plotTemplateTypeFilter === 'all' || (item.template_type || '完整剧情') === plotTemplateTypeFilter);
+  const pages = Math.max(1, Math.ceil(filtered.length / plotTemplatePageSize));
   plotTemplatePage = Math.min(Math.max(1, plotTemplatePage), pages);
-  const rows = plotTemplateSaved.slice((plotTemplatePage - 1) * plotTemplatePageSize,
+  const rows = filtered.slice((plotTemplatePage - 1) * plotTemplatePageSize,
     plotTemplatePage * plotTemplatePageSize);
+  const types = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
   return panel('剧情模板库', stack(
+    element('div', {class: 'template-filters'},
+      element('div', {class: 'template-filter-group'}, muted('类型'),
+        ...['all', ...types].map(type => element('button', {type: 'button',
+          class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
+          click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateExpanded = ''; render(); }},
+          type === 'all' ? '全部' : type)))),
     rows.length ? element('div', {class: 'plot-template-cards'}, ...rows.map(plotTemplateCard))
-      : muted('还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
+      : muted(plotTemplateSaved.length ? '没有符合筛选条件的剧情模板。' : '还没有剧情模板。点右上角「新增剧情模板」输入作品与关键剧情。'),
     pages > 1 ? element('div', {class: 'template-pager'},
       button('上一页', () => { plotTemplatePage -= 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage <= 1),
       muted(`第 ${plotTemplatePage} / ${pages} 页`),
       button('下一页', () => { plotTemplatePage += 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
-    muted(`已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`)),
-    `已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`,
+    muted(`已保存 ${filtered.length} 个 · 每页 6 个`)),
+    `已保存 ${filtered.length} 个 · 每页 6 个`,
     actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary')));
 }
 
 function plotTemplateSummary() {
-  const item = plotTemplateResults[0];
+  const item = plotTemplateResults[plotTemplateSelected] || plotTemplateResults[0];
   if (!item) {
     return stack(
       muted('还没有分析结果。左侧填入作品和关键剧情，右侧会实时整理发起、推进、结局与节点。'),
@@ -4331,9 +4346,13 @@ function plotTemplateSummary() {
   }
   return stack(
     element('div', {class: 'hero-meta'},
-      pill('结构已整理'),
+      pill(item.template_type || '完整剧情'),
       item.genre ? pill(item.genre) : null,
       item.source ? pill(item.source) : null),
+    plotTemplateResults.length > 1 ? element('div', {class: 'plot-result-tabs'},
+      ...plotTemplateResults.map((option, index) => element('button', {type: 'button',
+        class: `template-filter${index === plotTemplateSelected ? ' active' : ''}`,
+        click: () => { plotTemplateSelected = index; render(); }}, option.template_type || '完整剧情'))) : null,
     element('h3', {class: 'template-summary-name'}, item.name || '未命名剧情'),
     item.summary ? prose(item.summary) : null,
     item.initiation ? muted(`发起：${item.initiation}`) : null,
@@ -4342,7 +4361,7 @@ function plotTemplateSummary() {
     item.analysis ? element('details', {class: 'template-analysis', open: true},
       element('summary', {}, '结构分析'), prose(item.analysis)) : null,
     element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
-    actions(button('保存剧情模板', () => void savePlotTemplates(), 'primary')));
+    actions(button('保存全部剧情模板', () => void savePlotTemplates(), 'primary')));
 }
 
 function plotTemplateCreateView() {
@@ -4417,13 +4436,14 @@ async function analyzePlotTemplates() {
 }
 
 async function savePlotTemplates() {
-  const selected = plotTemplateResults.slice(0, 1);
+  const selected = [...plotTemplateResults];
   if (!selected.length) { notify('还没有可保存的剧情模板。', 'error'); return; }
   try {
     const data = await post('/plot-templates', {templates: selected});
     plotTemplateSaved = data.items || [];
     plotTemplateResults = [];
     plotTemplateCreating = false;
+    plotTemplateSelected = 0;
     plotTemplatePage = 1;
     plotTemplateExpanded = '';
     notify(`已保存 ${selected.length} 个剧情模板。`);
@@ -4732,6 +4752,15 @@ async function openWorkshop() {
   try {
     const plan = await api(`/creation-plans/projects/${state.project.id}`);
     const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    const [characterTemplates, plotTemplates] = await Promise.all([
+      api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+      api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+    ]);
+    state.workshopCharacterTemplates = characterTemplates;
+    state.workshopPlotTemplates = plotTemplates;
+    const refs = plan.template_refs || {};
+    state.workshopCharacterSelection = new Set((refs.character_ids || []).map(String));
+    state.workshopPlotSelection = new Set((refs.plot_ids || []).map(String));
     state.creationPlan = plan;
     const outlines = await api('/outlines', {filters: {project_id: state.project.id}})
       .then(page => (page.items || []).filter(item => String(item.project_id) === String(state.project.id)))
@@ -5343,6 +5372,63 @@ function continuationView() {
       ...cards)) : panel('等待生成', muted('点上方按钮，读取上一卷节点后生成 3—4 个方向。'))));
 }
 
+function creationTemplateToggle(kind, id, checked) {
+  const target = kind === 'character' ? state.workshopCharacterSelection : state.workshopPlotSelection;
+  if (checked) target.add(String(id)); else target.delete(String(id));
+}
+
+async function saveWorkshopTemplates() {
+  const plan = state.creationPlan;
+  if (!plan || state.workshopTemplateSaving) return;
+  state.workshopTemplateSaving = true;
+  try {
+    const updated = await api(`/creation-plans/${plan.id}/template-refs`, {
+      method: 'PUT', data: {
+        character_ids: [...state.workshopCharacterSelection].map(Number).filter(Number.isFinite),
+        plot_ids: [...state.workshopPlotSelection].map(Number).filter(Number.isFinite),
+      },
+    });
+    state.creationPlan = updated;
+    notify('创作模板选择已保存，后续生成会参考。');
+  } catch (error) {
+    notify(`模板选择保存失败：${error.message}`, 'error');
+  } finally {
+    state.workshopTemplateSaving = false;
+    render();
+  }
+}
+
+function creationTemplatePanel() {
+  const characters = state.workshopCharacterTemplates || [];
+  const plots = state.workshopPlotTemplates || [];
+  if (!characters.length && !plots.length) {
+    return panel('创作模板', stack(
+      muted('还没有可用的角色/剧情模板。'),
+      actions(button('去角色模板库', openCharacterTemplateLibrary, 'secondary'),
+        button('去剧情模板库', openPlotTemplateLibrary, 'secondary'))));
+  }
+  const characterRows = characters.map(item => element('label', {class: 'creation-template-option'},
+    element('input', {type: 'checkbox', checked: state.workshopCharacterSelection.has(String(item.id)),
+      change: event => creationTemplateToggle('character', item.id, event.target.checked)}),
+    element('strong', {}, item.name),
+    item.source ? muted(item.source) : null,
+    item.category ? pill(item.category) : null));
+  const plotRows = plots.map(item => element('label', {class: 'creation-template-option'},
+    element('input', {type: 'checkbox', checked: state.workshopPlotSelection.has(String(item.id)),
+      change: event => creationTemplateToggle('plot', item.id, event.target.checked)}),
+    element('strong', {}, item.name),
+    item.template_type ? pill(item.template_type) : null,
+    item.source ? muted(item.source) : null));
+  return panel('创作模板', stack(
+    muted('勾选后保存，世界观、势力、角色和剧情分配生成时会参考；只借结构，不照搬专名。'),
+    element('div', {class: 'creation-template-grid'},
+      element('div', {}, element('h3', {}, `角色模板（${characters.length}）`),
+        characterRows.length ? element('div', {class: 'creation-template-list'}, ...characterRows) : muted('暂无角色模板')),
+      element('div', {}, element('h3', {}, `剧情模板（${plots.length}）`),
+        plotRows.length ? element('div', {class: 'creation-template-list'}, ...plotRows) : muted('暂无剧情模板'))),
+    actions(button('保存模板选择', () => void saveWorkshopTemplates(), 'primary', state.workshopTemplateSaving))));
+}
+
 function workshopView() {
   if (state.creationPlanLoading) return empty('正在读取创作工作台', '请稍候。');
   if (state.creationPlanError) return empty('创作工作台读取失败', state.creationPlanError,
@@ -5368,6 +5454,7 @@ function workshopView() {
   return element('div', {class: 'workshop'}, stack(
     header,
     seedPanel,
+    creationTemplatePanel(),
     creationEntityPanel('faction'),
     creationEntityPanel('character'),
     creationAllocationPanel(),

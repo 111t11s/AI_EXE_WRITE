@@ -1124,6 +1124,7 @@ class CreationPlanReceipt(BaseModel):
     volume_ratio: str = ""
     world_seed: CreationWorldSeed | None = None
     seed_draft: dict[str, object] | None = None
+    template_refs: dict[str, object] | None = None
     allocation: dict[str, object] | None = None
     created_at: str
     updated_at: str
@@ -1351,6 +1352,7 @@ class PlotTemplateNode(Generated):
 
 class PlotTemplateDraft(Generated):
     name: str = Field(min_length=1, max_length=160)
+    template_type: Literal["完整剧情", "开头模板", "过渡模板", "副本探索模板"] = "完整剧情"
     source: str = Field(default="", max_length=200)
     genre: str = Field(default="", max_length=40)
     summary: str = Field(min_length=1, max_length=1000)
@@ -1369,3 +1371,8 @@ class PlotTemplateAnalyzeRequest(WritingInput):
     novel: str = Field(min_length=1, max_length=160)
     plot_info: str = Field(min_length=1, max_length=6000)
     genre: str = Field(default="", max_length=40)
+
+
+class CreationTemplateRefs(BaseModel):
+    character_ids: list[int] = Field(default_factory=list, max_length=30)
+    plot_ids: list[int] = Field(default_factory=list, max_length=30)

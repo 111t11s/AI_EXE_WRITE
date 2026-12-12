@@ -766,3 +766,15 @@ def test_outline_list_filters_by_project(novel):
         headers=novel["headers"]["writer"]).json()
     assert page["items"]
     assert all(item["project_id"] == novel["project"] for item in page["items"])
+
+
+def test_creation_plan_saves_selected_template_refs(novel):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    response = novel["client"].put(
+        f"/api/v1/creation-plans/{plan['id']}/template-refs",
+        json={"character_ids": [11, 12], "plot_ids": [21]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["template_refs"]["plot_ids"] == [21]

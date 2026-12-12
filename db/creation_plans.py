@@ -25,6 +25,7 @@ creation_plan = Table(
     Column("world_seed", long_type, nullable=True),
     Column("allocation", long_type, nullable=True),
     Column("seed_draft", long_type, nullable=True),
+    Column("template_refs", long_type, nullable=True),
     Column("created_at", DateTime, nullable=False, default=utcnow),
     Column("updated_at", DateTime, nullable=False, default=utcnow, onupdate=utcnow),
 )
@@ -91,6 +92,7 @@ def _plan_row(row) -> dict:
         "world_seed": _load(row["world_seed"]),
         "allocation": _load(row["allocation"]),
         "seed_draft": _load(row["seed_draft"]),
+        "template_refs": _load(row["template_refs"]),
         "created_at": str(row["created_at"]),
         "updated_at": str(row["updated_at"]),
     }
@@ -388,6 +390,21 @@ def save_seed_draft(engine, account_id: int, plan_id: int, draft: dict) -> dict 
             creation_plan.c.id == plan_id,
             creation_plan.c.account_id == account_id).values(
             seed_draft=json.dumps(draft, ensure_ascii=False), updated_at=utcnow()))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(creation_plan).where(
+            creation_plan.c.id == plan_id)).mappings().one()
+    return _plan_row(row)
+
+
+def save_template_refs(engine, account_id: int, plan_id: int, refs: dict) -> dict | None:
+    from api.database import transaction
+
+    with transaction(engine) as connection:
+        result = connection.execute(update(creation_plan).where(
+            creation_plan.c.id == plan_id,
+            creation_plan.c.account_id == account_id).values(
+            template_refs=json.dumps(refs, ensure_ascii=False), updated_at=utcnow()))
         if not result.rowcount:
             return None
         row = connection.execute(select(creation_plan).where(

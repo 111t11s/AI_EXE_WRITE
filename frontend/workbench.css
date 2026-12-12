@@ -1200,3 +1200,12 @@ hr,.details details{border-color:var(--line)}
 .plot-summary-scroll .prose{font-size:.8rem;line-height:1.65;margin:0}
 .plot-summary-scroll .muted{font-size:.77rem;line-height:1.55}
 .plot-summary-scroll .plot-node-list{margin-top:2px}
+
+/* 创作工作台：模板选择 */
+.creation-template-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.creation-template-grid h3{font-size:.86rem;margin-bottom:8px}
+.creation-template-list{display:grid;gap:6px;max-height:260px;overflow-y:auto;padding-right:4px}
+.creation-template-option{display:flex;align-items:center;gap:7px;padding:8px 9px;border:1px solid var(--line);border-radius:8px;background:#fbfaf5;font-size:.8rem;cursor:pointer}
+.creation-template-option strong{font-weight:650;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.creation-template-option .muted{font-size:.73rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:700px){.creation-template-grid{grid-template-columns:1fr}}
