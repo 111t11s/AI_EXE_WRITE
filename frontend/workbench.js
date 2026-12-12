@@ -3863,6 +3863,7 @@ let characterTemplateResults = [];
 let characterTemplateSaved = [];
 let characterTemplateQuery = '';
 let characterTemplateWork = '';
+let characterTemplateSource = '';
 let characterTemplateGenre = '';
 let characterTemplateAnalyzing = false;
 let characterTemplateAnalyzed = false;
@@ -4037,6 +4038,9 @@ function characterTemplateCreateView() {
   const work = element('input', {id: 'template-chat-work', maxlength: 120,
     value: characterTemplateWork, placeholder: '作品，例如：斗破苍穹'});
   work.addEventListener('input', () => { characterTemplateWork = work.value; });
+  const source = element('input', {id: 'template-chat-source', maxlength: 200,
+    value: characterTemplateSource, placeholder: '模板来源，例如：斗破苍穹 / 人物分析'});
+  source.addEventListener('input', () => { characterTemplateSource = source.value; });
   const messages = element('div', {class: 'template-chat-messages', id: 'template-chat-messages'},
     ...characterTemplateChat.map(message => element('div', {class: `template-message ${message.role}`},
       element('span', {class: 'template-message-role'}, message.role === 'user' ? '你' : '分析智能体'),
@@ -4060,9 +4064,10 @@ function characterTemplateCreateView() {
         button('清空重来', () => { characterTemplateEditingId = null; characterTemplateLatestReply = ''; characterTemplateChat = []; characterTemplateChatDraft = null; startCharacterTemplateChat(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('对话历史', stack(
-        element('div', {class: 'template-chat-identity'},
+        element('div', {class: 'template-chat-identity three'},
           element('label', {class: 'control'}, '角色', character),
-          element('label', {class: 'control'}, '作品', work)),
+          element('label', {class: 'control'}, '作品', work),
+          element('label', {class: 'control'}, '模板来源', source)),
         messages,
         composer)),
       panel('实时总结', element('div', {class: 'template-summary-scroll'}, characterTemplateLiveSummary())))));
@@ -4078,6 +4083,7 @@ function editCharacterTemplate(item) {
   characterTemplateEditingId = item.id;
   characterTemplateQuery = item.name || '';
   characterTemplateWork = item.source || '';
+  characterTemplateSource = item.source || '';
   characterTemplateChatDraft = characterTemplateDraftOf(item);
   characterTemplateLatestReply = '';
   characterTemplateChat = [{role: 'assistant',
@@ -4091,6 +4097,7 @@ function startCharacterTemplateChat(editItem = null) {
   if (editItem && editItem.id) { editCharacterTemplate(editItem); return; }
   characterTemplateEditingId = null;
   characterTemplateLatestReply = '';
+  characterTemplateSource = '';
   characterTemplateCreating = true;
   if (!characterTemplateChat.length) {
     characterTemplateChat = [{role: 'assistant',
@@ -4125,6 +4132,10 @@ async function sendCharacterTemplateChat() {
     if (result.template) {
       characterTemplateChatDraft = {...(characterTemplateChatDraft || {}), ...result.template};
     }
+    if (characterTemplateSource.trim()) {
+      characterTemplateChatDraft = {...(characterTemplateChatDraft || {}),
+        source: characterTemplateSource.trim()};
+    }
   } catch (error) {
     notify(`角色整理失败：${error.message}`, 'error');
   } finally {
@@ -4152,6 +4163,7 @@ async function saveCharacterTemplateDraft() {
     characterTemplateCreating = false;
     characterTemplateEditingId = null;
     characterTemplateLatestReply = '';
+    characterTemplateSource = '';
     characterTemplateChat = [];
     characterTemplateChatDraft = null;
     characterTemplatePage = 1;
@@ -4273,6 +4285,7 @@ let plotTemplateExpanded = '';
 let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
+let plotTemplateSource = '';
 let plotTemplateSelected = 0;
 let plotTemplateTypeFilter = 'all';
 const plotTemplatePageSize = 6;
@@ -4369,6 +4382,9 @@ function plotTemplateCreateView() {
   novel.addEventListener('input', () => { plotTemplateNovel = novel.value; });
   const genre = element('input', {maxlength: 40, value: plotTemplateGenre, placeholder: '例如：玄幻'});
   genre.addEventListener('input', () => { plotTemplateGenre = genre.value; });
+  const source = element('input', {maxlength: 200, value: plotTemplateSource,
+    placeholder: '模板来源，例如：斗破苍穹 / 剧情分析'});
+  source.addEventListener('input', () => { plotTemplateSource = source.value; });
   const info = element('textarea', {rows: 8, maxlength: 6000,
     placeholder: '输入关键剧情：起因、主要冲突、转折、结局、你想保留的角色动机；模型会补全结构。'}, plotTemplateInfo);
   info.addEventListener('input', () => { plotTemplateInfo = info.value; });
@@ -4378,12 +4394,13 @@ function plotTemplateCreateView() {
         element('h2', {}, '新增剧情模板'),
         muted('左侧输入，右侧实时整理剧情结构。')),
       actions(button('返回模板库', () => { plotTemplateCreating = false; render(); }, 'secondary'),
-        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateResults = []; render(); }, 'secondary'))),
+        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateSource = ''; plotTemplateResults = []; render(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('剧情信息', stack(
-        element('div', {class: 'template-chat-identity'},
+        element('div', {class: 'template-chat-identity three'},
           element('label', {class: 'control'}, '作品/剧情名称', novel),
-          element('label', {class: 'control'}, '题材（可选）', genre)),
+          element('label', {class: 'control'}, '题材（可选）', genre),
+          element('label', {class: 'control'}, '模板来源', source)),
         element('label', {class: 'control plot-info-field'}, '关键剧情', info),
         actions(button(plotTemplateAnalyzing ? '正在分析…' : '分析剧情结构',
           () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing)))),
@@ -4425,7 +4442,8 @@ async function analyzePlotTemplates() {
       novel, plot_info: info, genre: plotTemplateGenre.trim(),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
-    plotTemplateResults = result.templates || [];
+    plotTemplateResults = (result.templates || []).map(item => ({
+      ...item, source: plotTemplateSource.trim() || item.source || ''}));
     notify(plotTemplateResults.length ? `分析了 ${plotTemplateResults.length} 个剧情模板。` : '没有生成剧情模板。', plotTemplateResults.length ? '' : 'error');
   } catch (error) {
     notify(`剧情分析失败：${error.message}`, 'error');
@@ -7706,32 +7724,151 @@ function createWorkDraft() {
   };
 }
 
+let creationChatSession = '';
+let creationChatMessages = [];
+let creationChatQuestion = null;
+let creationChatValues = {};
+let creationChatTitle = '';
+let creationChatBusy = false;
+const creationChatLabels = {genre: '小说类型', setting: '时代与背景', power_system: '力量体系',
+  cheat: '金手指', protagonist: '主角设定', goal: '主角目标', tone: '故事基调', length: '篇幅规划'};
+
+function creationChatRoot() {
+  const dialog = $('create-work-dialog');
+  let root = $('creation-chat-root');
+  if (!root) {
+    root = element('div', {class: 'creation-chat-root', id: 'creation-chat-root'});
+    dialog.querySelector('.create-work-body').append(root);
+  }
+  return root;
+}
+
+function renderCreationChat() {
+  const root = creationChatRoot();
+  const values = Object.entries(creationChatValues).filter(([key, value]) => creationChatLabels[key] && value);
+  const messages = element('div', {class: 'creation-chat-messages'},
+    ...creationChatMessages.map(message => element('div', {class: `creation-chat-message ${message.role}`},
+      element('span', {class: 'creation-chat-role'}, message.role === 'user' ? '你' : '创作助手'),
+      prose(message.content))));
+  const options = creationChatQuestion?.options || [];
+  const optionButtons = options.map(option => element('button', {type: 'button', class: 'creation-chat-option',
+    disabled: creationChatBusy, click: () => void sendCreationChat(option)}, option));
+  const custom = element('input', {id: 'creation-chat-custom', maxlength: 500,
+    placeholder: '也可以直接写自己的设定'});
+  const composer = element('form', {class: 'creation-chat-composer'},
+    custom,
+    element('button', {type: 'submit', class: 'button primary', disabled: creationChatBusy}, creationChatBusy ? '发送中…' : '发送'));
+  composer.addEventListener('submit', event => {
+    event.preventDefault();
+    const value = custom.value.trim();
+    if (value) void sendCreationChat(value);
+  });
+  const title = element('input', {id: 'creation-chat-title', maxlength: 150, value: creationChatTitle,
+    placeholder: '给作品起个名字'});
+  title.addEventListener('input', () => { creationChatTitle = title.value; });
+  root.replaceChildren(element('div', {class: 'creation-chat-split'},
+    panel('创作对话', stack(messages,
+      creationChatQuestion ? element('div', {class: 'creation-chat-question'}, optionButtons, composer) : muted('基础设定已收集完成，可以直接创建。'))),
+    panel('初版设定', stack(
+      values.length ? element('div', {class: 'creation-chat-values'},
+        ...values.map(([key, value]) => element('div', {class: 'creation-chat-value'},
+          element('span', {}, creationChatLabels[key]), element('strong', {}, value)))) : muted('对话开始后，这里会实时生成你的初版设定。'),
+      element('label', {class: 'control'}, '作品名称', title),
+      actions(button('创建并进入世界观向导', createProjectFromChat, 'primary', creationChatBusy || !creationChatTitle.trim()))))));
+  creationChatScroll();
+}
+
+function creationChatScroll() {
+  requestAnimationFrame(() => {
+    const box = document.querySelector('.creation-chat-messages');
+    if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+
+async function startCreationChat() {
+  const form = $('create-work-form');
+  if (form) form.hidden = true;
+  creationChatRoot().replaceChildren(panel('创作对话', muted('正在连接创作助手…')));
+  creationChatSession = '';
+  creationChatMessages = [];
+  creationChatQuestion = null;
+  creationChatValues = {};
+  creationChatTitle = '';
+  creationChatBusy = true;
+  renderCreationChat();
+  try {
+    const data = await api('/novel-assistant/sessions', {method: 'POST'});
+    creationChatSession = data.session_id;
+    creationChatValues = data.values || {};
+    creationChatQuestion = data.question || null;
+    creationChatMessages = [{role: 'assistant', content: data.message || '请选择故事方向。'}];
+  } catch (error) {
+    creationChatMessages = [{role: 'assistant', content: `创作助手连接失败：${error.message}`}];
+  } finally {
+    creationChatBusy = false;
+    renderCreationChat();
+  }
+}
+
+async function sendCreationChat(content) {
+  if (!creationChatSession || creationChatBusy) return;
+  creationChatMessages.push({role: 'user', content});
+  creationChatBusy = true;
+  renderCreationChat();
+  try {
+    const data = await post(`/novel-assistant/sessions/${creationChatSession}/messages`, {content});
+    creationChatValues = data.values || creationChatValues;
+    creationChatQuestion = data.question || null;
+    creationChatMessages.push({role: 'assistant', content: data.message || '已记录。'});
+  } catch (error) {
+    creationChatMessages.push({role: 'assistant', content: `这一步没有完成：${error.message}`});
+  } finally {
+    creationChatBusy = false;
+    renderCreationChat();
+  }
+}
+
+async function createProjectFromChat() {
+  const title = creationChatTitle.trim();
+  if (!title) { notify('请先填写作品名称。', 'error'); return; }
+  if (creationChatBusy) return;
+  const values = creationChatValues;
+  creationChatBusy = true;
+  try {
+    const project = await api('/projects', {method: 'POST', data: {
+      title,
+      genre: String(values.genre || '未定').slice(0, 80),
+      setting: String(values.setting || '待在世界观向导中确认').slice(0, 500),
+      tone: String(values.tone || '自然').slice(0, 200),
+      target_length: String(values.length || '中长篇').slice(0, 40),
+      target_word_count: Number(state.novelPlan?.target) || 0,
+      premise: [values.power_system, values.cheat, values.protagonist].filter(Boolean).join('；').slice(0, 5000),
+      protagonist_goal: String(values.goal || '待在世界观向导中确定').slice(0, 500),
+      protagonist_mode: 'dual',
+    }});
+    state.projects = [project, ...(state.projects || []).filter(item => item.id !== project.id)];
+    createWorkDialog.close();
+    state.novelPlan = null;
+    notify('作品已创建，先完成世界观种子向导。');
+    await openProject(project.id);
+    await openWorkshop();
+  } catch (error) {
+    notify(`创建失败：${error.message}`, 'error');
+  } finally {
+    creationChatBusy = false;
+  }
+}
+
 function openCreateWorkDialog(plan = null) {
   if (state.busy) return;
   state.novelPlan = plan || state.novelPlan;
   const activePlan = state.novelPlan;
-  // 按创作偏好预填：题材取第一个、风格取前两个，避免把历史口味全塞进表单。
-  const prefs = state.preferences || {};
-  createWorkTagState.genres = (prefs.genres || []).slice(0, 1);
-  createWorkTagState.tags = [];
-  createWorkTagState.styles = (prefs.styles || []).slice(0, 2);
-  for (const kind of ['genres', 'tags', 'styles']) renderCreateWorkTags(kind);
-  for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
-    'create-synopsis', 'create-title', 'create-requirements']) {
-    $(id).value = '';
-  }
-  $('create-chapters').value = String(prefs.typical_chapters || (activePlan?.id === 'short' ? 20 : 50));
-  $('create-work-error').hidden = true;
-  $('create-work-submit').disabled = false;
   $('create-work-plan').hidden = !activePlan;
   $('create-work-plan').textContent = activePlan
     ? `预规划：${activePlan.title} · 目标 ${Number(activePlan.target).toLocaleString()} 字 · ${activePlan.range} · ${activePlan.tagline}`
     : '';
-  for (const id of ['create-worldview', 'create-cheat', 'create-main-plot', 'create-characters',
-    'create-synopsis', 'create-requirements']) {
-    $(id).dispatchEvent(new Event('input'));
-  }
   createWorkDialog.showModal();
+  void startCreationChat();
 }
 
 function createWorkError(message) {
