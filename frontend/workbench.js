@@ -354,13 +354,12 @@ async function deleteJobs(ids) {
 }
 
 // 顶部一级导航与左侧上下子菜单：顶部选栏目，左栏显示该栏目的子菜单。
-const topNavSections = [['library', 'open-library'], ['files', 'open-trends'],
+const topNavSections = [['library', 'open-library'],
   ['templates', 'character-templates'], ['plot-templates', 'plot-templates'], ['tasks', 'generation-tasks'], ['approvals', 'approval-center']];
 const fileMenu = [['compose', '文件选题'], ['history', '历史选题'], ['setting', '设定补全']];
 
 function activeSection() {
   const screen = state.screen;
-  if (['trends', 'document-report', 'setting-report'].includes(screen)) return 'files';
     if (['tasks', 'progress'].includes(screen)) return 'tasks';
   if (screen === 'approvals') return 'approvals';
   if (screen === 'templates') return 'templates';
@@ -4320,38 +4319,61 @@ function plotTemplateSavedPanel() {
       button('下一页', () => { plotTemplatePage += 1; plotTemplateExpanded = ''; render(); }, 'secondary', plotTemplatePage >= pages)) : null,
     muted(`已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`)),
     `已保存 ${plotTemplateSaved.length} 个 · 每页 6 个`,
-    actions(button(plotTemplateCreating ? '收起新增' : '＋ 新增剧情模板', () => {
-      plotTemplateCreating = !plotTemplateCreating;
-      render();
-    }, 'primary')));
+    actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary')));
 }
 
-function plotTemplateCreatePanel() {
+function plotTemplateSummary() {
+  const item = plotTemplateResults[0];
+  if (!item) {
+    return stack(
+      muted('还没有分析结果。左侧填入作品和关键剧情，右侧会实时整理发起、推进、结局与节点。'),
+      element('div', {class: 'template-summary-empty'}, '等待剧情信息'));
+  }
+  return stack(
+    element('div', {class: 'hero-meta'},
+      pill('结构已整理'),
+      item.genre ? pill(item.genre) : null,
+      item.source ? pill(item.source) : null),
+    element('h3', {class: 'template-summary-name'}, item.name || '未命名剧情'),
+    item.summary ? prose(item.summary) : null,
+    item.initiation ? muted(`发起：${item.initiation}`) : null,
+    item.progression ? muted(`推进：${item.progression}`) : null,
+    item.ending ? muted(`结局：${item.ending}`) : null,
+    item.analysis ? element('details', {class: 'template-analysis', open: true},
+      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+    element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
+    actions(button('保存剧情模板', () => void savePlotTemplates(), 'primary')));
+}
+
+function plotTemplateCreateView() {
   const novel = element('input', {maxlength: 160, value: plotTemplateNovel, placeholder: '例如：斗破苍穹'});
   novel.addEventListener('input', () => { plotTemplateNovel = novel.value; });
   const genre = element('input', {maxlength: 40, value: plotTemplateGenre, placeholder: '例如：玄幻'});
   genre.addEventListener('input', () => { plotTemplateGenre = genre.value; });
-  const info = element('textarea', {rows: 5, maxlength: 6000, placeholder: '输入关键剧情：起因、主要冲突、转折、结局、你想保留的角色动机；模型会补全结构。'}, plotTemplateInfo);
+  const info = element('textarea', {rows: 8, maxlength: 6000,
+    placeholder: '输入关键剧情：起因、主要冲突、转折、结局、你想保留的角色动机；模型会补全结构。'}, plotTemplateInfo);
   info.addEventListener('input', () => { plotTemplateInfo = info.value; });
-  return panel('新增剧情模板', stack(
-    muted('输入作品名和关键剧情，剧情结构分析智能体会补全发起、推进、结局、角色动机，并拆成多个节点。'),
-    element('div', {class: 'template-query-grid'},
-      element('label', {class: 'control'}, '作品/剧情名称', novel),
-      element('label', {class: 'control'}, '题材（可选）', genre)),
-    element('label', {class: 'control'}, '关键剧情', info),
-    actions(button(plotTemplateAnalyzing ? '正在分析…' : '分析剧情结构',
-      () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
-    button('取消', () => { plotTemplateCreating = false; render(); }, 'secondary'))));
+  return element('div', {class: 'template-workshop template-create-page plot-create-page'}, stack(
+    element('div', {class: 'template-create-topbar'},
+      element('div', {class: 'template-create-heading'},
+        element('h2', {}, '新增剧情模板'),
+        muted('左侧输入，右侧实时整理剧情结构。')),
+      actions(button('返回模板库', () => { plotTemplateCreating = false; render(); }, 'secondary'),
+        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateResults = []; render(); }, 'secondary'))),
+    element('div', {class: 'template-split'},
+      panel('剧情信息', stack(
+        element('div', {class: 'template-chat-identity'},
+          element('label', {class: 'control'}, '作品/剧情名称', novel),
+          element('label', {class: 'control'}, '题材（可选）', genre)),
+        element('label', {class: 'control plot-info-field'}, '关键剧情', info),
+        actions(button(plotTemplateAnalyzing ? '正在分析…' : '分析剧情结构',
+          () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing)))),
+      panel('剧情总结', element('div', {class: 'plot-summary-scroll'}, plotTemplateSummary())))));
 }
 
 function plotTemplateView() {
-  return element('div', {class: 'template-workshop'}, stack(
-    plotTemplateCreating ? plotTemplateCreatePanel() : null,
-    plotTemplateAnalyzing ? panel('分析中', muted('智能体正在整理发起、推进、转折、高潮与结局节点…')) : null,
-    plotTemplateResults.length ? panel(`分析结果（${plotTemplateResults.length}）`, stack(
-      element('div', {class: 'plot-template-cards'}, ...plotTemplateResults.map((item, index) => plotTemplateCard(item, index, true))),
-      actions(button('保存选中模板', () => void savePlotTemplates(), 'primary')))) : null,
-    plotTemplateSavedPanel()));
+  if (plotTemplateCreating) return plotTemplateCreateView();
+  return element('div', {class: 'template-workshop'}, stack(plotTemplateSavedPanel()));
 }
 
 async function loadPlotTemplates() {
@@ -4395,9 +4417,8 @@ async function analyzePlotTemplates() {
 }
 
 async function savePlotTemplates() {
-  const selected = plotTemplateResults.filter((item, index) =>
-    document.querySelector(`[data-plot-index="${index}"]`)?.checked);
-  if (!selected.length) { notify('请先勾选要保存的模板。', 'error'); return; }
+  const selected = plotTemplateResults.slice(0, 1);
+  if (!selected.length) { notify('还没有可保存的剧情模板。', 'error'); return; }
   try {
     const data = await post('/plot-templates', {templates: selected});
     plotTemplateSaved = data.items || [];
@@ -7952,7 +7973,6 @@ document.querySelectorAll('[data-quick-tab]').forEach(item => {
   item.onclick = () => { if (state.screen === 'project') void activate(item.dataset.quickTab); };
 });
 $('open-library').onclick = openLibrary;
-$('open-trends').onclick = openTrends;
 $('character-templates').onclick = openCharacterTemplateLibrary;
 $('plot-templates').onclick = openPlotTemplateLibrary;
 $('refresh').onclick = () => loadLibrary();

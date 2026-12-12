@@ -1192,3 +1192,11 @@ hr,.details details{border-color:var(--line)}
 .plot-phase{display:inline-block;padding:2px 7px;border-radius:999px;background:var(--accent-soft);color:var(--accent-strong);font-size:.7rem;font-weight:700}
 .plot-node p{margin:0;font-size:.82rem;line-height:1.65}
 @media(max-width:700px){.plot-template-cards{grid-template-columns:1fr}.plot-template-card[aria-expanded=true]{grid-column:1/-1}}
+
+/* 剧情模板新增：左输入、右结构总结 */
+.plot-create-page .plot-info-field{display:flex;flex-direction:column;flex:1;min-height:0}
+.plot-create-page .plot-info-field textarea{flex:1;min-height:180px;resize:none;font-size:.8rem;line-height:1.65}
+.plot-summary-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding-right:6px;display:grid;gap:8px;align-content:start}
+.plot-summary-scroll .prose{font-size:.8rem;line-height:1.65;margin:0}
+.plot-summary-scroll .muted{font-size:.77rem;line-height:1.55}
+.plot-summary-scroll .plot-node-list{margin-top:2px}
