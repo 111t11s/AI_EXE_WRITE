@@ -13,7 +13,8 @@ from api.creation_allocation import allocation_brief, allocation_coverage_errors
 from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
-                                 CreationSeedOptionList, CreationContinuationOption,
+                                 CreationSeedOptionList, CreationContinuationOption, CreationWorldSeedList,
+                                 CreationWorldSeed,
                                  CreationContinuationOptionList,
                                  CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
 from db.creation_plans import creation_entity
@@ -778,3 +779,86 @@ def test_creation_plan_saves_selected_template_refs(novel):
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert response.json()["template_refs"]["plot_ids"] == [21]
+
+
+def test_world_seed_candidates_returns_three(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    def seed(text):
+        return CreationWorldSeed(
+            core_concept=text, era="旧城历", tone="冷峻", rules=["规则一", "规则二", "规则三"],
+            power_system="灵脉", constraints=[], taboo="真名", hook="地下心跳",
+            summary=f"{text}的世界规则与代价。")
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationWorldSeedList(
+        seeds=[seed("记忆旧城"), seed("灵脉王朝"), seed("无灵之地")]))
+    response = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/world-seed/candidates",
+        json={}, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert len(response.json()["candidates"]) == 3
+
+
+def test_faction_candidates_can_be_committed_selectively(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed",
+                        json=SEED, headers=novel["headers"]["writer"])
+    def make(name, goal):
+        return CreationFactionDraft(name=name, goal=goal,
+                                    resources="灵脉井",
+                                    history="三百年前由旧城守夜人建立，靠灵脉井维持宗门运转，历代宗主都在旧约上签下名字，换取灵脉的庇护与资源。",
+                                    hooks=["旧约到期"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationFactionDraftList(
+        factions=[make("候选宗门", "守住灵脉"), make("旧城议会", "控制灵脉井"), make("外环商盟", "垄断旧印")]))
+    candidates = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/candidates", json={},
+        headers=novel["headers"]["writer"])
+    assert candidates.status_code == 200, candidates.text
+    items = candidates.json()["candidates"]
+    assert items[0]["name"] == "候选宗门"
+    committed = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/factions/commit",
+        json={"factions": [items[0]]}, headers=novel["headers"]["writer"])
+    assert committed.status_code == 200, committed.text
+    assert any(item["name"] == "候选宗门" for item in committed.json()["items"])
+
+
+def test_character_candidates_can_be_committed_selectively(novel, monkeypatch):
+    plan = novel["client"].get(
+        f"/api/v1/creation-plans/projects/{novel['project']}",
+        headers=novel["headers"]["writer"]).json()
+    novel["client"].put(f"/api/v1/creation-plans/{plan['id']}/world-seed", json=SEED,
+                        headers=novel["headers"]["writer"])
+    faction = faction_drafts().factions[0]
+    novel["client"].post(f"/api/v1/creation-plans/{plan['id']}/factions/commit",
+                         json={"factions": [faction.model_dump()]},
+                         headers=novel["headers"]["writer"])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: character_drafts())
+    candidates = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/characters/candidates", json={},
+        headers=novel["headers"]["writer"])
+    assert candidates.status_code == 200, candidates.text
+    items = candidates.json()["candidates"]
+    assert items[0]["name"] == "角色0"
+    committed = novel["client"].post(
+        f"/api/v1/creation-plans/{plan['id']}/characters/commit",
+        json={"characters": [items[0], items[1]]}, headers=novel["headers"]["writer"])
+    assert committed.status_code == 200, committed.text
+    names = {item["name"] for item in committed.json()["items"]}
+    assert "角色0" in names and "角色1" in names
+
+
+def test_character_appearance_validation():
+    from api.creation_allocation import character_appearance_errors
+    characters = [
+        {"name": "主角", "locked": True, "draft": {"debut_volume": 1, "setup_volume": 0}},
+        {"name": "后置角色", "locked": True, "draft": {"debut_volume": 3, "setup_volume": 2}},
+        {"name": "未锁角色", "locked": False, "draft": {"debut_volume": 9}},
+    ]
+    assert character_appearance_errors(characters, 3) == []
+    broken = [{"name": "越界角色", "locked": True, "draft": {"debut_volume": 4, "setup_volume": 5}}]
+    errors = character_appearance_errors(broken, 3)
+    assert any("超出" in error for error in errors)
+    assert any("不早于" in error for error in errors)

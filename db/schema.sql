@@ -369,6 +369,7 @@ CREATE TABLE IF NOT EXISTS novel_chapter (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '章节主键',
     project_id BIGINT UNSIGNED NOT NULL COMMENT '所属小说项目 ID',
     volume_id BIGINT UNSIGNED NULL COMMENT '所属分卷 ID',
+    plot_beat_id BIGINT UNSIGNED NULL COMMENT '绑定的剧情节点 ID',
     chapter_number INT UNSIGNED NOT NULL COMMENT '全书章节序号',
     title VARCHAR(200) NOT NULL DEFAULT '' COMMENT '章节标题',
     summary TEXT NOT NULL COMMENT '章节摘要（章节规划）',
@@ -386,7 +387,8 @@ CREATE TABLE IF NOT EXISTS novel_chapter (
     UNIQUE KEY uk_project_chapter_number (project_id, chapter_number),
     KEY idx_chapter_volume (volume_id, chapter_number),
     CONSTRAINT fk_chapter_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE,
-    CONSTRAINT fk_chapter_volume FOREIGN KEY (volume_id) REFERENCES novel_outline_volume(id) ON DELETE SET NULL
+    CONSTRAINT fk_chapter_volume FOREIGN KEY (volume_id) REFERENCES novel_outline_volume(id) ON DELETE SET NULL,
+    CONSTRAINT fk_chapter_plot_beat FOREIGN KEY (plot_beat_id) REFERENCES novel_plot_beat(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='小说章节表';
 
 CREATE TABLE IF NOT EXISTS novel_chapter_character (

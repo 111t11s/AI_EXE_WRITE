@@ -1370,3 +1370,9 @@ hr,.details details{border-color:var(--line)}
 .create-template-choice .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.7rem}
 .create-template-choice .pill{font-size:.64rem}
 @media(max-width:760px){.create-template-groups{grid-template-columns:1fr}}
+
+.seed-candidates{display:grid;gap:8px}
+.seed-candidate{display:grid;gap:4px;text-align:left;padding:10px 11px;border:1px solid #d8cfbf;border-radius:9px;background:#fffdf8;color:var(--ink);cursor:pointer}
+.seed-candidate:hover{border-color:#9a5b3f;background:#f8f0e5}
+.seed-candidate strong{font-size:.84rem}
+.seed-candidate p{margin:0;font-size:.76rem;line-height:1.55;color:#5c554d}

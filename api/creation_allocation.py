@@ -115,3 +115,21 @@ def allocation_coverage_errors(allocation, faction_names: list[str],
     if unknown:
         errors.append("出现未定稿实体：" + "、".join(sorted(unknown)))
     return errors
+
+
+def character_appearance_errors(characters: list[dict], volume_count: int) -> list[str]:
+    """校验锁定角色的出场/铺垫卷是否落在本次分配的真实卷范围内。"""
+    errors = []
+    count = max(1, int(volume_count or 1))
+    for item in characters:
+        if not item.get("locked"):
+            continue
+        draft = item.get("draft") or {}
+        name = str(item.get("name") or "角色").strip()
+        debut = int(draft.get("debut_volume") or 1)
+        setup = int(draft.get("setup_volume") or 0)
+        if debut < 1 or debut > count:
+            errors.append(f"{name} 出场卷第 {debut} 超出本次 {count} 卷")
+        if setup and setup >= debut:
+            errors.append(f"{name} 铺垫卷第 {setup} 不早于出场卷第 {debut}")
+    return errors

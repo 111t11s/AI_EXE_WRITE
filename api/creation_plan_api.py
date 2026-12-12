@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from pydantic import BaseModel, Field
 from fastapi import APIRouter, HTTPException, Query
 from sqlalchemy import func, insert, select, update
 from starlette.concurrency import run_in_threadpool
@@ -23,7 +24,8 @@ from api.writing_schemas import (CreationCharacterDraft, CreationEntityReceipt, 
                                  CreationTemplateRefs,
                                  CreationCalibrationRequest,
                                  WritingInput)
-from api.creation_allocation import allocation_brief, allocation_coverage_errors
+from api.creation_allocation import (allocation_brief, allocation_coverage_errors,
+                                    character_appearance_errors)
 from api.outline_plan import build_ledger, save_ledger_snapshot
 from api.volume_budget import VolumeBudgetError, parse_ratio, volume_budget
 from core.models import ModelProfileError, resolve_profile
@@ -241,6 +243,18 @@ async def save_template_refs(plan_id: int, payload: CreationTemplateRefs, user: 
     return CreationPlanReceipt(**plan)
 
 
+@router.post("/{plan_id}/world-seed/candidates", summary="按模板融合生成 3 个世界观种子候选")
+async def world_seed_candidates(plan_id: int, payload: WritingInput, user: CurrentAccount,
+                                engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    templates = await _template_context(engine, user.id, plan)
+    context = {"project": project, "creation_plan": plan, "seed_draft": plan.get("seed_draft") or {},
+               **templates}
+    artifact = await _generate(agents.CREATION_WORLD_SEED_OPTIONS, context, payload)
+    return {"candidates": [item.model_dump(mode="json") for item in artifact.seeds]}
+
+
 @router.put("/{plan_id}/world-seed", response_model=CreationPlanReceipt, summary="保存世界观种子")
 async def save_world_seed(plan_id: int, payload: CreationWorldSeed, user: CurrentAccount,
                           engine: Database):
@@ -261,6 +275,9 @@ async def start_world_seed(plan_id: int, payload: WritingInput, user: CurrentAcc
                            engine: Database):
     plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    appearance_errors = character_appearance_errors(characters, count)
+    if appearance_errors:
+        raise HTTPException(409, "角色出场/铺垫规划不可用：" + "；".join(appearance_errors))
 
     async def operation():
         context = {"project": project, "creation_plan": plan,
@@ -353,6 +370,33 @@ async def delete_entity(plan_id: int, entity_id: int, user: CurrentAccount, engi
     await run_in_threadpool(creation_db.delete_entity, engine, user.id, entity_id)
 
 
+@router.post("/{plan_id}/factions/candidates", summary="生成势力候选（不落库）")
+async def faction_candidates(plan_id: int, payload: WritingInput, user: CurrentAccount,
+                             engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    seed = _require_seed(plan)
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    context = {"project": project, "world_seed": seed, "creation_plan": plan,
+               **await _template_context(engine, user.id, plan)}
+    artifact = await _generate(agents.CREATION_FACTIONS, context, payload)
+    return {"candidates": [item.model_dump(mode="json") for item in artifact.factions]}
+
+
+class FactionCommitRequest(BaseModel):
+    factions: list[CreationFactionDraft] = Field(min_length=1, max_length=20)
+
+
+@router.post("/{plan_id}/factions/commit", summary="提交选中的势力候选")
+async def commit_factions(plan_id: int, payload: FactionCommitRequest, user: CurrentAccount,
+                          engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    rows = await run_in_threadpool(
+        creation_db.replace_entities, engine, user.id, plan_id, "faction",
+        [item.model_dump(mode="json") for item in payload.factions])
+    await run_in_threadpool(creation_db.update_stage, engine, user.id, plan_id, "factions")
+    return {"items": rows}
+
+
 @router.post("/{plan_id}/factions/tasks", status_code=202, summary="生成势力草稿")
 async def start_factions(plan_id: int, payload: WritingInput, user: CurrentAccount,
                          engine: Database):
@@ -378,6 +422,36 @@ async def start_factions(plan_id: int, payload: WritingInput, user: CurrentAccou
         project_id=plan["project_id"], resource_id=plan_id,
         request={"plan_id": plan_id, "instruction": payload.instruction, "model": payload.model},
         operation=operation).summary()
+
+
+@router.post("/{plan_id}/characters/candidates", summary="生成角色候选（不落库）")
+async def character_candidates(plan_id: int, payload: WritingInput, user: CurrentAccount,
+                               engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    seed = _require_seed(plan)
+    factions = await run_in_threadpool(_factions, engine, user.id, plan_id)
+    if not factions:
+        raise HTTPException(409, "请先生成或保存至少一个势力草稿")
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    context = {"project": project, "world_seed": seed, "factions": factions,
+               "creation_plan": plan, **await _template_context(engine, user.id, plan)}
+    artifact = await _generate(agents.CREATION_CHARACTERS, context, payload)
+    return {"candidates": [item.model_dump(mode="json") for item in artifact.characters]}
+
+
+class CharacterCommitRequest(BaseModel):
+    characters: list[CreationCharacterDraft] = Field(min_length=1, max_length=20)
+
+
+@router.post("/{plan_id}/characters/commit", summary="提交选中的角色候选")
+async def commit_characters(plan_id: int, payload: CharacterCommitRequest, user: CurrentAccount,
+                            engine: Database):
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    rows = await run_in_threadpool(
+        creation_db.replace_entities, engine, user.id, plan_id, "character",
+        [item.model_dump(mode="json") for item in payload.characters])
+    await run_in_threadpool(creation_db.update_stage, engine, user.id, plan_id, "characters")
+    return {"items": rows}
 
 
 @router.post("/{plan_id}/characters/tasks", status_code=202, summary="生成角色自传草稿")

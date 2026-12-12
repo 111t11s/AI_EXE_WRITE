@@ -24,7 +24,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck)
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -315,6 +315,17 @@ CREATION_WORLD_SEED = WritingRole(
     CreationWorldSeed, (),
 )
 
+CREATION_WORLD_SEED_OPTIONS = WritingRole(
+    "创作工作台·世界种子候选",
+    "根据 context.project、context.world_templates、context.plot_templates、context.seed_draft 和 instruction，"
+    "生成 3 个差异明显、完整可用的世界观种子。每个种子必须包含 core_concept、era、tone、rules、power_system、"
+    "constraints、taboo、hook、summary；rules 3—6 条。"
+    "世界观的规则、力量代价、禁区要能互相咬合；三个候选必须在核心冲突来源、力量代价或世界结构上有明显区别。"
+    "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文。"
+    "只输出 CreationWorldSeedList 的三个候选，不解释。",
+    CreationWorldSeedList, (),
+)
+
 CREATION_FACTIONS = WritingRole(
     "创作工作台·势力设计",
     "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场与资源。"
@@ -329,7 +340,10 @@ CREATION_CHARACTERS = WritingRole(
     "根据 context.world_seed、context.factions 和 context.project 设计 4—7 个核心角色，至少一位主角，"
     "并包含关键对手或盟友。每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
     "2—3 个剧情钩子；autobiography 写 800—1500 字，只写会进剧情的部分：出身、关键事件、第一次重要选择、"
-    "付出的代价、当前状态。不要写全书大纲、章节结构或未来剧情安排；姓名不得重复。"
+    "付出的代价、当前状态。不要写全书大纲或章节结构；姓名不得重复。"
+    "另外为每个角色规划 debut_volume（首次出场卷）、setup_volume（从第几卷开始铺垫，0=不提前铺垫）、"
+    "appearance_plan（首次出场的具体场景与作用）、foreshadow_plan（铺垫要埋什么、什么时候回收）；"
+    "主角通常第 1 卷出场，重要对手/盟友可以后置，但不能所有角色都挤在第 1 卷。"
     "输出 CreationCharacterDraftList JSON。",
     CreationCharacterDraftList, (),
 )
@@ -1037,10 +1051,11 @@ def chapter_plot_dependency_prompt(context: dict) -> str:
     beats = context.get("plot_beats") or []
     if not beats:
         return ""
-    labels = "；".join(f"{item.get('node_label') or item.get('title')}" for item in beats[:16])
-    return (f"\n\n【章节规划依附剧情节点】本卷节点顺序：{labels}。"
-            "每个章节摘要必须明确落在其中一个剧情节点上，写清该章推进节点的哪一步、消耗多少节点预算；"
-            "不得生成与所有节点都无关的章节。章节字数之和应接近本卷目标字数，单章不得超过目标均值的 130%。")
+    labels = "；".join(f"ID={item.get('id')} {item.get('node_label') or item.get('title')}" for item in beats[:16])
+    return (f"\n\n【章节规划依附剧情节点】本卷节点：{labels}。"
+            "每个章节必须返回 plot_beat_id，值只能从上面的节点 ID 中选择；"
+            "章节摘要要写清该章推进节点的哪一步、消耗多少节点预算，不得生成与所有节点都无关的章节。"
+            "章节字数之和应接近本卷目标字数，单章不得超过目标均值的 130%。")
 
 
 def plot_node_budget_prompt(context: dict) -> str:

@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=plot-planning-20261212">
-  <script src="/runtime-config.js?v=plot-planning-20261212"></script>
+  <link rel="stylesheet" href="/workbench.css?v=goal-chain-audit-20261212">
+  <script src="/runtime-config.js?v=goal-chain-audit-20261212"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=plot-planning-20261212",
-      "/api-client.js": "/api-client.js?v=plot-planning-20261212",
-      "/generation-stream.js": "/generation-stream.js?v=plot-planning-20261212"
+      "/workbench.js": "/workbench.js?v=goal-chain-audit-20261212",
+      "/api-client.js": "/api-client.js?v=goal-chain-audit-20261212",
+      "/generation-stream.js": "/generation-stream.js?v=goal-chain-audit-20261212"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=plot-planning-20261212"></script>
+  <script defer src="/bootstrap.js?v=goal-chain-audit-20261212"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -168,6 +168,8 @@
         <div class="create-row"><span class="create-label required">文笔风格</span><div class="tag-field" data-tag-field="styles"><button class="tag-add-button" type="button" data-open-tag="styles">＋ 添加标签</button><div class="tag-list" id="create-styles-list"></div></div></div>
         <div class="create-row"><span class="create-label required">写作视角</span><div class="radio-row"><label><input type="radio" name="create-perspective" value="first"> 第一人称</label><label><input type="radio" name="create-perspective" value="third" checked> 第三人称</label></div></div>
         <div class="create-row"><span class="create-label">目标章节数<em>（可选）</em></span><div class="create-control"><input id="create-chapters" type="number" min="1" max="50" value="20" placeholder="请输入生成章节 1—50"><small class="field-hint">短篇最多支持一次性生成 50 章，后期仍可继续续写章节。</small></div></div>
+        <div class="create-row"><span class="create-label">全书字数</span><div class="create-control"><input id="create-target-word-count" type="number" min="10000" max="10000000" step="10000" list="target-word-presets" placeholder="例如：1000000"><datalist id="target-word-presets"><option value="300000">30 万字</option><option value="500000">50 万字</option><option value="1000000">100 万字</option><option value="2000000">200 万字</option></datalist><small class="field-hint">用于分卷预算；30 万、50 万、100 万、200 万是常见区间。</small></div></div>
+        <div class="create-row"><span class="create-label">分卷比例</span><div class="create-control"><input id="create-volume-ratio" maxlength="20" list="volume-ratio-presets" placeholder="例如：343 / 3223 / 2323；留空按卷数等分"><datalist id="volume-ratio-presets"><option value="343">3 卷 · 30/40/30</option><option value="3223">4 卷 · 30/20/20/30</option><option value="2323">4 卷 · 20/30/20/30</option><option value="352">3 卷 · 30/50/20</option></datalist><small class="field-hint">数字是各卷权重，位数就是卷数；343=30%/40%/30%。</small></div></div>
         <div class="create-row create-row-text"><span class="create-label">世界观<em>（非必填）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-worldview" maxlength="5000" placeholder="请输入世界观设定"></textarea><button class="ai-help" type="button" data-ai-field="worldview">✦ AI帮写</button></div><small class="field-hint"><span id="create-worldview-count">0</span>/5000</small></div></div>
         <div class="create-row create-row-text"><span class="create-label">金手指<em>（非必填）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-cheat" maxlength="5000" placeholder="请输入金手指设定"></textarea><button class="ai-help" type="button" data-ai-field="cheat">✦ AI帮写</button></div><small class="field-hint"><span id="create-cheat-count">0</span>/5000 · 常见金手指推荐：系统、重生、签到、模拟器</small></div></div>
         <div class="create-row create-row-text"><span class="create-label">主线剧情<em>（可选，向导会补全）</em></span><div class="create-control"><div class="create-textarea-wrap"><textarea id="create-main-plot" maxlength="20000" placeholder="请输入主线剧情"></textarea><button class="ai-help" type="button" data-ai-field="main_plot">✦ AI帮写</button></div><small class="field-hint"><span id="create-main-plot-count">0</span>/20000</small></div></div>

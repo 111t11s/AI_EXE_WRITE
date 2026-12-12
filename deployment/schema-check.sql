@@ -207,6 +207,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'novel_plot_beat' AS t, 'next_volume_foreshadow' AS c
     UNION ALL
+    SELECT 'novel_chapter' AS t, 'plot_beat_id' AS c
+    UNION ALL
     SELECT 'app_creation_entity' AS t, 'finalized_version' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c

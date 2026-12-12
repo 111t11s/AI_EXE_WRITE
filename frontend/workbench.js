@@ -66,6 +66,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   creationSeedDraft: null, creationSeedStep: 0, creationSeedOptions: [],
   creationSeedDirection: '', creationSeedOptionLoading: false,
   creationSeedEditing: false, creationSeedSaving: false, creationSeedSaveTimer: null,
+  creationSeedCandidates: [], creationSeedCandidateLoading: false,
   creationMode: 'seed', creationContinuation: null, creationContinuationOptions: [],
   creationContinuationLoading: false, creationContinuationSelected: -1,
   workshopWorldTemplates: [], workshopCharacterTemplates: [], workshopPlotTemplates: [],
@@ -5504,6 +5505,8 @@ async function openWorkshop() {
     };
     state.creationSeedStep = Math.max(0, Math.min(Number(draft.step) || 0, creationSeedSteps.length - 1));
     state.creationSeedOptions = [];
+    state.creationSeedCandidates = [];
+    state.creationSeedCandidateLoading = false;
     state.creationSeedDirection = draft.direction || '';
     state.creationSeedOptionLoading = false;
     state.creationSeedEditing = !plan.world_seed;
@@ -5710,6 +5713,33 @@ function creationSeedSummaryPanel() {
     }, 'secondary'))));
 }
 
+async function generateCreationSeedCandidates() {
+  const plan = state.creationPlan;
+  if (!plan || state.creationSeedCandidateLoading) return;
+  state.creationSeedCandidateLoading = true;
+  render();
+  try {
+    const data = await api(`/creation-plans/${plan.id}/world-seed/candidates`, {
+      method: 'POST', data: {instruction: state.creationSeedDirection.trim()},
+    });
+    state.creationSeedCandidates = data.candidates || [];
+    notify(`生成了 ${state.creationSeedCandidates.length} 个世界观候选。`);
+  } catch (error) {
+    notify(`候选生成失败：${error.message}`, 'error');
+  } finally {
+    state.creationSeedCandidateLoading = false;
+    render();
+  }
+}
+
+function applyCreationSeedCandidate(candidate) {
+  state.creationSeedDraft = {...(state.creationSeedDraft || {}), ...candidate};
+  state.creationSeedStep = creationSeedSteps.length - 1;
+  state.creationSeedOptions = [];
+  state.creationSeedCandidates = [];
+  render();
+}
+
 function creationSeedPanel() {
   const step = creationSeedStep();
   const index = creationSeedSteps.indexOf(step);
@@ -5745,14 +5775,23 @@ function creationSeedPanel() {
     element('div', {class: 'seed-direction'}, direction,
       button(state.creationSeedOptionLoading ? '正在生成…' : 'AI 生成 3—4 个选项',
         () => void generateSeedOptions(), 'secondary', state.creationSeedOptionLoading)),
-    generated.length ? stack(muted('AI 根据你的方向生成：'), element('div', {class: 'seed-presets seed-generated'}, ...generated)) : null));
+    generated.length ? stack(muted('AI 根据你的方向生成：'), element('div', {class: 'seed-presets seed-generated'}, ...generated)) : null,
+    state.creationSeedCandidates.length ? stack(
+      muted('模板融合候选（整份种子，点击应用）：'),
+      element('div', {class: 'seed-candidates'}, ...state.creationSeedCandidates.map((candidate, candidateIndex) =>
+        element('button', {type: 'button', class: 'seed-candidate', click: () => applyCreationSeedCandidate(candidate)},
+          element('strong', {}, `候选 ${candidateIndex + 1} · ${candidate.core_concept}`),
+          element('p', {}, candidate.summary),
+          element('div', {class: 'hero-meta'}, pill(candidate.era), pill(candidate.tone)))))) : null));
   return element('section', {class: 'seed-card'}, stack(
     element('header', {class: 'seed-card-head'}, progress,
       actions(button('保存草稿', () => void persistSeedDraft(true), 'secondary', state.creationSeedSaving))),
     body,
     element('footer', {class: 'seed-card-foot'},
       muted(`第 ${index + 1} / ${total} 张`),
-      actions(button('上一张', () => void previousCreationSeedStep(), 'secondary', index === 0 || state.busy),
+      actions(button(state.creationSeedCandidateLoading ? '正在生成候选…' : '融合模板生成 3 个候选',
+        () => void generateCreationSeedCandidates(), 'secondary', state.creationSeedCandidateLoading || state.busy),
+      button('上一张', () => void previousCreationSeedStep(), 'secondary', index === 0 || state.busy),
         button(index === total - 1 ? '保存并完成' : '完成并进入下一张', () => void nextCreationSeedStep(), 'primary', state.busy)))));
 }
 
@@ -5830,12 +5869,112 @@ async function deleteCreationEntity(entity) {
   }
 }
 
+async function generateCharacterCandidates() {
+  const plan = state.creationPlan;
+  if (!plan) return;
+  setBusy('正在生成角色候选…');
+  try {
+    const data = await post(`/creation-plans/${plan.id}/characters/candidates`, {
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    showCharacterCandidates(data.candidates || []);
+  } catch (error) {
+    notify(`角色候选生成失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
+function showCharacterCandidates(candidates) {
+  if (!candidates.length) { notify('没有生成角色候选。', 'error'); return; }
+  openAction({
+    title: `角色候选（${candidates.length}）`,
+    description: '勾选要入档的角色；已定稿角色不会被覆盖。入档后继续生成/校准角色自传与出场规划。',
+    submit: '保存选中角色',
+    fields: [],
+    wide: true,
+    extra: stack(...candidates.map((item, index) => element('label', {class: 'creation-card'},
+      element('div', {class: 'hero-meta'},
+        element('input', {type: 'checkbox', checked: true, 'data-character-candidate': String(index)}),
+        element('strong', {}, item.name),
+        item.role ? pill(item.role) : null,
+        item.faction ? pill(item.faction) : null),
+      item.motivation ? prose(`动机：${item.motivation}`) : null,
+      item.conflict ? prose(`冲突：${item.conflict}`) : null,
+      muted(`出场：第 ${item.debut_volume || 1} 卷 · 铺垫：${item.setup_volume ? `第 ${item.setup_volume} 卷` : '无'}`),
+      item.appearance_plan ? muted(`出场计划：${item.appearance_plan}`) : null,
+      item.autobiography ? muted(`自传：${item.autobiography.slice(0, 260)}…`) : null))),
+    send: async () => {
+      const selected = [];
+      document.querySelectorAll('[data-character-candidate]:checked').forEach(input => {
+        const item = candidates[Number(input.dataset.characterCandidate)];
+        if (item) selected.push(item);
+      });
+      if (!selected.length) throw new Error('请至少选择一个角色');
+      const result = await post(`/creation-plans/${state.creationPlan.id}/characters/commit`,
+        {characters: selected});
+      return {count: result.items?.length || selected.length};
+    },
+    success: receipt => `已保存 ${receipt.count} 个角色草稿。`,
+    after: async () => openWorkshop(),
+  });
+}
+
+async function generateFactionCandidates() {
+  const plan = state.creationPlan;
+  if (!plan) return;
+  setBusy('正在生成势力候选…');
+  try {
+    const data = await post(`/creation-plans/${plan.id}/factions/candidates`, {
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    showFactionCandidates(data.candidates || []);
+  } catch (error) {
+    notify(`势力候选生成失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+  }
+}
+
+function showFactionCandidates(candidates) {
+  if (!candidates.length) { notify('没有生成势力候选。', 'error'); return; }
+  openAction({
+    title: `势力候选（${candidates.length}）`,
+    description: '勾选要加入草稿的势力；已定稿势力不会被覆盖。后续仍可继续生成新候选。',
+    submit: '保存选中势力',
+    fields: [],
+    extra: stack(...candidates.map((item, index) => element('label', {class: 'creation-card'},
+      element('div', {class: 'hero-meta'},
+        element('input', {type: 'checkbox', checked: true, 'data-faction-candidate': String(index)}),
+        element('strong', {}, item.name),
+        item.goal ? pill('有目标') : null),
+      item.goal ? prose(`目标：${item.goal}`) : null,
+      item.history ? prose(`历史：${item.history}`) : null,
+      (item.hooks || []).length ? muted(`钩子：${item.hooks.join('；')}`) : null))),
+    send: async () => {
+      const selected = [];
+      document.querySelectorAll('[data-faction-candidate]:checked').forEach(input => {
+        const item = candidates[Number(input.dataset.factionCandidate)];
+        if (item) selected.push(item);
+      });
+      if (!selected.length) throw new Error('请至少选择一个势力');
+      const result = await post(`/creation-plans/${state.creationPlan.id}/factions/commit`,
+        {factions: selected});
+      return {count: result.items?.length || selected.length};
+    },
+    success: receipt => `已保存 ${receipt.count} 个势力草稿。`,
+    after: async () => openWorkshop(),
+  });
+}
+
 function startCreationEntities(kind) {
   const plan = state.creationPlan;
   if (kind === 'character' && !state.creationFactions.length) {
     notify('请先生成或保存至少一个势力草稿。', 'error');
     return;
   }
+  if (kind === 'faction') { void generateFactionCandidates(); return; }
+  if (kind === 'character') { void generateCharacterCandidates(); return; }
   openAction({
     title: kind === 'faction' ? '生成势力草稿' : '生成角色自传',
     description: kind === 'faction'
@@ -5917,6 +6056,12 @@ function creationEntityPanel(kind) {
       entity.draft.faction ? pill(entity.draft.faction) : null),
     entity.draft.goal ? prose(`目标：${entity.draft.goal}`) : null,
     entity.draft.history ? prose(`历史：${entity.draft.history}`) : null,
+    kind === 'character' && (entity.draft.debut_volume || entity.draft.setup_volume)
+      ? muted(`出场：第 ${entity.draft.debut_volume || 1} 卷 · 铺垫：${entity.draft.setup_volume ? `第 ${entity.draft.setup_volume} 卷开始` : '不提前铺垫'}`) : null,
+    kind === 'character' && entity.draft.appearance_plan
+      ? prose(`出场计划：${entity.draft.appearance_plan}`) : null,
+    kind === 'character' && entity.draft.foreshadow_plan
+      ? prose(`铺垫计划：${entity.draft.foreshadow_plan}`) : null,
     kind === 'character' && entity.draft.autobiography
       ? prose(`自传：${entity.draft.autobiography.slice(0, 240)}${entity.draft.autobiography.length > 240 ? '…' : ''}`) : null,
     (entity.draft.hooks || []).length ? muted(`钩子：${entity.draft.hooks.join('；')}`) : null,
@@ -6014,7 +6159,25 @@ function creationAllocationPanel() {
   const volumes = allocation?.volumes || [];
   const lockedFactions = state.creationFactions.filter(item => item.locked).length;
   const lockedCharacters = state.creationCharacters.filter(item => item.locked).length;
-  const canAllocate = lockedFactions > 0 && lockedCharacters > 0;
+  const rawRatio = String(state.creationPlan?.volume_ratio || state.project?.volume_ratio || '').replace(/\D/g, '');
+  const total = Number(state.creationPlan?.total_word_count || state.project?.target_word_count || 0);
+  const weights = [...rawRatio].map(Number);
+  const budgetVolumes = weights.length ? weights.map((weight, index) => {
+    const sum = weights.reduce((left, right) => left + right, 0);
+    const words = sum ? Math.round(total * weight / sum) : 0;
+    return {number: index + 1, words, chapters: words ? Math.max(1, Math.round(words / 3000)) : 0};
+  }) : [];
+  const appearanceErrors = state.creationCharacters.filter(item => item.locked).flatMap(item => {
+    const draft = item.draft || {};
+    const debut = Number(draft.debut_volume || 1);
+    const setup = Number(draft.setup_volume || 0);
+    const limit = Math.max(1, budgetVolumes.length);
+    const errors = [];
+    if (budgetVolumes.length && debut > limit) errors.push(`${item.name} 出场卷 ${debut} 超出 ${limit} 卷`);
+    if (setup && debut && setup >= debut) errors.push(`${item.name} 铺垫卷 ${setup} 不早于出场卷 ${debut}`);
+    return errors;
+  });
+  const canAllocate = lockedFactions > 0 && lockedCharacters > 0 && !appearanceErrors.length;
   const cards = volumes.map(volume => element('article', {class: 'creation-card'}, stack(
     element('div', {class: 'hero-meta'}, element('strong', {}, `第 ${volume.volume_number} 卷 · ${volume.title || ''}`),
       pill(`${Number(volume.word_budget || 0).toLocaleString()} 字`),
@@ -6031,6 +6194,11 @@ function creationAllocationPanel() {
     actions(button('生成本卷大纲', () => void startCreationVolumeOutline(volume), 'primary')))));
   return panel(`剧情分配（${volumes.length} 卷）`, stack(
     muted(`已定稿：势力 ${lockedFactions} 个、角色 ${lockedCharacters} 个。分配只使用定稿实体；生成后可在下一阶段写入大纲简报。`),
+    budgetVolumes.length ? stack(muted('按当前比例与总字数预估：'),
+      element('div', {class: 'hero-meta'}, ...budgetVolumes.map(item =>
+        pill(`第 ${item.number} 卷 ${item.words.toLocaleString()} 字 / 约 ${item.chapters} 章`)))) : null,
+    appearanceErrors.length ? stack(panel('角色出场/铺垫校验', stack(
+      ...appearanceErrors.map(error => muted(`· ${error}`))))) : null,
     allocation?.summary ? prose(`总览：${allocation.summary}`) : null,
     actions(button(allocation ? '重新生成分配' : '生成剧情分配', startCreationAllocation,
       'primary', !canAllocate),
@@ -8420,7 +8588,8 @@ function renderCreateWorkTags(kind) {
 function createWorkDraft() {
   return {
     planning_type: state.novelPlan?.id || 'medium',
-    target_word_count: Number(state.novelPlan?.target) || 0,
+    target_word_count: Number($('create-target-word-count')?.value) || Number(state.novelPlan?.target) || 0,
+    volume_ratio: $('create-volume-ratio')?.value.trim() || '',
     audience: document.querySelector('input[name=create-audience]:checked')?.value || 'neutral',
     genres: [...createWorkTagState.genres],
     tags: [...createWorkTagState.tags],
@@ -8646,6 +8815,8 @@ function openCreateWorkDialog(plan = null) {
     $(id).value = '';
   }
   $('create-chapters').value = String(prefs.typical_chapters || (activePlan?.id === 'short' ? 20 : 50));
+  $('create-target-word-count').value = String(activePlan?.target || '');
+  $('create-volume-ratio').value = '';
   $('create-work-error').hidden = true;
   $('create-work-submit').disabled = false;
   $('create-work-submit').textContent = '创建并进入向导';
@@ -8714,6 +8885,7 @@ async function submitCreateWork(event) {
       target_length: payload.planning_type === 'short' ? '短篇'
         : payload.planning_type === 'long' ? '长篇' : '中长篇',
       target_word_count: payload.target_word_count || 0,
+      volume_ratio: payload.volume_ratio || '',
       premise: payload.synopsis || payload.main_plot || payload.requirements || '',
       protagonist_goal: String(payload.requirements || '待在世界观向导中确定').slice(0, 500),
       protagonist_mode: payload.audience === 'female' ? 'single_female'

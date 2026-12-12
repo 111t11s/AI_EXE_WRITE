@@ -380,6 +380,7 @@ class OutlineDraft(Generated):
 class ChapterPlan(Generated):
     title: Title
     summary: Detail
+    plot_beat_id: int | None = Field(default=None, ge=1)
     # 规划阶段定下的开篇与钩子形态：写作照着写，符合度核对与体检按它检查。
     opening_type: str = Field(default="scene", max_length=32)
     hook_type: str = Field(default="unfinished", max_length=32)
@@ -1119,6 +1120,10 @@ class CreationWorldSeed(BaseModel):
     summary: str = Field(min_length=10, max_length=1000)
 
 
+class CreationWorldSeedList(Generated):
+    seeds: list[CreationWorldSeed] = Field(min_length=3, max_length=3)
+
+
 class CreationPlanReceipt(BaseModel):
     id: int
     project_id: int
@@ -1173,6 +1178,10 @@ class CreationCharacterDraft(Generated):
     """角色自传草稿：只写会进剧情的部分，不写完整履历。"""
 
     name: str = Field(min_length=1, max_length=80)
+    debut_volume: int = Field(default=1, ge=1, le=20)
+    setup_volume: int = Field(default=0, ge=0, le=20)
+    appearance_plan: str = Field(default="", max_length=800)
+    foreshadow_plan: str = Field(default="", max_length=800)
     role: str = Field(min_length=1, max_length=80)
     gender: str = Field(default="", max_length=20)
     age: str = Field(default="", max_length=40)

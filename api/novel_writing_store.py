@@ -263,6 +263,20 @@ def clean_chapter_summary(summary: str) -> str:
     return "\n".join(lines).strip()
 
 
+def plot_budget_problem(connection, volume) -> str | None:
+    """剧情节点总预算不得超过本卷目标的 110%。"""
+    budget = int(volume.get("target_word_max") or volume.get("target_word_min") or 0)
+    if not budget:
+        return None
+    rows = connection.execute(select(
+        tables["novel_plot_beat"].c.title, tables["novel_plot_beat"].c.target_words).where(
+        tables["novel_plot_beat"].c.volume_id == volume["id"])).mappings().all()
+    total = sum(int(row["target_words"] or 0) for row in rows)
+    if total and total > round(budget * 1.1):
+        return f"剧情节点总预算 {total} 字超过本卷目标 {budget} 字的 110%（上限 {round(budget * 1.1)}）"
+    return None
+
+
 def plan_snapshot(connection, project_id: int, volume_id: int):
     """读取规划需要的分卷、角色与伏笔快照。"""
     volume = get_row(connection, tables["novel_outline_volume"], volume_id)
@@ -272,14 +286,20 @@ def plan_snapshot(connection, project_id: int, volume_id: int):
     foreshadows = {row["id"]: row for row in connection.execute(select(foreshadow_table).where(
         foreshadow_table.c.project_id == project_id,
         foreshadow_table.c.status.notin_(("abandoned",)))).mappings()}
-    return volume, valid_character_ids, foreshadows
+    valid_beat_ids = {int(value) for value in connection.scalars(select(
+        tables["novel_plot_beat"].c.id).where(
+        tables["novel_plot_beat"].c.volume_id == volume_id))}
+    return volume, valid_character_ids, foreshadows, valid_beat_ids
 
 
-def validate_plan_item(item, foreshadows) -> None:
+def validate_plan_item(item, foreshadows, valid_beat_ids=None) -> None:
     """单章规划的引用校验：伏笔必须真实存在，否则由调用方决定重试还是跳过。"""
     for foreshadow_id in [*item.foreshadow_ids, *item.consume_foreshadow_ids]:
         if int(foreshadow_id) not in foreshadows:
             raise HTTPException(502, f"章节规划引用了不存在的伏笔 {foreshadow_id}")
+    beat_id = getattr(item, "plot_beat_id", None)
+    if beat_id is not None and valid_beat_ids is not None and int(beat_id) not in valid_beat_ids:
+        raise HTTPException(502, f"章节规划引用的剧情节点 {beat_id} 不属于当前卷")
 
 
 def insert_plan_item(connection, project_id: int, volume_id: int, volume, number: int, item,
@@ -350,10 +370,12 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
     project = tables["novel_project"]
     with transaction(engine) as connection:
         get_row(connection, project, project_id, lock=True)
-        volume, valid_character_ids, foreshadows = plan_snapshot(connection, project_id, volume_id)
+        volume, valid_character_ids, foreshadows, valid_beat_ids = plan_snapshot(connection, project_id, volume_id)
+        problem = plot_budget_problem(connection, volume)
+        if problem:
+            raise HTTPException(409, problem)
         for item in artifact.chapters:
-            # 角色分配不做硬校验，交给后续一致性核对；只保留项目内真实存在的角色 ID。
-            validate_plan_item(item, foreshadows)
+            validate_plan_item(item, foreshadows, valid_beat_ids)
         taken = connection.scalar(select(tables["novel_chapter"].c.id).where(
             tables["novel_chapter"].c.project_id == project_id,
             tables["novel_chapter"].c.chapter_number.between(start, start + len(artifact.chapters) - 1),
@@ -375,8 +397,11 @@ def save_planned_chapter(engine, project_id: int, volume_id: int, number: int, i
     project = tables["novel_project"]
     with transaction(engine) as connection:
         get_row(connection, project, project_id, lock=True)
-        volume, valid_character_ids, foreshadows = plan_snapshot(connection, project_id, volume_id)
-        validate_plan_item(item, foreshadows)
+        volume, valid_character_ids, foreshadows, valid_beat_ids = plan_snapshot(connection, project_id, volume_id)
+        problem = plot_budget_problem(connection, volume)
+        if problem:
+            raise HTTPException(409, problem)
+        validate_plan_item(item, foreshadows, valid_beat_ids)
         linked_ids = set()
         entry = insert_plan_item(connection, project_id, volume_id, volume, number, item,
                                  valid_character_ids, foreshadows, linked_ids)
