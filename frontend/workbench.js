@@ -4908,7 +4908,7 @@ function worldTemplateCreateView() {
     element('div', {class: 'template-create-topbar'},
       element('div', {class: 'template-create-heading'}, element('h2', {}, '新增世界观模板')),
       actions(!worldChatMessages.some(message => message.role === 'user')
-          ? button('开始通用分析', () => void startWorldTemplateAnalysis(), 'primary', worldTemplateBusy || !worldChatName)
+          ? button('开始通用分析', () => void startWorldTemplateAnalysis(), 'primary', worldTemplateBusy)
           : null,
         button('返回模板库', () => { worldTemplateCreating = false; render(); }, 'secondary'),
         button('清空重来', () => { worldChatMessages = []; worldChatDraft = null; startWorldTemplateChat(); }, 'secondary'))),
@@ -5189,7 +5189,7 @@ function factionTemplateCreateView() {
     element('div', {class: 'template-create-topbar'},
       element('div', {class: 'template-create-heading'}, element('h2', {}, '新增势力模板')),
       actions(!factionChatMessages.some(message => message.role === 'user')
-          ? button('开始通用分析', () => void startFactionTemplateAnalysis(), 'primary', factionTemplateBusy || !factionChatName)
+          ? button('开始通用分析', () => void startFactionTemplateAnalysis(), 'primary', factionTemplateBusy)
           : null,
         button('返回模板库', () => { factionTemplateCreating = false; render(); }, 'secondary'),
         button('清空重来', () => { factionChatMessages = []; factionChatDraft = null; startFactionTemplateChat(); }, 'secondary'))),
@@ -9283,7 +9283,7 @@ function preferencesDialog() {
 
 
 const newNovelDraft = {
-  title: '', genre: '', styles: '', tags: '', audience: 'neutral', perspective: 'third',
+  title: '', genre: '', styles: '', tags: [], audience: 'neutral', perspective: 'third',
   words: '1000000', ratio: '343', requirements: '', worldNotes: '', characterNotes: '',
   outlineNotes: '', plotNotes: '', outlineMode: 'guided',
 };
@@ -9297,7 +9297,7 @@ async function openNewNovelWorkbench() {
   newNovelDraft.title = '';
   newNovelDraft.genre = (prefs.genres || [])[0] || '';
   newNovelDraft.styles = (prefs.styles || []).slice(0, 2).join('、');
-  newNovelDraft.tags = '';
+  newNovelDraft.tags = [];
   newNovelDraft.audience = 'neutral';
   newNovelDraft.perspective = 'third';
   newNovelDraft.words = '1000000';
@@ -9467,11 +9467,21 @@ function openNewNovelTemplatePicker(kind) {
 }
 
 function newNovelGoStage(next) {
-  const basicDone = Boolean(newNovelDraft.title.trim() && newNovelDraft.genre.trim() && newNovelDraft.styles.trim());
+  const missing = [];
+  if (!newNovelDraft.title.trim()) missing.push('作品名称');
+  if (!newNovelDraft.genre.trim()) missing.push('小说题材');
+  if (!newNovelDraft.styles.trim()) missing.push('文风');
+  const basicDone = missing.length === 0;
   if (next > 1 && !basicDone) {
-    notify('请先补齐作品名称、题材和文风。', 'error');
+    notify(`请先补齐：${missing.join('、')}`, 'error');
     newNovelStage = 1;
     render();
+    requestAnimationFrame(() => {
+      const scroller = document.querySelectorAll('.new-novel-grid .new-novel-scroll')[1];
+      if (scroller) scroller.scrollTop = 0;
+      const title = document.querySelector('input[placeholder*="星星点灯"]');
+      if (title) title.focus();
+    });
     return;
   }
   if (next > newNovelStage && newNovelStage > 1) {
@@ -9502,15 +9512,28 @@ function ensureNewNovelStageChat(key) {
   });
 }
 
+function scrollNewNovelChatToBottom(pageScroll = 0) {
+  requestAnimationFrame(() => {
+    const workspace = document.querySelector('.workspace');
+    if (workspace) workspace.scrollTop = pageScroll;
+    const scrollers = document.querySelectorAll('.new-novel-grid .new-novel-scroll');
+    if (scrollers[1]) scrollers[1].scrollTop = scrollers[1].scrollHeight;
+    const messages = document.querySelector('.new-novel-chat-messages');
+    if (messages) messages.scrollTop = messages.scrollHeight;
+  });
+}
+
 async function sendNewNovelStageChat() {
   const key = newNovelChatStageKey();
   const content = newNovelChatDraft.trim();
   if (!key || !content || newNovelChatBusy) return;
   ensureNewNovelStageChat(key);
+  const pageScroll = document.querySelector('.workspace')?.scrollTop || 0;
   newNovelChat[key].push({role: 'user', content});
   newNovelChatDraft = '';
   newNovelChatBusy = true;
   render();
+  scrollNewNovelChatToBottom(pageScroll);
   try {
     const data = await post('/novel-assistant/stage-chat', {
       stage: key,
@@ -9528,6 +9551,7 @@ async function sendNewNovelStageChat() {
   } finally {
     newNovelChatBusy = false;
     render();
+    scrollNewNovelChatToBottom(pageScroll);
   }
 }
 
@@ -9605,6 +9629,26 @@ function newNovelView() {
     area.addEventListener('input', () => { newNovelDraft[key] = area.value; });
     return area;
   };
+  const selectInput = (key, options) => {
+    const values = [...new Set([...(newNovelDraft[key] ? [newNovelDraft[key]] : []), ...options])];
+    const select = element('select', {}, ...values.map(value =>
+      element('option', {value, selected: newNovelDraft[key] === value}, value)));
+    if (!newNovelDraft[key]) newNovelDraft[key] = select.value;
+    select.addEventListener('change', () => { newNovelDraft[key] = select.value; });
+    return select;
+  };
+  const tagsBox = (() => {
+    const options = ['升级流', '群像', '悬疑', '种田', '无敌流', '复仇', '日常', '权谋'];
+    return element('div', {class: 'new-novel-tag-options'},
+      ...options.map(value => {
+        const box = element('input', {type: 'checkbox', checked: newNovelDraft.tags.includes(value)});
+        box.addEventListener('change', () => {
+          if (box.checked && !newNovelDraft.tags.includes(value)) newNovelDraft.tags.push(value);
+          if (!box.checked) newNovelDraft.tags = newNovelDraft.tags.filter(item => item !== value);
+        });
+        return element('label', {class: 'new-novel-tag-option'}, box, element('span', {}, value));
+      }));
+  })();
   const audience = element('div', {class: 'new-novel-radio'},
     ...[['male', '男频'], ['female', '女频'], ['neutral', '无性别偏向']].map(([value, label]) => {
       const input = element('input', {type: 'radio', name: 'new-novel-audience', value,
@@ -9643,9 +9687,9 @@ function newNovelView() {
   const basics = stack(
     newNovelField('作品名称', textInput('title', '例如：星星点灯', 120)),
     newNovelField('核心受众', audience),
-    newNovelField('小说题材', textInput('genre', '例如：东方玄幻、都市异能', 80), '多个题材用「、」分隔'),
-    newNovelField('文风', textInput('styles', '例如：平实自然、冷峻克制', 120)),
-    newNovelField('标签', textInput('tags', '例如：升级流、群像、悬疑', 120)),
+    newNovelField('小说题材', selectInput('genre', ['东方玄幻', '都市异能', '科幻', '历史', '仙侠', '悬疑', '其他'])),
+    newNovelField('文风', selectInput('styles', ['平实自然', '冷峻克制', '轻松幽默', '热血爽快', '细腻治愈', '悬疑紧张'])),
+    newNovelField('标签', tagsBox),
     element('div', {class: 'new-novel-two'},
       newNovelField('写作视角', perspective),
       newNovelField('全书字数', words)),
@@ -9768,7 +9812,7 @@ async function createNovelFromWorkbench() {
       target_length: targetLength,
       target_word_count: words,
       volume_ratio: newNovelDraft.ratio,
-      premise: [newNovelDraft.requirements.trim(), newNovelDraft.tags.trim() ? `标签：${newNovelDraft.tags.trim()}` : '']
+      premise: [newNovelDraft.requirements.trim(), newNovelDraft.tags.length ? `标签：${newNovelDraft.tags.join('、')}` : '']
         .filter(Boolean).join('\n').slice(0, 5000),
       protagonist_goal: '待在世界观向导中确定',
       protagonist_mode: newNovelDraft.audience === 'female' ? 'single_female'
