@@ -282,7 +282,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
 | 规划快照 | `app_outline_ledger`（按项目+卷号保存规划时抽取的台账 JSON，用于回看"这版大纲基于哪些事实"） |
 | 规划草稿 | `app_outline_plan_draft`（按项目+卷号保存方向/骨架/需求单/简报的中间状态，供任务式规划保存与续做） |
-| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
+| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`、`genre` 出处作品类型）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
 | 剧情模板 | `app_plot_template`（账号级剧情结构模板，保存完整剧情/开头模板/过渡模板/副本探索模板、发起/推进/结局/分析/节点 JSON） |
 | 世界观模板 | `app_world_template`（账号级世界规则模板，保存核心概念/时代/规则/力量代价/分析） |
 | 势力模板 | `app_faction_template`（账号级势力结构模板，保存类型/目标/资源/结构/历史/敌友/冲突） |

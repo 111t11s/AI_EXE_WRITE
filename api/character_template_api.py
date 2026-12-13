@@ -32,8 +32,9 @@ class CharacterTemplateShareRequest(BaseModel):
 @router.get("", summary="列出已收藏的角色模板")
 async def list_character_templates(account: CurrentAccount, engine: Database,
                                    query: str = Query(default="", max_length=100),
+                                   genre: str = Query(default="", max_length=40),
                                    limit: int = Query(default=100, ge=1, le=200)):
-    items = await run_in_threadpool(template_db.list_templates, engine, account.id, query, limit)
+    items = await run_in_threadpool(template_db.list_templates, engine, account.id, query, limit, genre)
     return {"items": items}
 
 

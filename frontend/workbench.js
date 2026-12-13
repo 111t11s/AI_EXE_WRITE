@@ -3059,6 +3059,11 @@ function overview() {
 
 function renderToplineAction() {
   const slot = $('topline-action');
+  if (state.screen === 'templates') {
+    slot.hidden = false;
+    slot.replaceChildren(characterTemplateStats());
+    return;
+  }
   // 批量生成属于整本书的操作，放在顶部工具条，不挤进单章的操作行。
   const onChapters = state.screen === 'project' && state.tab === 'chapters';
   const batch = onChapters
@@ -3885,8 +3890,9 @@ let characterTemplateGenre = '';
 let characterTemplateAnalyzing = false;
 let characterTemplateAnalyzed = false;
 let characterTemplateCreating = false;
-let characterTemplateSharedFilter = 'all';
-let characterTemplateCategoryFilter = 'all';
+let characterTemplateSharedFilter = new Set();
+let characterTemplateCategoryFilter = new Set();
+let characterTemplateGenreFilter = new Set();
 let characterTemplatePage = 1;
 let characterTemplateExpanded = '';
 let characterTemplateSelectedId = null;
@@ -3960,20 +3966,33 @@ function characterTemplateResultsPanel() {
     actions(button('保存选中模板', () => void saveSelectedCharacterTemplates(), 'primary'))));
 }
 
+function characterTemplateMultiFilter(label, options, selected) {
+  const count = selected.size;
+  const details = element('details', {class: 'character-multi-filter'},
+    element('summary', {}, `${label}${count ? ` · ${count}` : ' · 全部'}`),
+    element('div', {class: 'character-multi-filter-menu'},
+      ...options.map(([value, text]) => {
+        const box = element('input', {type: 'checkbox', checked: selected.has(value)});
+        box.addEventListener('change', () => {
+          if (box.checked) selected.add(value);
+          else selected.delete(value);
+          characterTemplatePage = 1;
+          characterTemplateSelectedId = null;
+          render();
+        });
+        return element('label', {class: 'character-multi-filter-option'}, box, element('span', {}, text));
+      }),
+      button('清空', () => { selected.clear(); characterTemplatePage = 1; render(); }, 'secondary')));
+  return details;
+}
+
 function characterTemplateFilters() {
-  const chip = (value, label, current, apply) => element('button', {type: 'button',
-    class: `template-filter${value === current ? ' active' : ''}`,
-    'aria-pressed': String(value === current),
-    click: () => { apply(value); characterTemplatePage = 1; characterTemplateSelectedId = null; render(); }}, label);
+  const categories = [...new Set(characterTemplateSaved.map(item => item.category || '其他'))];
+  const genres = [...new Set(characterTemplateSaved.map(item => item.genre || '未分类'))];
   return element('div', {class: 'template-filters'},
-    element('div', {class: 'template-filter-group'}, muted('共享'),
-      chip('all', '全部', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; }),
-      chip('shared', '共享', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; }),
-      chip('private', '非共享', characterTemplateSharedFilter, value => { characterTemplateSharedFilter = value; })),
-    element('div', {class: 'template-filter-group'}, muted('类型'),
-      chip('all', '全部', characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }),
-      ...characterTemplateCategories.map(category =>
-        chip(category, category, characterTemplateCategoryFilter, value => { characterTemplateCategoryFilter = value; }))));
+    characterTemplateMultiFilter('共享', [['shared', '共享'], ['private', '非共享']], characterTemplateSharedFilter),
+    characterTemplateMultiFilter('角色类型', categories.map(value => [value, value]), characterTemplateCategoryFilter),
+    characterTemplateMultiFilter('作品类型', genres.map(value => [value, value]), characterTemplateGenreFilter));
 }
 
 function characterTemplateListCard(item, selected) {
@@ -4025,13 +4044,13 @@ function characterKitCard(item) {
   return element('button', {type: 'button', class: `character-kit-card tone-${tone}`,
     click: () => { characterTemplateDetailId = item.id; render(); }},
   element('div', {class: 'character-kit-card-top'},
-    element('span', {class: 'character-kit-category'}, category),
+    element('span', {class: 'character-kit-category'},
+      item.source ? `${item.source.startsWith('《') ? item.source : `《${item.source}》`}:${category}` : category),
     item.is_shared ? element('span', {class: 'character-kit-shared'}, '共享') : null),
   element('h3', {}, item.name),
-  item.source ? element('p', {class: 'character-kit-source'}, item.source) : null,
-  element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'),
-  element('div', {class: 'character-kit-tags'},
-    ...(item.traits || []).slice(0, 4).map(trait => element('span', {}, trait))));
+  element('div', {class: `character-kit-tags${(item.traits || []).length > 4 ? ' has-more' : ''}`},
+    ...(item.traits || []).slice(0, 4).map(trait => element('span', {}, trait))),
+  element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'));
 }
 
 function characterKitDetail(item) {
@@ -4054,6 +4073,7 @@ function characterKitDetail(item) {
         element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
           change: () => void toggleCharacterTemplateShared(item)}), '共享给全账号')
         : muted('来自其他账号的共享模板')),
+    element('section', {}, element('h3', {}, '作品类型'), muted(item.genre || '未分类')),
     element('section', {}, element('h3', {}, '分类'), muted(item.category || '其他')),
   ];
   return element('div', {class: 'character-kit-detail'},
@@ -4075,13 +4095,29 @@ function characterKitDetail(item) {
         element('aside', {class: 'character-kit-aside'}, ...asideSections.filter(Boolean)))));
 }
 
+function characterTemplateStats() {
+  const sharedCount = characterTemplateSaved.filter(item => item.is_shared).length;
+  const categoryCount = new Set(characterTemplateSaved.map(item => item.category || '其他')).size;
+  const genreCount = new Set(characterTemplateSaved.map(item => item.genre || '未分类')).size;
+  return element('div', {class: 'character-kit-stats'},
+    element('div', {}, element('strong', {}, String(characterTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
+    element('div', {}, element('strong', {}, String(sharedCount).padStart(2, '0')), element('span', {}, '全账号共享')),
+    element('div', {}, element('strong', {}, String(categoryCount).padStart(2, '0')), element('span', {}, '角色分类')),
+    element('div', {}, element('strong', {}, String(genreCount).padStart(2, '0')), element('span', {}, '作品类型')));
+}
+
 function characterTemplateSavedPanel() {
   const filtered = characterTemplateSaved.filter(item => {
-    if (characterTemplateSharedFilter === 'shared' && !item.is_shared) return false;
-    if (characterTemplateSharedFilter === 'private' && item.is_shared) return false;
-    if (characterTemplateCategoryFilter !== 'all' && (item.category || '其他') !== characterTemplateCategoryFilter) return false;
+    if (characterTemplateSharedFilter.size) {
+      const sharing = item.is_shared ? 'shared' : 'private';
+      if (!characterTemplateSharedFilter.has(sharing)) return false;
+    }
+    if (characterTemplateCategoryFilter.size &&
+        !characterTemplateCategoryFilter.has(item.category || '其他')) return false;
+    if (characterTemplateGenreFilter.size &&
+        !characterTemplateGenreFilter.has(item.genre || '未分类')) return false;
     const search = characterTemplateSearch.trim().toLowerCase();
-    return !search || [item.name, item.source, item.summary, ...(item.traits || [])]
+    return !search || [item.name, item.source, item.genre, item.summary, ...(item.traits || [])]
       .some(value => String(value || '').toLowerCase().includes(search));
   });
   const detail = filtered.find(item => item.id === characterTemplateDetailId);
@@ -4096,22 +4132,21 @@ function characterTemplateSavedPanel() {
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
     value: characterTemplateSearch, placeholder: '搜索角色、来源或性格标签'});
   search.addEventListener('change', () => { characterTemplateSearch = search.value; characterTemplatePage = 1; render(); });
-  return element('div', {class: 'character-kit'},
-    panel('角色模板库', stack(
-      element('div', {class: 'character-kit-stats'},
-        element('div', {}, element('strong', {}, String(characterTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
-        element('div', {}, element('strong', {}, String(sharedCount).padStart(2, '0')), element('span', {}, '全账号共享')),
-        element('div', {}, element('strong', {}, String(categoryCount).padStart(2, '0')), element('span', {}, '角色分类'))),
-      search,
-      characterTemplateFilters(),
-      rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(characterKitCard))
-        : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
-      pages > 1 ? element('div', {class: 'template-pager'},
-        button('上一页', () => { characterTemplatePage -= 1; render(); }, 'secondary', characterTemplatePage <= 1),
-        muted(`第 ${characterTemplatePage} / ${pages} 页`),
-        button('下一页', () => { characterTemplatePage += 1; render(); }, 'secondary', characterTemplatePage >= pages)) : null),
-      `已保存 ${filtered.length} 张`,
-      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))));
+  const genreCount = new Set(characterTemplateSaved.map(item => item.genre || '未分类')).size;
+  const head = element('div', {class: 'character-kit-head'},
+    element('div', {class: 'character-kit-head-top'},
+      element('div', {}, element('h2', {}, '角色模板库'), muted(`已保存 ${characterTemplateSaved.length} 张`)),
+      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))),
+    search,
+    characterTemplateFilters());
+
+  return element('section', {class: 'panel character-kit'}, head,
+    rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(characterKitCard))
+      : muted(characterTemplateSaved.length ? '没有符合筛选条件的模板。' : '模板库还是空的。点右上角「新增角色模板」开始分析。'),
+    pages > 1 ? element('div', {class: 'template-pager'},
+      button('上一页', () => { characterTemplatePage -= 1; render(); }, 'secondary', characterTemplatePage <= 1),
+      muted(`第 ${characterTemplatePage} / ${pages} 页`),
+      button('下一页', () => { characterTemplatePage += 1; render(); }, 'secondary', characterTemplatePage >= pages)) : null,);
 }
 
 function characterTemplateCreatePanel() {

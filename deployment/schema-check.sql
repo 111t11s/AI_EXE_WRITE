@@ -191,6 +191,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'analysis' AS c
     UNION ALL
+    SELECT 'app_character_template' AS t, 'genre' AS c
+    UNION ALL
     SELECT 'app_character_template' AS t, 'category' AS c
     UNION ALL
     SELECT 'app_plot_template' AS t, 'nodes' AS c

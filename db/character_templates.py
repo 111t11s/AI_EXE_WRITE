@@ -22,6 +22,7 @@ character_template = Table(
            nullable=False, index=True),
     Column("name", String(160), nullable=False),
     Column("source", String(200), nullable=False, default=""),
+    Column("genre", String(40), nullable=False, default=""),
     Column("category", String(20), nullable=False, default="其他"),
     Column("archetype", String(80), nullable=False, default=""),
     Column("summary", Text, nullable=False, default=""),
@@ -67,7 +68,7 @@ def _category(category, archetype, name) -> str:
 def _row(row) -> dict:
     return {
         "id": row["id"], "name": row["name"], "source": row["source"],
-        "category": row["category"],
+        "genre": row["genre"], "category": row["category"],
         "archetype": row["archetype"], "summary": row["summary"],
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
@@ -84,15 +85,19 @@ def _normalize_key(*values) -> str:
     return re.sub(r"[\s\W_]+", "", text)
 
 
-def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
+def list_templates(engine, account_id: int, query: str = "", limit: int = 100,
+                   genre: str = "") -> list[dict]:
     statement = select(character_template).where(or_(
         character_template.c.account_id == account_id,
         character_template.c.is_shared.is_(True)))
     query = (query or "").strip()
+    if genre.strip():
+        statement = statement.where(character_template.c.genre == genre.strip())
     if query:
         like = f"%{query}%"
         statement = statement.where(character_template.c.name.like(like) |
                                     character_template.c.source.like(like) |
+                                    character_template.c.genre.like(like) |
                                     character_template.c.archetype.like(like))
     statement = statement.order_by(character_template.c.created_at.desc(),
                                    character_template.c.id.desc()).limit(max(1, min(int(limit), 200)))
@@ -115,6 +120,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 continue
             key = _normalize_key(name, source)
             values = {
+                "genre": str(item.get("genre") or "").strip()[:40],
                 "category": _category(item.get("category"), item.get("archetype"), name),
                 "archetype": str(item.get("archetype") or "").strip()[:80],
                 "summary": str(item.get("summary") or "").strip(),

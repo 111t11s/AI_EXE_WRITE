@@ -655,6 +655,7 @@ class CharacterTemplateDraft(Generated):
 
     name: Annotated[str, Field(min_length=1, max_length=160)]
     source: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=40)
     category: str = Field(default="其他", max_length=20)
     archetype: str = Field(default="", max_length=80)
     summary: Annotated[str, Field(min_length=1, max_length=800)]
