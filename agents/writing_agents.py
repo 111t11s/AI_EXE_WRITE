@@ -23,7 +23,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply, CreationAllocation, CreationCalibration, CreationSeedOptionList,
+    CreationDiscussionReply, StageConstruction, CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -357,13 +357,26 @@ CREATION_CHARACTERS = WritingRole(
     "输出 CreationCharacterDraftList JSON。",
     CreationCharacterDraftList, (),
 )
+CREATION_STAGE_SUMMARY = WritingRole(
+    "新建小说·阶段构造总结",
+    "用户已经通过 context.messages 完成 context.stage 阶段的确认对话。"
+    "请把对话中已经确认或可以合理落地的内容，总结成这本书该阶段的正式构造，"
+    "不再给新选项、不再提问、不要重复寒暄。context.title、context.genre、context.styles、"
+    "context.selected_names 是作品与模板背景。summary 写 300—600 字的阶段构造结论，"
+    "key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、剧情节点等按阶段取舍）。"
+    "输出 StageConstruction JSON。",
+    StageConstruction, (),
+    )
+
 CREATION_STAGE_CHAT = WritingRole(
     "新建小说·阶段确认助手",
     "用户正在新建小说，进入 context.stage 阶段。书名 context.title、题材 context.genre、文风 context.styles，"
     "已选参考模板 context.selected_names，context.messages 是完整对话。"
-    "你要和用户反复确认这一阶段怎么落地：先复述你理解的关键选择，再指出一个具体风险或取舍，"
-    "最后只问一个最需要用户决定的问题；每次回复 200—400 字，不要催用户进入下一阶段，"
-    "也不要在用户未确认前替用户做最终决定。世界阶段聚焦规则/力量代价/势力生态；"
+    "你要和用户反复确认这一阶段怎么落地：不要只总结后再把问题问回来。"
+    "每次回复必须先给出 2—3 个明确、可执行的候选方案，用「选项1：…」「选项2：…」「选项3：…」编号，"
+    "每个选项写清具体设定与代价/影响；最后只问用户选哪一个或怎么组合。"
+    "每次回复 200—400 字，不要催用户进入下一阶段，也不要在用户未确认前替用户做最终决定。"
+    "世界阶段聚焦规则/力量代价/势力生态；"
     "角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
     "输出 CreationDiscussionReply JSON。",
     CreationDiscussionReply, (),

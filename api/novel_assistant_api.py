@@ -97,6 +97,25 @@ async def stage_chat(request: StageChatRequest, user: CurrentAccount):
     return {"reply": result.reply, "questions": result.questions}
 
 
+@router.post("/stage-summary", summary="把阶段确认对话总结为构造")
+async def stage_summary(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    labels = {"world": "世界观构造", "character": "角色构造", "plot": "剧情拆分"}
+    context = {
+        "stage": labels[request.stage],
+        "title": request.title,
+        "genre": request.genre,
+        "styles": request.styles,
+        "selected_names": request.selected_names,
+        "messages": [message.model_dump() for message in request.messages],
+    }
+    result = await generate(agents.CREATION_STAGE_SUMMARY, context, WritingInput(model=request.model))
+    return {"summary": result.summary, "key_points": result.key_points}
+
+
 @router.post("/creation-suggest", summary="为新作品表单字段提供 AI 帮写内容")
 async def creation_suggest(request: CreationSuggestRequest, user: CurrentAccount):
     from api.novel_writing_api import generate

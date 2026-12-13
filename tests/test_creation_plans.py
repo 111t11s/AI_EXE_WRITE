@@ -10,7 +10,7 @@ from api import novel_writing_api as writing_api
 from api.novel_tables import tables
 from api.creation_allocation import allocation_brief, allocation_coverage_errors
 
-from api.writing_schemas import (CreationDiscussionReply, CreationCharacterDraft, CreationCharacterDraftList,
+from api.writing_schemas import (StageConstruction, CreationDiscussionReply, CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
                                  CreationSeedOptionList, CreationContinuationOption, CreationWorldSeedList,
@@ -874,3 +874,15 @@ def test_novel_stage_chat_returns_reply(novel, monkeypatch):
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert "灵脉" in response.json()["reply"]
+
+
+def test_novel_stage_summary_returns_construction(novel, monkeypatch):
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: StageConstruction(
+        summary="灵脉使用会失去记忆，势力围绕灵脉井形成脆弱停战。", key_points=["代价：失去记忆", "势力：三方牵制"]))
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/stage-summary",
+        json={"stage": "world", "title": "星星点灯", "genre": "东方玄幻", "styles": "平实自然",
+              "selected_names": [], "messages": [{"role": "user", "content": "先定代价"}]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert "记忆" in response.json()["summary"]

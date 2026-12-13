@@ -1396,7 +1396,8 @@ hr,.details details{border-color:var(--line)}
 .new-novel-grid > .panel:first-child{padding:16px 13px}
 .new-novel-grid > .panel:first-child .panel-head{margin-bottom:10px}
 .new-novel-grid > .panel:last-child{padding:16px 14px}
-.new-novel-scroll{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow-y:auto;padding:2px 4px 4px 0}
+.new-novel-scroll{display:flex;flex-direction:column;gap:12px;flex:1;min-height:0;overflow-y:auto;padding:2px 4px 4px 0;scrollbar-width:none}
+.new-novel-scroll::-webkit-scrollbar{display:none}
 .new-novel-field{display:grid;gap:6px}
 .new-novel-label{font-size:.76rem;font-weight:700;color:#6e6255}
 .new-novel-two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -1407,7 +1408,7 @@ hr,.details details{border-color:var(--line)}
 .new-novel-template-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .new-novel-template-item{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:8px;padding:7px 9px;border:1px solid #e2d9c8;border-radius:8px;background:#fdfaf3;font-size:.8rem}
 .new-novel-template-item small{color:#8a8378;font-size:.68rem;max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.new-novel-create-bar{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid #e5dccb;background:#fbfaf5;padding:9px 0 2px;margin-top:auto}
+.new-novel-create-bar{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;border-top:1px solid #e5dccb;background:#fbfaf5;padding:9px 0 2px;margin-top:8px}
 .new-novel-create-bar>.muted{margin:0 auto 0 0;font-size:.68rem;line-height:1.4;max-width:55%}
 .new-novel-create-bar .actions{gap:6px}
 .new-novel-create-bar .button{width:auto;min-height:34px;padding:6px 16px;font-size:.78rem;border-radius:8px}
@@ -1485,11 +1486,11 @@ hr,.details details{border-color:var(--line)}
 .template-picker-nodes .muted{margin:0;font-size:.72rem;line-height:1.45}
 @media(max-width:760px){.dialog.template-picker-dialog{width:calc(100% - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:16px}.template-picker-layout{grid-template-columns:1fr;overflow-y:auto}.template-picker-left,.template-picker-detail{min-height:240px}}
 
-.new-novel-chat{display:flex;flex-direction:column;gap:6px;border:1px solid #e2d9c8;border-radius:10px;background:#fbf7ee;padding:8px}
+.new-novel-chat{display:flex;flex:1;flex-direction:column;gap:6px;border:1px solid #e2d9c8;border-radius:10px;background:#fbf7ee;padding:8px;min-height:220px}
 .new-novel-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .new-novel-chat-head strong{font-size:.8rem}
 .new-novel-chat-head .muted{margin:0;font-size:.68rem}
-.new-novel-chat-messages{display:flex;flex-direction:column;gap:5px;max-height:180px;overflow-y:auto;padding-right:3px}
+.new-novel-chat-messages{display:flex;flex:1;flex-direction:column;gap:5px;min-height:100px;max-height:none;overflow-y:auto;padding-right:3px}
 .new-novel-chat-message{max-width:88%;padding:7px 9px;border-radius:9px;background:#fffdf8;border:1px solid #e5dccb}
 .new-novel-chat-message.user{align-self:flex-end;background:#eef3e8;border-color:#d4dfc8}
 .new-novel-chat-message span{display:block;font-size:.62rem;color:#8a8378;margin-bottom:2px}
@@ -1534,3 +1535,24 @@ hr,.details details{border-color:var(--line)}
 .new-novel-tag-option{display:inline-flex;align-items:center;gap:5px;border:1px solid #e2d9c8;border-radius:999px;background:#fdfaf3;padding:4px 9px;font-size:.72rem;color:#5e564b;cursor:pointer}
 .new-novel-tag-option:has(input:checked){border-color:#9db39f;background:#eef3e8;color:#31513a}
 .new-novel-tag-option input{margin:0;accent-color:#3f7a5c}
+
+.new-novel-stage-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 0 8px;border-bottom:1px solid #e5dccb}
+.new-novel-stage-bar-copy{display:grid;gap:1px;min-width:0}
+.new-novel-stage-bar-copy .eyebrow{margin:0}
+.new-novel-stage-bar-copy h3{margin:0;font-family:var(--serif);font-size:1.15rem}
+.new-novel-stage-pick{display:flex;align-items:center;gap:10px;min-width:0}
+.new-novel-stage-pick .muted{margin:0;font-size:.68rem;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:760px){.new-novel-stage-bar{align-items:flex-start;flex-direction:column}.new-novel-stage-pick{width:100%;justify-content:space-between}}
+
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack{display:flex;height:100%;flex:none;flex-direction:column;min-height:0}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.new-novel-chat{flex:1;min-height:220px}
+
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack{display:flex;flex:1;flex-direction:column;min-height:0}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack>.new-novel-chat{flex:1;min-height:220px}
+
+.new-novel-chat-summary{display:grid;gap:4px;border:1px solid #cfdcc7;border-left:3px solid #4f7a5b;border-radius:8px;background:#f1f6ec;padding:8px 10px;max-height:150px;overflow-y:auto}
+.new-novel-chat-summary strong{font-size:.72rem;color:#31513a}
+.new-novel-chat-summary .prose{margin:0;font-size:.72rem;line-height:1.5}
+.new-novel-chat-summary .muted{margin:0;font-size:.68rem}
+.new-novel-chat-head .actions{flex:none}
+.new-novel-chat-head .button{min-height:30px;padding:4px 10px;font-size:.7rem}

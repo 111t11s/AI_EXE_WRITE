@@ -9311,9 +9311,13 @@ async function openNewNovelWorkbench() {
   newNovelStage = 1;
   newNovelCompleted.clear();
   for (const kind of ['world', 'character', 'plot']) newNovelSelected[kind].clear();
-  for (const key of ['world', 'character', 'plot']) newNovelChat[key] = [];
+  for (const key of ['world', 'character', 'plot']) {
+    newNovelChat[key] = [];
+    delete newNovelStageSummaries[key];
+  }
   newNovelChatDraft = '';
   newNovelChatBusy = false;
+  newNovelSummaryBusy = false;
   newNovelTemplates = {world: [], character: [], plot: []};
   newNovelLoading = true;
   render();
@@ -9368,8 +9372,24 @@ function newNovelTemplatePicker(kind, title) {
   return element('div', {class: 'new-novel-picker-row'},
     element('div', {class: 'new-novel-picker-copy'},
       element('strong', {}, title),
-      muted(names.length ? `已选：${names.join('、')}` : (items.length ? `共 ${items.length} 个，可多选` : '暂无模板'))),
+      muted(names.length ? `已选：${names.join('、')}` : (items.length ? `共 ${items.length} 个，可多选；不选则按问询生成` : '暂无模板'))),
     button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary'));
+}
+
+function newNovelTemplateButton(kind, title) {
+  const items = newNovelTemplates[kind] || [];
+  const names = items.filter(item => newNovelSelected[kind].has(String(item.id))).map(item => item.name);
+  return element('div', {class: 'new-novel-stage-pick'},
+    muted(names.length ? `已选：${names.join('、')}` : `共 ${items.length} 个 · 可多选 · 不选按问询生成`),
+    button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary'));
+}
+
+function newNovelStageBar(number, title, picker) {
+  return element('div', {class: 'new-novel-stage-bar'},
+    element('div', {class: 'new-novel-stage-bar-copy'},
+      element('p', {class: 'eyebrow'}, `阶段 ${number} / 5`),
+      element('h3', {}, title)),
+    picker);
 }
 
 function openNewNovelTemplatePicker(kind) {
@@ -9492,8 +9512,10 @@ function newNovelGoStage(next) {
 }
 
 const newNovelChat = {world: [], character: [], plot: []};
+const newNovelStageSummaries = {};
 let newNovelChatDraft = '';
 let newNovelChatBusy = false;
+let newNovelSummaryBusy = false;
 
 function newNovelChatStageKey() {
   return newNovelStage === 2 ? 'world' : newNovelStage === 3 ? 'character' : newNovelStage === 5 ? 'plot' : '';
@@ -9505,10 +9527,15 @@ function ensureNewNovelStageChat(key) {
   const names = [...newNovelSelected[key]]
     .map(value => (newNovelTemplates[key] || []).find(item => String(item.id) === value))
     .filter(Boolean).map(item => item.name);
+  const choices = {
+    world: ['选项1：规则优先——先定力量体系、代价与禁忌，再让势力围绕规则生长。', '选项2：势力优先——先定三股互相牵制的势力，再让规则服务于冲突。', '选项3：代价优先——先定使用力量必须失去什么，用代价反推世界结构。'],
+    character: ['选项1：单主角核心——所有关系围绕主角的目标与代价展开。', '选项2：双主角对照——用两个立场相反的主角互相逼出选择。', '选项3：群像推进——用三到五个角色的利益冲突推动主线。'],
+    plot: ['选项1：强冲突推进——每卷用一次不可逆的代价升级冲突。', '选项2：悬疑拆解——用信息差和伏笔逐层揭开真相。', '选项3：群像博弈——用多方势力的目标碰撞制造剧情节点。'],
+  }[key] || [];
   newNovelChat[key].push({
     role: 'assistant',
     content: `我们先确认${label}。${names.length ? `参考模板：${names.join('、')}。` : '当前没有选模板，可以完全按这本书重新设计。'}`
-      + '你更想先定哪一块？我会按你的回答继续拆，确认后再进入下一阶段。',
+      + `${choices.join('')}你选 1、2 还是 3？也可以直接说你的组合。`,
   });
 }
 
@@ -9530,6 +9557,8 @@ async function sendNewNovelStageChat() {
   ensureNewNovelStageChat(key);
   const pageScroll = document.querySelector('.workspace')?.scrollTop || 0;
   newNovelChat[key].push({role: 'user', content});
+  delete newNovelStageSummaries[key];
+  newNovelCompleted.delete(newNovelStage);
   newNovelChatDraft = '';
   newNovelChatBusy = true;
   render();
@@ -9555,18 +9584,58 @@ async function sendNewNovelStageChat() {
   }
 }
 
+async function confirmNewNovelStage() {
+  const key = newNovelChatStageKey();
+  if (!key || newNovelSummaryBusy) return;
+  const messages = newNovelChat[key];
+  if (!messages.some(message => message.role === 'user')) {
+    notify('先和助手确认一轮，再生成构造。', 'error');
+    return;
+  }
+  newNovelSummaryBusy = true;
+  render();
+  try {
+    const data = await post('/novel-assistant/stage-summary', {
+      stage: key,
+      title: newNovelDraft.title,
+      genre: newNovelDraft.genre,
+      styles: newNovelDraft.styles,
+      selected_names: [...newNovelSelected[key]].map(value =>
+        (newNovelTemplates[key] || []).find(item => String(item.id) === value)).filter(Boolean).map(item => item.name),
+      messages,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    });
+    newNovelStageSummaries[key] = data;
+    newNovelCompleted.add(newNovelStage);
+    notify('本阶段构造已生成。');
+  } catch (error) {
+    notify(`构造生成失败：${error.message}`, 'error');
+  } finally {
+    newNovelSummaryBusy = false;
+    render();
+    scrollNewNovelChatToBottom(document.querySelector('.workspace')?.scrollTop || 0);
+  }
+}
+
 function newNovelChatBlock(key, label) {
   ensureNewNovelStageChat(key);
   const messages = newNovelChat[key];
   const hasUser = messages.some(message => message.role === 'user');
+  const summary = newNovelStageSummaries[key];
   const input = element('textarea', {rows: 2, maxlength: 2000, value: newNovelChatDraft,
-    placeholder: '继续补充或追问；确认一轮后才能进入下一阶段'});
+    placeholder: '继续补充或追问；确认一轮后生成构造'});
   input.addEventListener('input', () => { newNovelChatDraft = input.value; });
   const send = button(newNovelChatBusy ? '正在回复…' : '发送', sendNewNovelStageChat, 'primary', newNovelChatBusy);
   return element('div', {class: 'new-novel-chat'},
     element('div', {class: 'new-novel-chat-head'},
-      element('strong', {}, `${label} · 确认对话`),
-      muted(hasUser ? '已开始确认，可以继续追问或直接进入下一阶段。' : '先和助手确认一轮，再进入下一阶段。')),
+      element('div', {}, element('strong', {}, `${label} · 确认对话`),
+        muted(hasUser ? '可以继续追问，或确认生成构造。' : '先和助手确认一轮，再生成构造。')),
+      actions(button(summary ? '重新生成构造' : '确认并生成构造',
+        () => void confirmNewNovelStage(), 'primary', !hasUser || newNovelChatBusy || newNovelSummaryBusy))),
+    summary ? element('div', {class: 'new-novel-chat-summary'},
+      element('strong', {}, '已生成阶段构造'),
+      prose(summary.summary),
+      ...(summary.key_points || []).map(point => muted(`· ${point}`))) : null,
     element('div', {class: 'new-novel-chat-messages'},
       ...messages.map(message => element('div', {class: `new-novel-chat-message ${message.role}`},
         element('span', {}, message.role === 'user' ? '你' : '创作助手'), prose(message.content)))),
@@ -9590,18 +9659,21 @@ function openNewNovelStageDetail(id) {
       ['字数', `${totalWords.toLocaleString()} 字`], ['分卷比例', newNovelDraft.ratio],
       ['补充要求', newNovelDraft.requirements || '无']);
   } else if (id === 2) {
-    rows.push(['世界观模板', selectedNames('world').join('、') || '未选择（完全由问询生成）'],
-      ['补充要求', newNovelDraft.worldNotes || '无']);
+    rows.push(['世界观模板', selectedNames('world').join('、') || '未选择'],
+      ['构造总结', newNovelStageSummaries.world?.summary || '未生成'],
+      ['关键点', (newNovelStageSummaries.world?.key_points || []).join('；') || '未生成']);
   } else if (id === 3) {
     rows.push(['角色模板', selectedNames('character').join('、') || '未选择'],
-      ['补充要求', newNovelDraft.characterNotes || '无']);
+      ['构造总结', newNovelStageSummaries.character?.summary || '未生成'],
+      ['关键点', (newNovelStageSummaries.character?.key_points || []).join('；') || '未生成']);
   } else if (id === 4) {
     rows.push(['大纲策略', {guided: '按模板与问询引导', free: '尽量自由生成', strict: '严格按模板结构'}[newNovelDraft.outlineMode] || '引导'],
       ['分卷预算', weights.map((weight, index) => `第${index + 1}卷 ${Math.round(totalWords * weight / weightSum).toLocaleString()} 字`).join('；')],
       ['补充要求', newNovelDraft.outlineNotes || '无']);
   } else {
     rows.push(['剧情模板', selectedNames('plot').join('、') || '未选择'],
-      ['拆分要求', newNovelDraft.plotNotes || '无']);
+      ['构造总结', newNovelStageSummaries.plot?.summary || '未生成'],
+      ['关键点', (newNovelStageSummaries.plot?.key_points || []).join('；') || '未生成']);
   }
   openAction({
     title: `${stage[1]} · 阶段详情`,
@@ -9704,27 +9776,23 @@ function newNovelView() {
     }
     if (newNovelStage === 2) {
       return stack(
-        muted('选择要参考的世界观模板；不选则创建后完全由世界观问询生成。'),
-        newNovelTemplatePicker('world', '世界观模板'),
-        newNovelField('世界观补充要求', areaInput('worldNotes', '例如：力量必须有记忆代价、势力之间保持脆弱停战', 4)),
+        newNovelStageBar(2, '世界观构造', newNovelTemplateButton('world', '世界观模板')),
         newNovelChatBlock('world', '世界观构造'),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(1), 'secondary')),
-          !newNovelChat.world.some(message => message.role === 'user') ? muted('先和助手确认一轮，再进入角色构造。') : null,
-          button('确认并进入角色构造', () => newNovelGoStage(3), 'primary',
-            !newNovelChat.world.some(message => message.role === 'user'))));
+          !newNovelStageSummaries.world ? muted('先在对话里点「确认并生成构造」，再进入角色构造。') : null,
+          button('进入角色构造', () => newNovelGoStage(3), 'primary',
+            !newNovelStageSummaries.world)));
     }
     if (newNovelStage === 3) {
       return stack(
-        muted('选择角色模板作为结构参考；主角与核心配角仍会按本书世界观重新生成。'),
-        newNovelTemplatePicker('character', '角色模板'),
-        newNovelField('角色补充要求', areaInput('characterNotes', '例如：双主角、反派必须有可理解的立场', 4)),
+        newNovelStageBar(3, '角色构造', newNovelTemplateButton('character', '角色模板')),
         newNovelChatBlock('character', '角色构造'),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
-          !newNovelChat.character.some(message => message.role === 'user') ? muted('先和助手确认一轮，再进入大纲构造。') : null,
-          button('确认并进入大纲构造', () => newNovelGoStage(4), 'primary',
-            !newNovelChat.character.some(message => message.role === 'user'))));
+          !newNovelStageSummaries.character ? muted('先在对话里点「确认并生成构造」，再进入大纲构造。') : null,
+          button('进入大纲构造', () => newNovelGoStage(4), 'primary',
+            !newNovelStageSummaries.character)));
     }
     if (newNovelStage === 4) {
       return stack(
@@ -9741,21 +9809,19 @@ function newNovelView() {
           button('下一步：剧情拆分', () => newNovelGoStage(5), 'primary')));
     }
     return stack(
-      muted('选择剧情模板；创建后会先进入世界观种子，再进入剧情节点拆分。'),
-      newNovelTemplatePicker('plot', '剧情模板'),
-      newNovelField('剧情拆分要求', areaInput('plotNotes', '例如：每卷 6—8 个剧情节点，节点必须有代价和下一卷伏笔', 4)),
+      newNovelStageBar(5, '剧情拆分', newNovelTemplateButton('plot', '剧情模板')),
       newNovelChatBlock('plot', '剧情拆分'),
       element('div', {class: 'new-novel-create-bar'},
         actions(button('上一步', () => newNovelGoStage(4), 'secondary')),
-        !newNovelChat.plot.some(message => message.role === 'user') ? muted('先和助手确认一轮，再创建作品。') : null,
+        !newNovelStageSummaries.plot ? muted('先在对话里点「确认并生成构造」，再创建作品。') : null,
         button('创建并进入世界观向导', createNovelFromWorkbench, 'primary',
-          !newNovelChat.plot.some(message => message.role === 'user'))));
+          !newNovelStageSummaries.plot)));
   };
 
   const stageDone = id => newNovelStageDone(id, basicDone);
 
   const left = panel('阶段进度', element('div', {class: 'new-novel-scroll'}, stack(
-    muted('按顺序完成五个阶段；模板与补充要求都可以留空。'),
+    muted('按顺序完成五个阶段；模板可以留空，确认对话后再继续。'),
     element('div', {class: 'new-novel-stages'}, ...NEW_NOVEL_STAGES.map(([id, title, desc]) => {
       const done = stageDone(id);
       return element('button', {type: 'button', class: `new-novel-stage-row${id === newNovelStage ? ' current' : ''}${done ? ' done' : ''}`,
@@ -9768,7 +9834,7 @@ function newNovelView() {
   )));
 
   const center = panel('工作空间', element('div', {class: 'new-novel-scroll'}, stack(
-    element('div', {class: 'new-novel-stage-title'},
+    [2, 3, 5].includes(newNovelStage) ? null : element('div', {class: 'new-novel-stage-title'},
       element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 5`),
       element('h3', {}, NEW_NOVEL_STAGES.find(([id]) => id === newNovelStage)?.[1])),
     stageWorkspace()

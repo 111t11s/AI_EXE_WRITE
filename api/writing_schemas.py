@@ -1231,6 +1231,13 @@ class CreationMessageRequest(WritingInput):
     message: str = Field(min_length=1, max_length=4000)
 
 
+class StageConstruction(Generated):
+    """确认对话后落下的阶段构造：只保留可执行结论，不再提问。"""
+
+    summary: str = Field(min_length=20, max_length=4000)
+    key_points: list[str] = Field(default_factory=list, max_length=8)
+
+
 class CreationDiscussionReply(Generated):
     reply: str = Field(min_length=1, max_length=3000)
     questions: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=3)
