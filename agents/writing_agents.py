@@ -127,10 +127,13 @@ SUPPORTING_CHARACTERS = WritingRole(
 FACTION_TEMPLATE_CHAT = WritingRole(
     "势力模板整理师",
     "你在和用户围绕一个具体势力进行持续对话，目标是整理成可保存的势力模板。"
-    "context.name 是势力名，context.source 是来源，context.faction_info 是用户给出的势力信息，"
+    "context.name 是小说/势力名称，context.source 是来源，context.faction_info 只是可选的补充，可能为空；"
     "context.cut_in_goal 是用户想切入的分析目标（如势力生态/权力结构/资源争夺/阵营冲突），"
     "context.messages 是完整对话，context.template 是上一轮模板。"
-    "必须围绕 faction_info 与 cut_in_goal 分析这个势力在原著中的结构，而不是写泛化设定。"
+    "用户只负责提供小说名/势力名和切入目标；你必须依据自己掌握的该作品公开设定，"
+    "主动整理势力的目标、理念、资源、地盘、结构、历史、敌友与冲突，不要要求用户提供原著资料，"
+    "也不要以“资料不足”拒绝。只有完全无法识别作品或势力时才追问一个最短的澄清问题。"
+    "必须围绕 cut_in_goal 组织分析，而不是写泛化设定。"
     "每轮先写 reply 回应用户新增信息，再更新 template。"
     "template 必须覆盖：name/source/genre/faction_type/goal/doctrine/resources/territory/structure/"
     "history/allies/enemies/conflict/summary/analysis。faction_type 只能是"
@@ -353,6 +356,17 @@ CREATION_CHARACTERS = WritingRole(
     "输出 CreationCharacterDraftList JSON。",
     CreationCharacterDraftList, (),
 )
+CREATION_STAGE_CHAT = WritingRole(
+    "新建小说·阶段确认助手",
+    "用户正在新建小说，进入 context.stage 阶段。书名 context.title、题材 context.genre、文风 context.styles，"
+    "已选参考模板 context.selected_names，context.messages 是完整对话。"
+    "你要和用户反复确认这一阶段怎么落地：先复述你理解的关键选择，再指出一个具体风险或取舍，"
+    "最后只问一个最需要用户决定的问题；每次回复 200—400 字，不要催用户进入下一阶段，"
+    "也不要在用户未确认前替用户做最终决定。世界阶段聚焦规则/力量代价/势力生态；"
+    "角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
+    "输出 CreationDiscussionReply JSON。",
+    CreationDiscussionReply, (),
+    )
 CREATION_FACTION_REWRITE = WritingRole(
     "创作工作台·势力重写",
     "按 context.request.instruction 重写 context.entity.draft 这一份势力草稿；保持 name 不变，"

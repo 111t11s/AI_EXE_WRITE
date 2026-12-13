@@ -62,6 +62,41 @@ class CreationSuggestRequest(BaseModel):
     model: str | None = Field(default=None, max_length=40)
 
 
+class StageChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class StageChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    stage: Literal["world", "character", "plot"]
+    title: str = Field(default="", max_length=160)
+    genre: str = Field(default="", max_length=200)
+    styles: str = Field(default="", max_length=200)
+    selected_names: list[str] = Field(default_factory=list, max_length=30)
+    messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
+    model: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/stage-chat", summary="新建小说阶段确认对话")
+async def stage_chat(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    labels = {"world": "世界观构造", "character": "角色构造", "plot": "剧情拆分"}
+    context = {
+        "stage": labels[request.stage],
+        "title": request.title,
+        "genre": request.genre,
+        "styles": request.styles,
+        "selected_names": request.selected_names,
+        "messages": [message.model_dump() for message in request.messages],
+    }
+    result = await generate(agents.CREATION_STAGE_CHAT, context, WritingInput(model=request.model))
+    return {"reply": result.reply, "questions": result.questions}
+
+
 @router.post("/creation-suggest", summary="为新作品表单字段提供 AI 帮写内容")
 async def creation_suggest(request: CreationSuggestRequest, user: CurrentAccount):
     from api.novel_writing_api import generate

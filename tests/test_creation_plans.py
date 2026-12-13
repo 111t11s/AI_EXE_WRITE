@@ -10,7 +10,7 @@ from api import novel_writing_api as writing_api
 from api.novel_tables import tables
 from api.creation_allocation import allocation_brief, allocation_coverage_errors
 
-from api.writing_schemas import (CreationCharacterDraft, CreationCharacterDraftList,
+from api.writing_schemas import (CreationDiscussionReply, CreationCharacterDraft, CreationCharacterDraftList,
                                  CreationFactionDraft, CreationFactionDraftList, CreationWorldSeed,
                                  CreationDiscussionReply, CreationAllocation, CreationVolumePlan, CreationCharacterArc, CreationFactionGoal,
                                  CreationSeedOptionList, CreationContinuationOption, CreationWorldSeedList,
@@ -862,3 +862,15 @@ def test_character_appearance_validation():
     errors = character_appearance_errors(broken, 3)
     assert any("超出" in error for error in errors)
     assert any("不早于" in error for error in errors)
+
+
+def test_novel_stage_chat_returns_reply(novel, monkeypatch):
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationDiscussionReply(
+        reply="先定力量代价：每次使用灵脉都会失去一段记忆。", questions=["代价由谁承担？"]))
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/stage-chat",
+        json={"stage": "world", "title": "星星点灯", "genre": "东方玄幻", "styles": "平实自然",
+              "selected_names": [], "messages": [{"role": "user", "content": "先定力量代价"}]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert "灵脉" in response.json()["reply"]
