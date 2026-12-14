@@ -568,7 +568,7 @@ CREATE TABLE IF NOT EXISTS app_character_template (
     name VARCHAR(160) NOT NULL COMMENT '角色名或原型名',
     source VARCHAR(200) NOT NULL DEFAULT '' COMMENT '来源作品',
   genre VARCHAR(40) NOT NULL DEFAULT '' COMMENT '出处作品类型',
-  category VARCHAR(20) NOT NULL DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/其他',
+  category VARCHAR(20) NOT NULL DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/角色魅力/其他',
     archetype VARCHAR(80) NOT NULL DEFAULT '' COMMENT '原型类型',
     summary TEXT NOT NULL COMMENT '模板简介',
     traits TEXT NOT NULL COMMENT '性格与行为特征 JSON',

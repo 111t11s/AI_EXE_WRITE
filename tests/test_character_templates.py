@@ -150,3 +150,22 @@ def test_character_template_normalizes_same_name_and_source(novel):
     assert merged["created"] == 0 and merged["updated"] == 1
     assert len([item for item in merged["items"] if item["name"] == "归一角色"]) == 1
     assert next(item for item in merged["items"] if item["name"] == "归一角色")["summary"] == "新角度合并后的第二版。"
+
+
+def test_character_template_supports_charm_category(novel):
+    from agents import writing_agents as agents
+    from db.character_templates import _category
+
+    assert "角色魅力" in agents.CHARACTER_TEMPLATE_ANALYST.task
+    assert "角色魅力" in agents.CHARACTER_TEMPLATE_CHAT.task
+    assert _category("角色魅力", "主角", "某人") == "角色魅力"
+    assert _category("", "魅力型角色", "某人") == "角色魅力"
+
+    headers = novel["headers"]["writer"]
+    candidate = CharacterTemplateDraft(
+        name="魅力角色", source="测试书", category="角色魅力",
+        summary="主要魅力来自反差与行动力。").model_dump()
+    saved = novel["client"].post("/api/v1/character-templates",
+                                 json={"templates": [candidate]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["items"][0]["category"] == "角色魅力"

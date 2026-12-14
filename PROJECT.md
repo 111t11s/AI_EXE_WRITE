@@ -165,7 +165,7 @@ FastAPI app (main.py)
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建小说五阶段确认对话（`stage-chat`/`stage-summary`，同步模型调用）、草稿（`GET/POST /novel-assistant/drafts`、`GET/PUT/DELETE /novel-assistant/drafts/{id}`）、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
-| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：`/character-templates/chat` 持续对话并由 `CHARACTER_TEMPLATE_CHAT` 实时更新人物总结，`/character-templates/analyze` 单次分析；六卡分页、共享/分类筛选、保存、扩展更新、共享、删除 |
+| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：`/character-templates/chat` 持续对话并由 `CHARACTER_TEMPLATE_CHAT` 实时更新人物总结，`/character-templates/analyze` 单次分析；六卡分页、共享/分类筛选（角色类型固定列出主角/反派/女主/配角/角色魅力/其他，另并入已有数据中的分类）、保存、扩展更新、共享、删除 |
 | `/plot-templates` | `plot_template_api` | 剧情模板库：按作品/关键剧情分析发起、推进、结局与多节点分布，列表、保存、删除 |
 | `/world-templates` | `world_template_api` | 世界观模板库：对话整理世界规则、力量代价、地理与限制，列表、保存、删除 |
 | `/faction-templates` | `faction_template_api` | 势力模板库：对话整理势力目标/理念/资源/结构/历史/敌友/冲突，列表、保存、删除 |
@@ -296,7 +296,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
 | 规划快照 | `app_outline_ledger`（按项目+卷号保存规划时抽取的台账 JSON，用于回看"这版大纲基于哪些事实"） |
 | 规划草稿 | `app_outline_plan_draft`（按项目+卷号保存方向/骨架/需求单/简报的中间状态，供任务式规划保存与续做） |
-| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`、`genre` 出处作品类型）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
+| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`、`genre` 出处作品类型；`category` 取 主角/反派/女主/配角/角色魅力/其他）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
 | 剧情模板 | `app_plot_template`（账号级剧情结构模板，保存完整剧情/开头模板/过渡模板/副本探索模板、发起/推进/结局/分析/节点 JSON） |
 | 世界观模板 | `app_world_template`（账号级世界规则模板，保存核心概念/时代/规则/力量代价/分析） |
 | 势力模板 | `app_faction_template`（账号级势力结构模板，保存类型/目标/资源/结构/历史/敌友/冲突） |

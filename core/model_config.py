@@ -46,7 +46,7 @@ class ModelConfig:
                 "base_url": base_url,
                 "model_name": "deepseek-v4-pro",
                 "api_key": api_key,
-                "main_model": False,
+                "main_model": True,
             },
         }
 
@@ -59,7 +59,7 @@ class ModelConfig:
                 "base_url": base_url,
                 "model_name": "gpt-6-luna",
                 "api_key": api_key,
-                "main_model": True,
+                "main_model": False,
             },
             "GPT_6_SOL": {
                 "label": "GPT 6 Sol",

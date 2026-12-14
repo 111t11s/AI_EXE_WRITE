@@ -51,7 +51,7 @@ def _load_list(value):
 
 def _category(category, archetype, name) -> str:
     value = str(category or "").strip()
-    if value in {"主角", "反派", "女主", "配角", "其他"}:
+    if value in {"主角", "反派", "女主", "配角", "角色魅力", "其他"}:
         return value
     text = f"{archetype or ''} {name or ''}"
     if any(word in text for word in ("反派", "对手", "宿敌")):
@@ -62,6 +62,8 @@ def _category(category, archetype, name) -> str:
         return "主角"
     if any(word in text for word in ("配角", "盟友", "导师", "同伴")):
         return "配角"
+    if any(word in text for word in ("魅力", "记忆点")):
+        return "角色魅力"
     return "其他"
 
 

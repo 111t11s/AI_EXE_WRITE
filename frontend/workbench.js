@@ -3921,7 +3921,7 @@ let characterTemplateChatBusy = false;
 let characterTemplateEditingId = null;
 let characterTemplateLatestReply = '';
 const characterTemplatePageSize = 6;
-const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
+const characterTemplateCategories = ['主角', '反派', '女主', '配角', '角色魅力', '其他'];
 
 function characterTemplateAnalysis(item) {
   const analysis = String(item.analysis || '').trim();
@@ -4004,7 +4004,8 @@ function characterTemplateMultiFilter(label, options, selected) {
 }
 
 function characterTemplateFilters() {
-  const categories = [...new Set(characterTemplateSaved.map(item => item.category || '其他'))];
+  const categories = [...new Set([...characterTemplateCategories,
+    ...characterTemplateSaved.map(item => item.category || '其他')])];
   const genres = [...new Set(characterTemplateSaved.map(item => item.genre || '未分类'))];
   return element('div', {class: 'template-filters'},
     characterTemplateMultiFilter('共享', [['shared', '共享'], ['private', '非共享']], characterTemplateSharedFilter),
