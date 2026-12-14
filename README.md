@@ -417,3 +417,7 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 角色模板详情新增「角色魅力」字段（与「记忆点」分开）：新增 `app_character_template.charm`，角色分析/对话整理智能体输出 `charm`，人物详情、卡片展开与右侧实时总结均展示该字段，扩展编辑时保留；同时撤销上一轮把「角色魅力」加入角色类型分类的改动（角色类型仍为主角/反派/女主/配角/其他，已写入该分类的模板在迁移时回退为「其他」）。部署前老库执行 `deployment/character-template-charm.sql`（或 `python -m db.migrate_character_template_charm`）。角色模板库读取失败时不再把页面显示成“已保存 0 张”，而是保留错误提示和「重试读取」按钮。版本串 `character-charm-detail-20261214`。
 
 角色/剧情模板库分析改走任务中心并自动保存：新增 `POST /api/v1/character-templates/analyze/tasks`、`/analyze/batch/tasks`、`/{id}/extend/tasks` 与 `POST /api/v1/plot-templates/analyze/tasks`、`/analyze/batch/tasks`；任务中心新增「模板」分类，分析与扩展任务完成后自动写入对应模板库（同名同来源更新），批量任务逐条拆子任务、单条失败不影响其他条；角色「扩展角色」对话仍即时回复，点「提交扩展」在任务中心重新分析并更新当前模板；角色/剧情库均支持多行列表批量发起（每行一条、字段用｜分隔）。版本串 `template-task-analysis-20261214`。
+
+角色模板关键字段上限扩充到 2500 字：`summary`、`motivation`、`conflict`、`arc`、`appeal`、`charm`、`analysis` 的输出校验上限统一提高到 2500 字，角色分析与对话整理提示词同步要求信息足够时充分展开（其中 summary、charm、analysis 可写足到 1500—2500 字）。前端无变化，版本串沿用 `template-task-analysis-20261214`。
+
+任务进度页最终结果改为弹窗展示：不再在页面内展开结果，点击左侧「最终结果」打开固定高度、内部滚动的结果弹窗；批量结果列表（角色/剧情批量分析、批量消痕、体检修复）按每页 5 条分页，任务失败时自动打开结果弹窗显示恢复建议。版本串 `task-result-dialog-20261214`。

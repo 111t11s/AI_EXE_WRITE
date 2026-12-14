@@ -658,16 +658,16 @@ class CharacterTemplateDraft(Generated):
     genre: str = Field(default="", max_length=40)
     category: str = Field(default="其他", max_length=20)
     archetype: str = Field(default="", max_length=80)
-    summary: Annotated[str, Field(min_length=1, max_length=800)]
+    summary: Annotated[str, Field(min_length=1, max_length=2500)]
     traits: list[str] = Field(default_factory=list, max_length=8)
-    motivation: str = Field(default="", max_length=400)
-    conflict: str = Field(default="", max_length=400)
-    arc: str = Field(default="", max_length=600)
-    appeal: str = Field(default="", max_length=400)
-    charm: str = Field(default="", max_length=600)
+    motivation: str = Field(default="", max_length=2500)
+    conflict: str = Field(default="", max_length=2500)
+    arc: str = Field(default="", max_length=2500)
+    appeal: str = Field(default="", max_length=2500)
+    charm: str = Field(default="", max_length=2500)
     tags: list[str] = Field(default_factory=list, max_length=8)
     source_url: str = Field(default="", max_length=500)
-    analysis: str = Field(default="", max_length=2000)
+    analysis: str = Field(default="", max_length=2500)
 
 
 class CharacterTemplateList(Generated):

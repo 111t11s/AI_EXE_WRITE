@@ -219,7 +219,7 @@ $('task-flow-toggle')?.addEventListener('click', () => {
   $('task-flow-toggle').setAttribute('aria-expanded', String(!detail.hidden));
 });
 $('task-flow-result')?.addEventListener('click', () => {
-  $('task-progress-result')?.scrollIntoView({behavior: 'smooth', block: 'start'});
+  openTaskResultDialog();
 });
 const jobStatuses = {running: '生成中', completed: '已完成', failed: '未完成'};
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
@@ -275,6 +275,20 @@ $('close-task-child').onclick = closeTaskChild;
 $('close-task-child-foot').onclick = closeTaskChild;
 taskChildDialog.addEventListener('cancel', closeTaskChild);
 
+const taskResultDialog = $('task-result-dialog');
+const closeTaskResult = () => { if (taskResultDialog?.open) taskResultDialog.close(); };
+const closeTaskResultButton = $('close-task-result');
+if (closeTaskResultButton) closeTaskResultButton.onclick = closeTaskResult;
+const closeTaskResultFoot = $('close-task-result-foot');
+if (closeTaskResultFoot) closeTaskResultFoot.onclick = closeTaskResult;
+
+function openTaskResultDialog() {
+  if (!taskResultDialog) return;
+  const box = $('task-progress-result');
+  if (box && !box.childElementCount) box.replaceChildren(muted('任务完成后可在这里查看最终结果。'));
+  if (!taskResultDialog.open) taskResultDialog.showModal();
+}
+
 function stopTaskChildren() {
   if (taskChildrenTimer) clearInterval(taskChildrenTimer);
   taskChildrenTimer = null;
@@ -292,6 +306,7 @@ function stopProgress() {
   consistencyProgress = null;
   document.body.classList.remove('task-progress-open');
   stopTaskChildren();
+  closeTaskResult();
 }
 
 function jobProgressBar(job) {
@@ -1398,6 +1413,24 @@ function renderPlanTaskResult(job, result) {
   $('task-progress-result').replaceChildren(...content);
 }
 
+function pagedResultItems(items, renderItem, pageSize = 5) {
+  const box = element('div', {class: 'task-result-pages'});
+  const pager = element('div', {class: 'task-children-pager'});
+  let page = 1;
+  const draw = () => {
+    const pages = Math.max(1, Math.ceil(items.length / pageSize));
+    page = Math.min(Math.max(1, page), pages);
+    const start = (page - 1) * pageSize;
+    box.replaceChildren(...items.slice(start, start + pageSize).map(renderItem));
+    pager.replaceChildren(
+      button('上一页', () => { if (page > 1) { page -= 1; draw(); } }, 'secondary', page <= 1),
+      element('span', {class: 'muted'}, `第 ${page} / ${pages} 页 · 共 ${items.length} 条`),
+      button('下一页', () => { if (page < pages) { page += 1; draw(); } }, 'secondary', page >= pages));
+  };
+  draw();
+  return element('div', {}, box, pager);
+}
+
 function templateTaskResultPanel(job, result) {
   const character = job.kind.startsWith('character_template');
   const openLibrary = character ? openCharacterTemplateLibrary : openPlotTemplateLibrary;
@@ -1419,7 +1452,7 @@ function templateTaskResultPanel(job, result) {
     return panel(character ? '角色模板批量分析结果' : '剧情模板批量分析结果', stack(
       element('div', {class: 'hero-meta'}, pill(`成功 ${result.completed_count ?? 0}`),
         pill(`失败 ${result.failed_count ?? 0}`, (result.failed_count ?? 0) > 0)),
-      ...items.map(item => element('section', {class: 'analysis-technique'},
+      pagedResultItems(items, item => element('section', {class: 'analysis-technique'},
         element('h3', {}, `第 ${item.index} 条 · ${item.character || item.novel || '未命名'}`),
         item.status === 'completed'
           ? muted(item.summary || `已保存（新增 ${item.created ?? 0}，更新 ${item.updated ?? 0}）`)
@@ -1432,7 +1465,7 @@ function templateTaskResultPanel(job, result) {
     element('div', {class: 'hero-meta'}, pill(`新增 ${result.created ?? 0} 个`),
       pill(`更新 ${result.updated ?? 0} 个`)),
     result.summary ? prose(result.summary) : null,
-    ...templates.map(item => element('section', {class: 'analysis-technique'},
+    pagedResultItems(templates, item => element('section', {class: 'analysis-technique'},
       element('h3', {}, item.name || '未命名模板'),
       element('div', {class: 'hero-meta'}, item.category ? pill(item.category) : null,
         item.template_type ? pill(item.template_type) : null,
@@ -1484,7 +1517,7 @@ function renderTaskResult(job, result) {
     content.push(panel('AI 消痕结果', stack(
       element('div', {class: 'hero-meta'}, pill(`成功 ${result?.fixed_count ?? rows.length} 章`),
         pill(`失败 ${result?.failed_count ?? 0}`, (result?.failed_count ?? 0) > 0)),
-      ...rows.map(row => element('section', {class: 'analysis-technique'},
+      pagedResultItems(rows, row => element('section', {class: 'analysis-technique'},
         element('h3', {}, `第 ${row.chapter_number ?? row.chapter_id} 章`),
         element('div', {class: 'hero-meta'}, pill(`${row.total_before} → ${row.total_after} 处`),
           pill(`每千字 ${row.per_1000_before} → ${row.per_1000_after}`),
@@ -1495,7 +1528,7 @@ function renderTaskResult(job, result) {
     content.push(panel('体检修复结果', stack(
       element('div', {class: 'hero-meta'}, pill(`修复 ${result?.fixed_count ?? 0} 章`),
         pill(`失败 ${result?.failed_count ?? 0}`, (result?.failed_count ?? 0) > 0)),
-      ...(result?.chapters || []).map(row => element('section', {class: 'analysis-technique'},
+      pagedResultItems(result?.chapters || [], row => element('section', {class: 'analysis-technique'},
         element('h3', {}, `第 ${row.chapter_number} 章 ${row.title || ''}`),
         ...(row.notes || []).map(note => prose(`· ${note}`)))),
       ...(result?.warnings || []).map(text => muted(text)))));
@@ -1920,6 +1953,7 @@ async function openProgress(id) {
     progressGeneration.fail(error.message);
     setProgressStatus(terminal && finished.status === 'failed' ? '未完成' : '连接中断', true);
     $('task-progress-result').replaceChildren(failureRecoveryView(finished, error.message));
+    openTaskResultDialog();
     // 已结束的任务重连只会再次失败；只有连接中断/服务临时不可用才给重连入口。
     $('reconnect-progress').hidden = terminal;
     if (taskChildrenTimer) clearInterval(taskChildrenTimer);

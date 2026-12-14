@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=template-task-analysis-20261214">
-  <script src="/runtime-config.js?v=template-task-analysis-20261214"></script>
+  <link rel="stylesheet" href="/workbench.css?v=task-result-dialog-20261214">
+  <script src="/runtime-config.js?v=task-result-dialog-20261214"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=template-task-analysis-20261214",
-      "/api-client.js": "/api-client.js?v=template-task-analysis-20261214",
-      "/generation-stream.js": "/generation-stream.js?v=template-task-analysis-20261214"
+      "/workbench.js": "/workbench.js?v=task-result-dialog-20261214",
+      "/api-client.js": "/api-client.js?v=task-result-dialog-20261214",
+      "/generation-stream.js": "/generation-stream.js?v=task-result-dialog-20261214"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=template-task-analysis-20261214"></script>
+  <script defer src="/bootstrap.js?v=task-result-dialog-20261214"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -86,7 +86,6 @@
               <div id="task-children-list"></div>
             </section>
             <div class="actions progress-actions"><button class="button secondary" type="button" id="reconnect-progress" hidden>重新连接进度</button></div>
-            <div class="stack" id="task-progress-result"></div>
           </div>
         </div>
       </section>
@@ -98,6 +97,12 @@
     <header class="task-child-head"><div><p class="eyebrow" id="task-child-eyebrow">任务实时内容</p><h2 id="task-child-title">任务</h2><p class="muted" id="task-child-status"></p></div><button class="icon-button" type="button" id="close-task-child" aria-label="关闭">×</button></header>
     <div class="task-child-live"><details class="generation-thinking" id="task-child-thinking-wrap" hidden open><summary>模型思考</summary><pre id="task-child-thinking" tabindex="0"></pre></details><pre id="task-child-content" class="task-child-content" tabindex="0"></pre></div>
     <footer class="dialog-foot"><button class="button primary" type="button" id="close-task-child-foot">关闭</button></footer>
+  </dialog>
+
+  <dialog class="dialog task-result-dialog" id="task-result-dialog" aria-labelledby="task-result-title">
+    <header class="task-child-head"><div><p class="eyebrow">任务结果</p><h2 id="task-result-title">最终生成结果</h2></div><button class="icon-button" type="button" id="close-task-result" aria-label="关闭">×</button></header>
+    <div class="task-result-body" id="task-result-body"><div class="stack" id="task-progress-result"></div></div>
+    <footer class="dialog-foot"><button class="button primary" type="button" id="close-task-result-foot">关闭</button></footer>
   </dialog>
 
   <dialog class="dialog account-dialog" id="account-dialog" aria-labelledby="account-title">

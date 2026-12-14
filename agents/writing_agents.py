@@ -193,8 +193,10 @@ CHARACTER_TEMPLATE_CHAT = WritingRole(
     "先在心里识别作品；用户写的作品名可能有错别字或简称（例如「武乾坤」应为《武动乾坤》），纠正后在 source 写正确作品名。"
     "reply 用 1—3 句概括你确认的人物核心，并可追问一个能继续细化的问题；不要把「资料不足」当回复。"
     "只有角色完全无法对应任何公开作品时，才追问澄清，不要编造。"
-    "category 只能是「主角、反派、女主、配角、其他」；charm 写角色魅力，用 80—200 字说明这个角色具体靠什么吸引读者"
-    "（性格反差、行动方式、关系张力、代价选择等），与 appeal 的一句话记忆点区分开；analysis 写 3—5 句判断依据。"
+    "category 只能是「主角、反派、女主、配角、其他」；summary 写性格与经历，motivation 写核心动机，"
+    "conflict 写主要冲突，arc 写成长弧线，appeal 写读者记忆点，charm 写角色魅力（性格反差、行动方式、关系张力、代价选择等），"
+    "analysis 写 3—5 句判断依据。summary/motivation/conflict/arc/appeal/charm/analysis 每个关键字段最多 2500 字；"
+    "信息足够时请充分展开（summary、charm、analysis 可写足到 1500—2500 字），不要只写标签，也不要把详细内容压缩成一句话。"
     "输出 CharacterTemplateChatReply。",
     CharacterTemplateChatReply, (),
 )
@@ -208,11 +210,12 @@ CHARACTER_TEMPLATE_ANALYST = WritingRole(
     "但同名角色属于不同作品时必须按 source 分开，绝不能合并。source 写真实作品名，source_url 留空。"
     "name 写角色名，genre 写出处作品类型（如东方玄幻、都市、科幻、历史），source 写作品名；"
     "category 只能从「主角、反派、女主、配角、其他」中选一个，archetype 写该角色在作品中的功能定位，不要写泛化原型标签；"
-    "summary 写性格与经历，不要只写标签，不要复制原文长段落。"
-    "charm 写角色魅力，用 80—200 字说明他/她具体靠什么吸引读者（性格反差、行动方式、关系张力、代价选择等），"
-    "不要只写「很有魅力」这类空话；appeal 保留一句话记忆点。"
+    "summary 写性格与关键经历，motivation 写核心动机，conflict 写主要冲突，arc 写成长弧线，appeal 写读者记忆点，"
+    "charm 写角色魅力（性格反差、行动方式、关系张力、代价选择等具体吸引力），"
     "analysis 写 3—5 句「分析思路」：说明你是从哪些关键经历、选择或关系推出他的性格、动机、冲突和成长弧线，"
     "给结论依据即可，不要写逐步内心推理。"
+    "summary/motivation/conflict/arc/appeal/charm/analysis 每个关键字段最多 2500 字；信息足够时请充分展开"
+    "（summary、charm、analysis 可写足到 1500—2500 字）；不要只写标签，不要复制原文长段落，也不要写「很有魅力」这类空话。"
     "对知名角色必须自己完成分析，不要以「资料不足」要求用户补充；只有角色完全无法对应任何公开作品时才返回空 templates。"
     "不编造具体原文、未公开细节或假来源；公开设定可以基于你的知识总结。"
     "输出 CharacterTemplateList。",

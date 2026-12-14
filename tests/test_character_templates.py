@@ -1,5 +1,8 @@
 """角色模板库：联网检索、保存、列表与删除。"""
 
+import pytest
+from pydantic import ValidationError
+
 from agents import writing_agents as agents
 from api.writing_schemas import CharacterTemplateChatReply, CharacterTemplateDraft, CharacterTemplateList
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -281,3 +284,22 @@ def test_character_template_batch_splits_child_tasks(novel, monkeypatch):
     listed = novel["client"].get("/api/v1/character-templates", headers=headers).json()["items"]
     names = {row["name"] for row in listed}
     assert {"甲", "乙"} <= names and "失败角色" not in names
+
+
+def test_character_template_key_fields_allow_2500_chars(novel):
+    assert "2500" in agents.CHARACTER_TEMPLATE_ANALYST.task
+    assert "2500" in agents.CHARACTER_TEMPLATE_CHAT.task
+    headers = novel["headers"]["writer"]
+    long_text = "长" * 2500
+    candidate = CharacterTemplateDraft(
+        name="长字段角色", source="测试书", summary=long_text,
+        motivation=long_text, conflict=long_text, arc=long_text,
+        appeal=long_text, charm=long_text, analysis=long_text).model_dump()
+    saved = novel["client"].post(
+        "/api/v1/character-templates", json={"templates": [candidate]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = saved.json()["items"][0]
+    for field in ("summary", "motivation", "conflict", "arc", "appeal", "charm", "analysis"):
+        assert len(item[field]) == 2500, field
+    with pytest.raises(ValidationError):
+        CharacterTemplateDraft(name="超长", summary="长" * 2501)
