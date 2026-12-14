@@ -27,8 +27,11 @@ router = APIRouter(prefix="/generation-jobs", tags=["后台生成任务"])
 TERMINAL = {"completed", "failed"}
 MAX_TEXT = 250_000
 # 与前端任务分类保持一致：把细分任务类型归到页面上的分类。
-CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends"}
+CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends", "templates"}
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
+                 "character_template": "templates", "character_template_batch": "templates",
+                 "character_template_extend": "templates", "plot_template": "templates",
+                 "plot_template_batch": "templates",
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
                  "trends": "topics", "world_template": "worldbuilding", "creation_world_seed": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters", "creation_factions": "characters", "creation_characters": "characters",

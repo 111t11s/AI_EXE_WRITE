@@ -220,7 +220,6 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'app_creation_entity' AS t, 'finalized_version' AS c
     UNION ALL
     SELECT 'app_generation_job' AS t, 'request' AS c
-    UNION ALL
 ) AS n
 LEFT JOIN information_schema.columns AS col
        ON col.table_schema = DATABASE() AND col.table_name = n.t AND col.column_name = n.c

@@ -223,12 +223,15 @@ $('task-flow-result')?.addEventListener('click', () => {
 });
 const jobStatuses = {running: '生成中', completed: '已完成', failed: '未完成'};
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
-  ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['topics', '选题'], ['setting', '设定'], ['other', '其他']];
+  ['templates', '模板'], ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['topics', '选题'], ['setting', '设定'], ['other', '其他']];
+const templateTaskKinds = ['character_template', 'character_template_batch', 'character_template_extend',
+  'plot_template', 'plot_template_batch'];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'other' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
       : ['outline_directions', 'outline_adopt', 'outline_skeleton', 'outline_requirements', 'outline_brief'].includes(kind) ? 'outline'
-      : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'humanize_batch', 'health_fix'].includes(kind) ? 'draft' : kind;
+      : kind === 'plan_chapter' ? 'plan' : ['draft_chapter', 'humanize', 'humanize_batch', 'health_fix'].includes(kind) ? 'draft'
+      : templateTaskKinds.includes(kind) ? 'templates' : kind;
 const taskCategoryName = kind => taskCategories.find(([value]) => value === taskKindCategory(kind))?.[1] || '其他';
 const taskProjectName = projectId => {
   if (projectId === 'all') return '全部书籍';
@@ -1022,6 +1025,11 @@ const TASK_FLOWS = {
   topics: ['抓取选题', '过滤', '分析', '生成报告'],
   setting: ['读取表单', '补全字段', '保存'],
   import: ['解析文本', '拆分章节', '保存'],
+  character_template: ['读取角色', '分析构造', '保存到模板库'],
+  character_template_batch: ['准备列表', '逐条分析', '汇总'],
+  character_template_extend: ['读取模板与补充', '重新分析', '保存扩展'],
+  plot_template: ['读取剧情', '分析结构', '保存到模板库'],
+  plot_template_batch: ['准备列表', '逐条分析', '汇总'],
 };
 
 function taskFlowSteps(job) {
@@ -1390,6 +1398,49 @@ function renderPlanTaskResult(job, result) {
   $('task-progress-result').replaceChildren(...content);
 }
 
+function templateTaskResultPanel(job, result) {
+  const character = job.kind.startsWith('character_template');
+  const openLibrary = character ? openCharacterTemplateLibrary : openPlotTemplateLibrary;
+  const libraryLabel = character ? '打开角色模板库' : '打开剧情模板库';
+  const openButton = () => button(libraryLabel, () => { stopProgress(); openLibrary(); }, 'primary');
+  if (job.kind === 'character_template_extend') {
+    const template = result.template || {};
+    return panel('角色模板已扩展并保存', stack(
+      element('div', {class: 'hero-meta'}, template.category ? pill(template.category) : null,
+        template.source ? pill(template.source) : null),
+      element('h3', {}, template.name || '角色模板'),
+      template.summary ? prose(template.summary) : null,
+      template.charm ? muted(`角色魅力：${template.charm}`) : null,
+      result.reply ? muted(`模型回复：${result.reply}`) : null,
+      actions(openButton())));
+  }
+  if (job.kind.endsWith('_batch')) {
+    const items = result.items || [];
+    return panel(character ? '角色模板批量分析结果' : '剧情模板批量分析结果', stack(
+      element('div', {class: 'hero-meta'}, pill(`成功 ${result.completed_count ?? 0}`),
+        pill(`失败 ${result.failed_count ?? 0}`, (result.failed_count ?? 0) > 0)),
+      ...items.map(item => element('section', {class: 'analysis-technique'},
+        element('h3', {}, `第 ${item.index} 条 · ${item.character || item.novel || '未命名'}`),
+        item.status === 'completed'
+          ? muted(item.summary || `已保存（新增 ${item.created ?? 0}，更新 ${item.updated ?? 0}）`)
+          : prose(`失败：${item.message || '分析未完成'}`))),
+      ...(result.warnings || []).map(text => muted(text)),
+      actions(openButton())));
+  }
+  const templates = result.templates || [];
+  return panel(character ? '角色模板分析结果' : '剧情模板分析结果', stack(
+    element('div', {class: 'hero-meta'}, pill(`新增 ${result.created ?? 0} 个`),
+      pill(`更新 ${result.updated ?? 0} 个`)),
+    result.summary ? prose(result.summary) : null,
+    ...templates.map(item => element('section', {class: 'analysis-technique'},
+      element('h3', {}, item.name || '未命名模板'),
+      element('div', {class: 'hero-meta'}, item.category ? pill(item.category) : null,
+        item.template_type ? pill(item.template_type) : null,
+        item.source ? pill(item.source) : null),
+      item.summary ? prose(item.summary) : null)),
+    actions(openButton())));
+}
+
 function renderTaskResult(job, result) {
   if (PLAN_TASK_KINDS.includes(job.kind)) {
     consistencyProgress = null;
@@ -1494,6 +1545,9 @@ function renderTaskResult(job, result) {
         stopProgress();
         void openProject(job.project_id, {preserveView: true, tab: 'characters'});
       }, 'primary')))));
+  }
+  else if (templateTaskKinds.includes(job.kind)) {
+    content.push(templateTaskResultPanel(job, result));
   }
   else {
     let message = '生成结果已保存，可打开小说查看。';
@@ -4180,7 +4234,8 @@ function characterTemplateSavedPanel() {
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '角色模板库'), muted(`已保存 ${characterTemplateSaved.length} 张`)),
-      actions(button('＋ 新增角色模板', () => startCharacterTemplateChat(), 'primary'))),
+      actions(button('＋ 新增角色模板', startCharacterTemplateAnalysis, 'primary'),
+        button('批量分析', () => openTemplateBatchDialog('character'), 'secondary'))),
     search,
     characterTemplateFilters());
 
@@ -4204,15 +4259,21 @@ function characterTemplateCreatePanel() {
   const genre = element('input', {id: 'template-genre', maxlength: 40,
     value: characterTemplateGenre || state.project?.genre || '', placeholder: '例如：东方玄幻'});
   genre.addEventListener('input', () => { characterTemplateGenre = genre.value; });
-  return element('div', {class: 'template-create-wrap'}, panel('新增角色模板', stack(
-    muted('经典角色分析智能体根据作品公开设定，总结角色的性格、关键经历、动机、冲突与成长弧线；同名角色按作品区分。'),
-    element('div', {class: 'template-query-grid'},
-      element('label', {class: 'control'}, '角色名', character),
-      element('label', {class: 'control'}, '作品（可选）', work),
-      element('label', {class: 'control'}, '题材（可选）', genre)),
-    actions(button(characterTemplateAnalyzing ? '正在分析…' : '分析人物构造',
-      () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
-    button('取消', () => { characterTemplateCreating = false; render(); }, 'secondary')))));
+  return element('div', {class: 'template-workshop template-create-page'}, stack(
+    element('div', {class: 'template-create-topbar'},
+      element('div', {class: 'template-create-heading'},
+        element('h2', {}, '新增角色模板'),
+        muted('提交角色分析任务，完成后自动保存到角色模板库。')),
+      actions(button('返回模板库', () => { characterTemplateCreating = false; render(); }, 'secondary'))),
+    panel('分析角色模板', stack(
+      muted('分析在任务中心运行，可查看思考过程与结果；不满意可到模板详情点「扩展角色」补充内容，再提交扩展任务。'),
+      element('div', {class: 'template-query-grid'},
+        element('label', {class: 'control'}, '角色名', character),
+        element('label', {class: 'control'}, '作品（可选）', work),
+        element('label', {class: 'control'}, '题材（可选）', genre)),
+      actions(button(characterTemplateAnalyzing ? '正在提交…' : '分析人物构造',
+        () => void analyzeCharacterTemplates(), 'primary', characterTemplateAnalyzing),
+        button('批量分析', () => openTemplateBatchDialog('character'), 'secondary'))))));
 }
 
 function characterTemplateChatScroll() {
@@ -4244,7 +4305,7 @@ function characterTemplateLiveSummary() {
       element('summary', {}, '分析思路'), prose(draft.analysis)) : null,
     characterTemplateLatestReply ? element('div', {class: 'template-latest'},
       muted('本轮新增'), prose(characterTemplateLatestReply)) : null,
-    actions(button(characterTemplateEditingId ? '保存扩展' : '保存为角色模板', () => void saveCharacterTemplateDraft(), 'primary')));
+    actions(button(characterTemplateEditingId ? '提交扩展' : '保存为角色模板', () => void saveCharacterTemplateDraft(), 'primary')));
 }
 
 function characterTemplateCreateView() {
@@ -4275,9 +4336,15 @@ function characterTemplateCreateView() {
     element('div', {class: 'template-create-topbar'},
       element('div', {class: 'template-create-heading'},
         element('h2', {}, characterTemplateEditingId ? '扩展角色模板' : '新增角色模板'),
-        muted(characterTemplateEditingId ? '带着现有模板继续对话，保存会覆盖当前模板。' : '左侧对话，右侧实时整理。')),
+        muted(characterTemplateEditingId
+          ? '左侧补充内容可即时整理；点「提交扩展」会在任务中心重新分析并更新当前模板。'
+          : '左侧对话，右侧实时整理。')),
       actions(button('返回模板库', () => { characterTemplateCreating = false; characterTemplateEditingId = null; render(); }, 'secondary'),
-        button('清空重来', () => { characterTemplateEditingId = null; characterTemplateLatestReply = ''; characterTemplateChat = []; characterTemplateChatDraft = null; startCharacterTemplateChat(); }, 'secondary'))),
+        button('重新载入', () => {
+          const item = characterTemplateSaved.find(row => row.id === characterTemplateEditingId);
+          if (item) editCharacterTemplate(item);
+          else startCharacterTemplateAnalysis();
+        }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('对话历史', stack(
         element('div', {class: 'template-chat-identity three'},
@@ -4309,18 +4376,17 @@ function editCharacterTemplate(item) {
   characterTemplateChatScroll();
 }
 
+function startCharacterTemplateAnalysis() {
+  characterTemplateCreating = true;
+  characterTemplateEditingId = null;
+  characterTemplateAnalyzing = false;
+  render();
+}
+
 function startCharacterTemplateChat(editItem = null) {
   if (editItem && editItem.id) { editCharacterTemplate(editItem); return; }
-  characterTemplateEditingId = null;
-  characterTemplateLatestReply = '';
-  characterTemplateSource = '';
-  characterTemplateCreating = true;
-  if (!characterTemplateChat.length) {
-    characterTemplateChat = [{role: 'assistant',
-      content: '请先填写角色名和作品，然后告诉我你想重点了解的部分。我会边聊边在右侧整理性格、经历、动机、冲突和成长弧线。'}];
-  }
-  render();
-  characterTemplateChatScroll();
+  // 新模板不再用聊天直接创建：走「分析人物构造」任务，完成后自动保存。
+  startCharacterTemplateAnalysis();
 }
 
 async function sendCharacterTemplateChat() {
@@ -4363,19 +4429,40 @@ async function sendCharacterTemplateChat() {
 
 async function saveCharacterTemplateDraft() {
   if (!characterTemplateChatDraft) { notify('还没有可保存的总结。', 'error'); return; }
-  try {
-    if (characterTemplateEditingId) {
-      const data = await api(`/character-templates/${characterTemplateEditingId}`, {
-        method: 'PUT', data: characterTemplateChatDraft,
-      });
-      characterTemplateSaved = characterTemplateSaved.map(item =>
-        item.id === data.item.id ? data.item : item);
-      notify('角色模板已更新。');
-    } else {
-      const data = await post('/character-templates', {templates: [characterTemplateChatDraft]});
-      characterTemplateSaved = data.items || [];
-      notify(data.summary || '角色模板已保存。');
+  if (characterTemplateEditingId) {
+    if (!characterTemplateChat.some(message => message.role === 'user')) {
+      notify('请先在左侧补充要扩展的内容，再提交扩展。', 'error');
+      return;
     }
+    const path = `/character-templates/${characterTemplateEditingId}/extend/tasks`;
+    const payload = {
+      messages: characterTemplateChat.map(({role, content}) => ({role, content})),
+      thinking: state.thinking,
+      ...(state.modelChoice ? {model: state.modelChoice} : {}),
+    };
+    state.lastTask = {path, payload};
+    try {
+      const job = await post(path, payload);
+      characterTemplateCreating = false;
+      characterTemplateEditingId = null;
+      characterTemplateLatestReply = '';
+      characterTemplateSource = '';
+      characterTemplateChat = [];
+      characterTemplateChatDraft = null;
+      characterTemplatePage = 1;
+      recordJob(job);
+      notify('已提交扩展任务，完成后更新到角色模板库。');
+      void openProgress(job.id);
+      render();
+    } catch (error) {
+      notify(`提交扩展失败：${error.message}`, 'error');
+    }
+    return;
+  }
+  try {
+    const data = await post('/character-templates', {templates: [characterTemplateChatDraft]});
+    characterTemplateSaved = data.items || [];
+    notify(data.summary || '角色模板已保存。');
     characterTemplateCreating = false;
     characterTemplateEditingId = null;
     characterTemplateLatestReply = '';
@@ -4390,7 +4477,9 @@ async function saveCharacterTemplateDraft() {
 }
 
 function characterTemplateView() {
-  if (characterTemplateCreating) return characterTemplateCreateView();
+  if (characterTemplateCreating) {
+    return characterTemplateEditingId ? characterTemplateCreateView() : characterTemplateCreatePanel();
+  }
   return element('div', {class: 'template-workshop'}, stack(
     characterTemplateSavedPanel()));
 }
@@ -4411,6 +4500,8 @@ async function loadCharacterTemplates() {
 function openCharacterTemplateLibrary() {
   if (!account) return;
   state.screen = 'templates';
+  characterTemplateCreating = false;
+  characterTemplateEditingId = null;
   state.projectError = null;
   render();
   void loadCharacterTemplates();
@@ -4424,22 +4515,24 @@ async function analyzeCharacterTemplates() {
   characterTemplateWork = $('template-work')?.value.trim() || '';
   characterTemplateGenre = $('template-genre')?.value.trim() || '';
   characterTemplateAnalyzing = true;
-  characterTemplateAnalyzed = false;
-  characterTemplateResults = [];
   render();
   try {
-    const result = await post('/character-templates/analyze', {
+    const path = '/character-templates/analyze/tasks';
+    const payload = {
       character: characterTemplateQuery,
       work: characterTemplateWork,
       genre: characterTemplateGenre,
+      thinking: state.thinking,
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
-    });
-    characterTemplateResults = result.templates || [];
-    characterTemplateAnalyzed = true;
-    characterTemplateCreating = true;
-    notify(characterTemplateResults.length ? `分析了 ${characterTemplateResults.length} 个角色版本。` : '没有识别到该角色。', characterTemplateResults.length ? '' : 'error');
+    };
+    state.lastTask = {path, payload};
+    const job = await post(path, payload);
+    characterTemplateCreating = false;
+    recordJob(job);
+    notify('已提交角色模板分析任务，完成后自动保存到模板库。');
+    void openProgress(job.id);
   } catch (error) {
-    notify(`人物分析失败：${error.message}`, 'error');
+    notify(`人物分析提交失败：${error.message}`, 'error');
   } finally {
     characterTemplateAnalyzing = false;
     render();
@@ -4493,6 +4586,62 @@ async function deleteCharacterTemplate(id) {
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
   }
+}
+
+function parseTemplateBatchLines(kind, text) {
+  const lines = String(text || '').split(/\r?\n/).map(line => line.trim())
+    .filter(line => line && !line.startsWith('#'));
+  if (!lines.length) throw new Error('请至少输入一行');
+  if (lines.length > 30) throw new Error('一次最多 30 条，请分批提交');
+  return lines.map((line, index) => {
+    const fields = line.split(/[｜|]/).map(part => part.trim());
+    if (kind === 'character') {
+      if (fields.length > 3) throw new Error(`第 ${index + 1} 行字段过多，最多 3 列：角色名｜作品名｜题材`);
+      const [character, work = '', genre = ''] = fields;
+      if (!character) throw new Error(`第 ${index + 1} 行缺少角色名`);
+      if (character.length > 80 || work.length > 120 || genre.length > 40) {
+        throw new Error(`第 ${index + 1} 行字段过长（角色名≤80、作品≤120、题材≤40）`);
+      }
+      return {character, work, genre};
+    }
+    if (fields.length > 4) {
+      throw new Error(`第 ${index + 1} 行字段过多，最多 4 列：作品/剧情名｜关键剧情｜题材｜模板来源`);
+    }
+    const [novel, plotInfo = '', genre = '', source = ''] = fields;
+    if (!novel) throw new Error(`第 ${index + 1} 行缺少作品/剧情名`);
+    if (novel.length > 160 || plotInfo.length > 6000 || genre.length > 40 || source.length > 200) {
+      throw new Error(`第 ${index + 1} 行字段过长`);
+    }
+    return {novel, plot_info: plotInfo, genre, source};
+  });
+}
+
+function openTemplateBatchDialog(kind) {
+  const character = kind === 'character';
+  const path = character ? '/character-templates/analyze/batch/tasks' : '/plot-templates/analyze/batch/tasks';
+  const example = character
+    ? '萧炎｜斗破苍穹｜东方玄幻\n林动｜武动乾坤\n唐三｜斗罗大陆｜玄幻'
+    : '斗破苍穹｜退婚、药老、三年之约｜玄幻\n凡人修仙传｜｜仙侠｜凡人修仙传 / 剧情分析';
+  openAction({
+    title: character ? '批量分析角色模板' : '批量分析剧情模板',
+    description: character
+      ? '每行一条，字段用｜分隔：角色名｜作品名｜题材（后两列可留空）。提交后每条拆成独立子任务，完成后自动保存到角色模板库。'
+      : '每行一条，字段用｜分隔：作品/剧情名｜关键剧情｜题材｜模板来源（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到剧情模板库。',
+    submit: '提交批量分析',
+    fields: [{name: 'batch_text', label: '批量列表（每行一条）', type: 'textarea', rows: 10, required: true,
+      placeholder: `例如：\n${example}`}],
+    send: async data => {
+      const items = parseTemplateBatchLines(kind, data.batch_text);
+      const payload = {items, thinking: state.thinking,
+        ...(state.modelChoice ? {model: state.modelChoice} : {})};
+      state.lastTask = {path, payload};
+      const job = await post(path, payload);
+      recordJob(job);
+      return job;
+    },
+    success: receipt => `已提交 ${receipt?.title || '批量分析任务'}，正在打开任务进度。`,
+    after: receipt => { if (receipt?.id) void openProgress(receipt.id); },
+  });
 }
 
 let plotTemplateResults = [];
@@ -4648,7 +4797,8 @@ function plotTemplateSavedPanel() {
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '剧情模板库'), muted(`已保存 ${plotTemplateSaved.length} 条`)),
-      actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'))),
+      actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'),
+        button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary'))),
     search,
     element('div', {class: 'template-filters'},
       element('div', {class: 'template-filter-group'}, muted('类型'),
@@ -4681,9 +4831,9 @@ function plotTemplateCreateView() {
     element('div', {class: 'template-create-topbar'},
       element('div', {class: 'template-create-heading'},
         element('h2', {}, '新增剧情模板'),
-        muted('左侧输入，右侧实时整理剧情结构。')),
+        muted('提交剧情分析任务，完成后自动保存到剧情模板库。')),
       actions(button('返回模板库', () => { plotTemplateCreating = false; render(); }, 'secondary'),
-        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateSource = ''; plotTemplateResults = []; render(); }, 'secondary'))),
+        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateSource = ''; render(); }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('剧情信息', stack(
         element('div', {class: 'template-chat-identity three'},
@@ -4691,9 +4841,13 @@ function plotTemplateCreateView() {
           element('label', {class: 'control'}, '题材（可选）', genre),
           element('label', {class: 'control'}, '模板来源', source)),
         element('label', {class: 'control plot-info-field'}, '关键剧情（可留空，留空按公开设定通用分析）', info),
-        actions(button(plotTemplateAnalyzing ? '正在分析…' : '分析剧情结构',
-          () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing)))),
-      panel('剧情总结', element('div', {class: 'plot-summary-scroll'}, plotTemplateSummary())))));
+        muted('分析在任务中心运行，可查看思考过程与结果；同一名称与来源再次分析会更新已有模板。'),
+        actions(button(plotTemplateAnalyzing ? '正在提交…' : '分析剧情结构',
+          () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
+          button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary')))),
+      panel('分析说明', stack(
+        muted('完成后自动保存 4 个剧情模板：完整剧情、开头模板、过渡模板、副本探索模板。'),
+        muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源；后三列可留空。'))))));
 }
 
 function plotTemplateView() {
@@ -4714,6 +4868,7 @@ async function loadPlotTemplates() {
 function openPlotTemplateLibrary() {
   if (!account) return;
   state.screen = 'plot-templates';
+  plotTemplateCreating = false;
   render();
   void loadPlotTemplates();
 }
@@ -4721,21 +4876,25 @@ function openPlotTemplateLibrary() {
 async function analyzePlotTemplates() {
   if (plotTemplateAnalyzing) return;
   const novel = plotTemplateNovel.trim();
-  const info = plotTemplateInfo.trim() || `请按公开设定分析《${novel}》的通用剧情结构。`;
   if (!novel) { notify('请先填写作品名。', 'error'); return; }
+  const info = plotTemplateInfo.trim() || `请按公开设定分析《${novel}》的通用剧情结构。`;
   plotTemplateAnalyzing = true;
-  plotTemplateResults = [];
   render();
   try {
-    const result = await post('/plot-templates/analyze', {
+    const path = '/plot-templates/analyze/tasks';
+    const payload = {
       novel, plot_info: info, genre: plotTemplateGenre.trim(),
+      source: plotTemplateSource.trim(), thinking: state.thinking,
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
-    });
-    plotTemplateResults = (result.templates || []).map(item => ({
-      ...item, source: plotTemplateSource.trim() || item.source || ''}));
-    notify(plotTemplateResults.length ? `分析了 ${plotTemplateResults.length} 个剧情模板。` : '没有生成剧情模板。', plotTemplateResults.length ? '' : 'error');
+    };
+    state.lastTask = {path, payload};
+    const job = await post(path, payload);
+    plotTemplateCreating = false;
+    recordJob(job);
+    notify('已提交剧情模板分析任务，完成后自动保存到模板库。');
+    void openProgress(job.id);
   } catch (error) {
-    notify(`剧情分析失败：${error.message}`, 'error');
+    notify(`剧情分析提交失败：${error.message}`, 'error');
   } finally {
     plotTemplateAnalyzing = false;
     render();

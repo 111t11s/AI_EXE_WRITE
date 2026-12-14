@@ -1392,6 +1392,7 @@ class PlotTemplateAnalyzeRequest(WritingInput):
     novel: str = Field(min_length=1, max_length=160)
     plot_info: str = Field(min_length=1, max_length=6000)
     genre: str = Field(default="", max_length=40)
+    source: str = Field(default="", max_length=200)
 
 
 class CreationTemplateRefs(BaseModel):

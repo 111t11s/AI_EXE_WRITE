@@ -61,3 +61,67 @@ def test_plot_template_normalizes_same_name_and_source(novel, monkeypatch):
                                   headers=novel["headers"]["writer"]).json()
     assert second["created"] == 0 and second["updated"] == 1
     assert next(item for item in second["items"] if item["name"] == "归一剧情")["summary"] == "第二版。"
+
+
+def _wait_plot_job(client, headers, job_id):
+    events = client.get(f"/api/v1/generation-jobs/{job_id}/events", headers=headers)
+    assert "event: result" in events.text and "event: error" not in events.text, events.text
+    return client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
+
+
+def _plot_template(name="斗破苍穹", source="模型来源"):
+    return PlotTemplateDraft(
+        name=name, source=source, genre="玄幻", summary="剧情概括。",
+        initiation="起点。", progression="推进。", ending="结局。", analysis="分析。",
+        nodes=[
+            PlotTemplateNode(phase="发起", title="起", summary="开始"),
+            PlotTemplateNode(phase="推进", title="推", summary="推进"),
+            PlotTemplateNode(phase="转折", title="转", summary="转折"),
+            PlotTemplateNode(phase="高潮", title="高", summary="高潮"),
+            PlotTemplateNode(phase="结局", title="结", summary="结局"),
+        ])
+
+
+def test_plot_template_analysis_task_autosaves(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    monkeypatch.setattr(agents, "generate",
+                        lambda *args, **kwargs: PlotTemplateList(templates=[_plot_template()]))
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze/tasks",
+        json={"novel": "斗破苍穹", "plot_info": "退婚、药老、三年之约", "genre": "玄幻",
+              "source": "斗破苍穹 / 剧情分析"}, headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_plot_job(novel["client"], headers, response.json()["id"])
+    assert job["kind"] == "plot_template" and job["status"] == "completed"
+    assert job["result"]["created"] == 1
+    listed = novel["client"].get("/api/v1/plot-templates", headers=headers).json()["items"]
+    saved = next(row for row in listed if row["name"] == "斗破苍穹")
+    assert saved["source"] == "斗破苍穹 / 剧情分析"
+    assert saved["nodes"][0]["phase"] == "发起"
+    tasks = novel["client"].get(
+        "/api/v1/generation-jobs?category=templates", headers=headers).json()
+    assert any(row["id"] == job["id"] for row in tasks["items"])
+
+
+def test_plot_template_batch_splits_child_tasks(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    monkeypatch.setattr(
+        agents, "generate",
+        lambda role, context, profile=None: PlotTemplateList(
+            templates=[_plot_template(name=context["novel"], source=context["novel"] + "来源")]))
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze/batch/tasks",
+        json={"items": [{"novel": "书甲", "genre": "玄幻"},
+                        {"novel": "书乙", "plot_info": "关键冲突", "source": "指定来源"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_plot_job(novel["client"], headers, response.json()["id"])
+    assert job["kind"] == "plot_template_batch" and job["status"] == "completed"
+    assert job["result"]["completed_count"] == 2 and job["result"]["failed_count"] == 0
+    children = novel["client"].get(
+        f"/api/v1/generation-jobs/{job['id']}/children", headers=headers).json()["items"]
+    assert [row["kind"] for row in children] == ["plot_template", "plot_template"]
+    listed = novel["client"].get("/api/v1/plot-templates", headers=headers).json()["items"]
+    by_name = {row["name"]: row for row in listed}
+    assert by_name["书甲"]["source"] == "书甲来源"
+    assert by_name["书乙"]["source"] == "指定来源"

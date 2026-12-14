@@ -1,18 +1,27 @@
-"""账号级角色模板库：由经典角色分析智能体生成人物构造，保存、共享、删除。"""
+"""账号级角色模板库：分析角色、保存、共享与删除；分析/扩展提交到任务中心。"""
+
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
+from agents.llm_streaming import emit_generation_event
+from api import generation_jobs
 from api.account_api import CurrentAccount
+from api.batch_jobs import run_child
 from api.database import Database
 from api.novel_writing_api import generate
-from api.writing_schemas import CharacterTemplateChatRequest, CharacterTemplateDraft, WritingInput
+from api.writing_schemas import (CharacterTemplateChatMessage, CharacterTemplateChatRequest,
+                                 CharacterTemplateDraft, WritingInput)
 from db import character_templates as template_db
 
 
 router = APIRouter(prefix="/character-templates", tags=["角色模板库"])
+
+DRAFT_FIELDS = ("name", "source", "genre", "category", "archetype", "summary", "traits",
+                "motivation", "conflict", "arc", "appeal", "charm", "tags", "source_url", "analysis")
 
 
 class CharacterTemplateAnalyzeRequest(WritingInput):
@@ -21,12 +30,118 @@ class CharacterTemplateAnalyzeRequest(WritingInput):
     genre: str = Field(default="", max_length=40)
 
 
+class CharacterTemplateAnalyzeItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    character: str = Field(min_length=1, max_length=80)
+    work: str = Field(default="", max_length=120)
+    genre: str = Field(default="", max_length=40)
+
+
+class CharacterTemplateBatchAnalyzeRequest(WritingInput):
+    items: list[CharacterTemplateAnalyzeItem] = Field(min_length=1, max_length=30)
+
+
+class CharacterTemplateExtendRequest(WritingInput):
+    messages: list[CharacterTemplateChatMessage] = Field(min_length=1, max_length=24)
+
+
 class CharacterTemplateSaveRequest(BaseModel):
     templates: list[CharacterTemplateDraft] = Field(min_length=1, max_length=20)
 
 
 class CharacterTemplateShareRequest(BaseModel):
     shared: bool
+
+
+def _draft_fields(row: dict) -> dict:
+    """从已保存模板中取出可编辑字段（去掉 id/账号/时间等元数据）。"""
+    return {key: row[key] for key in DRAFT_FIELDS if row.get(key) is not None}
+
+
+async def _analyze_and_save_character(engine, account_id: int, character: str, work: str,
+                                      genre: str, payload: WritingInput) -> dict:
+    context = {"character": character, "work": work, "genre": genre}
+    emit_generation_event("status", message=f"正在分析角色「{character}」…")
+    artifact = await generate(agents.CHARACTER_TEMPLATE_ANALYST, context, payload)
+    templates = [item.model_dump(mode="json") for item in artifact.templates]
+    if not templates:
+        raise HTTPException(502, "没有识别到该角色，未保存任何模板")
+    emit_generation_event("status", message=f"正在保存 {len(templates)} 个角色模板到模板库…")
+    _, created, updated = await run_in_threadpool(
+        template_db.save_templates, engine, account_id, templates)
+    return {
+        "character": character,
+        "templates": templates,
+        "created": created,
+        "updated": updated,
+        "summary": f"角色模板已保存：新增 {created} 个，更新 {updated} 个。",
+    }
+
+
+async def _batch_analyze_characters(items, payload: CharacterTemplateBatchAnalyzeRequest,
+                                    account: CurrentAccount, engine: Database) -> dict:
+    total = len(items)
+    entries, warnings = [], []
+    child_payload = WritingInput(model=payload.model, thinking=payload.thinking)
+    for index, item in enumerate(items, 1):
+        character, work, genre = item.character.strip(), item.work.strip(), item.genre.strip()
+        emit_generation_event("status", message=f"正在分析第 {index}/{total} 条：{character}…")
+        try:
+            result = await run_child(
+                account_id=account.id, kind="character_template",
+                title=f"角色模板分析 · {character}",
+                extra={"character": character, "work": work, "genre": genre},
+                operation=lambda c=character, w=work, g=genre: _analyze_and_save_character(
+                    engine, account.id, c, w, g, child_payload))
+            entries.append({
+                "index": index, "character": character, "status": "completed",
+                "created": result["created"], "updated": result["updated"],
+                "summary": result["summary"],
+                "templates": [{"name": row.get("name"), "category": row.get("category"),
+                               "source": row.get("source")} for row in result["templates"]],
+            })
+        except HTTPException as exc:
+            entries.append({"index": index, "character": character, "status": "failed",
+                            "message": str(exc.detail)})
+            warnings.append(f"第 {index} 条（{character}）：{exc.detail}")
+        except Exception:
+            entries.append({"index": index, "character": character, "status": "failed",
+                            "message": "分析过程异常"})
+            warnings.append(f"第 {index} 条（{character}）：分析过程异常")
+    completed = sum(1 for entry in entries if entry["status"] == "completed")
+    return {"total": total, "completed_count": completed, "failed_count": total - completed,
+            "items": entries, "warnings": warnings[:20]}
+
+
+async def _extend_character(engine, account_id: int, template_id: int,
+                            payload: CharacterTemplateExtendRequest) -> dict:
+    existing = await run_in_threadpool(template_db.get_template, engine, account_id, template_id)
+    if not existing:
+        raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    context = {
+        "character": existing["name"],
+        "work": existing["source"],
+        "genre": existing["genre"],
+        "messages": [message.model_dump() for message in payload.messages],
+        "template": _draft_fields(existing),
+    }
+    emit_generation_event("status", message=f"正在按补充内容重新分析「{existing['name']}」…")
+    artifact = await generate(agents.CHARACTER_TEMPLATE_CHAT, context, payload)
+    updated = artifact.template.model_dump(mode="json") if artifact.template else {}
+    if not updated:
+        raise HTTPException(502, "模型没有返回更新后的角色模板，未保存")
+    merged = _draft_fields(existing)
+    for key, value in updated.items():
+        if value not in (None, "", [], {}):
+            merged[key] = value
+    # 扩展只补充内容，不改变模板的身份键（名称与来源）。
+    merged["name"] = existing["name"]
+    merged["source"] = existing["source"]
+    item = await run_in_threadpool(
+        template_db.update_template, engine, account_id, template_id, merged)
+    if not item:
+        raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    return {"template": item, "reply": artifact.reply}
 
 
 @router.get("", summary="列出已收藏的角色模板")
@@ -51,6 +166,32 @@ async def analyze_character_template(payload: CharacterTemplateAnalyzeRequest,
             "templates": [item.model_dump() for item in artifact.templates]}
 
 
+@router.post("/analyze/tasks", status_code=202, summary="后台分析角色模板并自动保存")
+async def start_character_template_analysis(payload: CharacterTemplateAnalyzeRequest,
+                                            account: CurrentAccount, engine: Database):
+    character = payload.character.strip()
+    work = payload.work.strip()
+    genre = payload.genre.strip()
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"character-template:{uuid4().hex}",
+        kind="character_template", title=f"角色模板分析 · {character}",
+        request=payload.model_dump(mode="json"),
+        operation=lambda: _analyze_and_save_character(
+            engine, account.id, character, work, genre, payload),
+    ).summary()
+
+
+@router.post("/analyze/batch/tasks", status_code=202, summary="批量后台分析角色模板")
+async def start_character_template_batch(payload: CharacterTemplateBatchAnalyzeRequest,
+                                         account: CurrentAccount, engine: Database):
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"character-template-batch:{uuid4().hex}",
+        kind="character_template_batch", title=f"角色模板批量分析 · {len(payload.items)} 条",
+        request=payload.model_dump(mode="json"),
+        operation=lambda: _batch_analyze_characters(payload.items, payload, account, engine),
+    ).summary()
+
+
 @router.post("/chat", summary="通过持续对话整理角色模板")
 async def chat_character_template(payload: CharacterTemplateChatRequest,
                                   account: CurrentAccount, engine: Database):
@@ -69,6 +210,22 @@ async def chat_character_template(payload: CharacterTemplateChatRequest,
         if value not in (None, "", [], {}):
             base[key] = value
     return {"reply": artifact.reply, "template": base or None}
+
+
+@router.post("/{template_id}/extend/tasks", status_code=202,
+             summary="后台按补充内容重新分析并更新角色模板")
+async def start_character_template_extension(template_id: int,
+                                             payload: CharacterTemplateExtendRequest,
+                                             account: CurrentAccount, engine: Database):
+    existing = await run_in_threadpool(template_db.get_template, engine, account.id, template_id)
+    if not existing:
+        raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"character-template-extend:{template_id}:{uuid4().hex}",
+        kind="character_template_extend", title=f"扩展角色模板 · {existing['name']}",
+        request={**payload.model_dump(mode="json"), "template_id": template_id},
+        operation=lambda: _extend_character(engine, account.id, template_id, payload),
+    ).summary()
 
 
 @router.post("", summary="保存选中的角色模板")

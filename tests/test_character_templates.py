@@ -180,3 +180,104 @@ def test_character_template_supports_charm_detail(novel):
               "charm": "补充后的角色魅力。"}, headers=headers)
     assert updated.status_code == 200, updated.text
     assert updated.json()["item"]["charm"] == "补充后的角色魅力。"
+
+
+def _wait_template_job(client, headers, job_id):
+    events = client.get(f"/api/v1/generation-jobs/{job_id}/events", headers=headers)
+    assert "event: result" in events.text and "event: error" not in events.text, events.text
+    return client.get(f"/api/v1/generation-jobs/{job_id}", headers=headers).json()
+
+
+def test_character_template_analysis_task_saves_templates(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+
+    def fake(role, context, profile=None):
+        assert context["character"] == "萧炎"
+        return CharacterTemplateList(templates=[CharacterTemplateDraft(
+            name="萧炎", source="斗破苍穹", category="主角", summary="从天才跌落再崛起。",
+            charm="逆境翻盘与重情重义。")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    created = novel["client"].post(
+        "/api/v1/character-templates/analyze/tasks",
+        json={"character": "萧炎", "work": "斗破苍穹"}, headers=headers)
+    assert created.status_code == 202, created.text
+    job = _wait_template_job(novel["client"], headers, created.json()["id"])
+    assert job["kind"] == "character_template" and job["status"] == "completed"
+    assert job["result"]["created"] == 1 and job["result"]["updated"] == 0
+    listed = novel["client"].get("/api/v1/character-templates", headers=headers).json()["items"]
+    assert any(item["name"] == "萧炎" and item["charm"] == "逆境翻盘与重情重义。" for item in listed)
+    tasks = novel["client"].get(
+        "/api/v1/generation-jobs?category=templates", headers=headers).json()
+    assert any(row["id"] == job["id"] for row in tasks["items"])
+
+
+def test_character_template_extension_task_regenerates_and_saves(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    seed = CharacterTemplateDraft(
+        name="白夜", source="轮回乐园", category="主角", summary="旧总结。").model_dump()
+    saved = novel["client"].post(
+        "/api/v1/character-templates", json={"templates": [seed]}, headers=headers).json()
+    item = saved["items"][0]
+    seen = {}
+
+    def fake(role, context, profile=None):
+        seen.update(context)
+        return CharacterTemplateChatReply(
+            reply="已按补充内容更新。",
+            template=CharacterTemplateDraft(
+                name="白夜", source="轮回乐园", category="主角",
+                summary="扩展后的总结。", charm="冷静外壳下的可靠感。"))
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        f"/api/v1/character-templates/{item['id']}/extend/tasks",
+        json={"messages": [{"role": "user", "content": "补充他为什么有魅力"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["kind"] == "character_template_extend" and job["status"] == "completed"
+    assert seen["messages"][-1]["content"] == "补充他为什么有魅力"
+    assert seen["template"]["summary"] == "旧总结。"
+    assert job["result"]["template"]["summary"] == "扩展后的总结。"
+    listed = novel["client"].get("/api/v1/character-templates", headers=headers).json()["items"]
+    updated = next(row for row in listed if row["id"] == item["id"])
+    assert updated["summary"] == "扩展后的总结。"
+    assert updated["charm"] == "冷静外壳下的可靠感。"
+    denied = novel["client"].post(
+        f"/api/v1/character-templates/{item['id']}/extend/tasks",
+        json={"messages": [{"role": "user", "content": "越权"}]},
+        headers=novel["headers"]["other"])
+    assert denied.status_code == 404
+
+
+def test_character_template_batch_splits_child_tasks(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+
+    def fake(role, context, profile=None):
+        if context["character"] == "失败角色":
+            raise RuntimeError("模拟模型失败")
+        return CharacterTemplateList(templates=[CharacterTemplateDraft(
+            name=context["character"], source=context.get("work", ""), summary="生成的角色模板。")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/character-templates/analyze/batch/tasks",
+        json={"items": [{"character": "甲", "work": "书一"}, {"character": "失败角色"},
+                        {"character": "乙", "genre": "玄幻"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["kind"] == "character_template_batch" and job["status"] == "completed"
+    result = job["result"]
+    assert result["total"] == 3 and result["completed_count"] == 2 and result["failed_count"] == 1
+    assert any("失败角色" in warning for warning in result["warnings"])
+    children = novel["client"].get(
+        f"/api/v1/generation-jobs/{job['id']}/children", headers=headers)
+    assert children.status_code == 200
+    child_items = children.json()["items"]
+    assert len(child_items) == 3
+    assert {row["kind"] for row in child_items} == {"character_template"}
+    listed = novel["client"].get("/api/v1/character-templates", headers=headers).json()["items"]
+    names = {row["name"] for row in listed}
+    assert {"甲", "乙"} <= names and "失败角色" not in names

@@ -1,14 +1,19 @@
-"""账号级剧情模板库：模型分析作品剧情结构，保存后供大纲/章节参考。"""
+"""账号级剧情模板库：分析作品剧情结构，保存后供大纲/章节参考；分析提交到任务中心。"""
+
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
+from agents.llm_streaming import emit_generation_event
+from api import generation_jobs
 from api.account_api import CurrentAccount
+from api.batch_jobs import run_child
 from api.database import Database
 from api.novel_writing_api import generate
-from api.writing_schemas import PlotTemplateAnalyzeRequest, PlotTemplateDraft
+from api.writing_schemas import PlotTemplateAnalyzeRequest, PlotTemplateDraft, WritingInput
 from db import plot_templates as plot_db
 
 
@@ -17,6 +22,83 @@ router = APIRouter(prefix="/plot-templates", tags=["剧情模板库"])
 
 class PlotTemplateSaveRequest(BaseModel):
     templates: list[PlotTemplateDraft] = Field(min_length=1, max_length=4)
+
+
+class PlotTemplateBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    novel: str = Field(min_length=1, max_length=160)
+    plot_info: str = Field(default="", max_length=6000)
+    genre: str = Field(default="", max_length=40)
+    source: str = Field(default="", max_length=200)
+
+
+class PlotTemplateBatchAnalyzeRequest(WritingInput):
+    items: list[PlotTemplateBatchItem] = Field(min_length=1, max_length=30)
+
+
+def _plot_info(novel: str, plot_info: str) -> str:
+    return plot_info.strip() or f"请按公开设定分析《{novel}》的通用剧情结构。"
+
+
+async def _analyze_and_save_plot(engine, account_id: int, novel: str, plot_info: str,
+                                 genre: str, source: str, payload: WritingInput) -> dict:
+    context = {"novel": novel, "plot_info": _plot_info(novel, plot_info), "genre": genre}
+    emit_generation_event("status", message=f"正在分析《{novel}》的剧情结构…")
+    artifact = await generate(agents.PLOT_TEMPLATE_ANALYST, context, payload)
+    templates = [item.model_dump(mode="json") for item in artifact.templates]
+    if not templates:
+        raise HTTPException(502, "没有生成剧情模板，未保存任何模板")
+    if source:
+        for item in templates:
+            item["source"] = source
+    emit_generation_event("status", message=f"正在保存 {len(templates)} 个剧情模板到模板库…")
+    _, created, updated = await run_in_threadpool(
+        plot_db.save_templates, engine, account_id, templates)
+    return {
+        "novel": novel,
+        "templates": templates,
+        "created": created,
+        "updated": updated,
+        "summary": f"剧情模板已保存：新增 {created} 个，更新 {updated} 个。",
+    }
+
+
+async def _batch_analyze_plots(items, payload: PlotTemplateBatchAnalyzeRequest,
+                               account: CurrentAccount, engine: Database) -> dict:
+    total = len(items)
+    entries, warnings = [], []
+    child_payload = WritingInput(model=payload.model, thinking=payload.thinking)
+    for index, item in enumerate(items, 1):
+        novel = item.novel.strip()
+        plot_info = item.plot_info.strip()
+        genre = item.genre.strip()
+        source = item.source.strip()
+        emit_generation_event("status", message=f"正在分析第 {index}/{total} 条：《{novel}》…")
+        try:
+            result = await run_child(
+                account_id=account.id, kind="plot_template",
+                title=f"剧情模板分析 · {novel}",
+                extra={"novel": novel, "genre": genre, "source": source},
+                operation=lambda n=novel, i=plot_info, g=genre, s=source: _analyze_and_save_plot(
+                    engine, account.id, n, i, g, s, child_payload))
+            entries.append({
+                "index": index, "novel": novel, "status": "completed",
+                "created": result["created"], "updated": result["updated"],
+                "summary": result["summary"],
+                "templates": [{"name": row.get("name"), "template_type": row.get("template_type"),
+                               "source": row.get("source")} for row in result["templates"]],
+            })
+        except HTTPException as exc:
+            entries.append({"index": index, "novel": novel, "status": "failed",
+                            "message": str(exc.detail)})
+            warnings.append(f"第 {index} 条（{novel}）：{exc.detail}")
+        except Exception:
+            entries.append({"index": index, "novel": novel, "status": "failed",
+                            "message": "分析过程异常"})
+            warnings.append(f"第 {index} 条（{novel}）：分析过程异常")
+    completed = sum(1 for entry in entries if entry["status"] == "completed")
+    return {"total": total, "completed_count": completed, "failed_count": total - completed,
+            "items": entries, "warnings": warnings[:20]}
 
 
 @router.get("", summary="列出已保存的剧情模板")
@@ -36,8 +118,39 @@ async def analyze_plot_template(payload: PlotTemplateAnalyzeRequest,
         "genre": payload.genre.strip(),
     }
     artifact = await generate(agents.PLOT_TEMPLATE_ANALYST, context, payload)
-    return {"novel": payload.novel.strip(),
-            "templates": [item.model_dump() for item in artifact.templates]}
+    templates = [item.model_dump() for item in artifact.templates]
+    source = payload.source.strip()
+    if source:
+        for item in templates:
+            item["source"] = source
+    return {"novel": payload.novel.strip(), "templates": templates}
+
+
+@router.post("/analyze/tasks", status_code=202, summary="后台分析剧情模板并自动保存")
+async def start_plot_template_analysis(payload: PlotTemplateAnalyzeRequest,
+                                       account: CurrentAccount, engine: Database):
+    novel = payload.novel.strip()
+    plot_info = payload.plot_info.strip()
+    genre = payload.genre.strip()
+    source = payload.source.strip()
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"plot-template:{uuid4().hex}",
+        kind="plot_template", title=f"剧情模板分析 · {novel}",
+        request=payload.model_dump(mode="json"),
+        operation=lambda: _analyze_and_save_plot(
+            engine, account.id, novel, plot_info, genre, source, payload),
+    ).summary()
+
+
+@router.post("/analyze/batch/tasks", status_code=202, summary="批量后台分析剧情模板")
+async def start_plot_template_batch(payload: PlotTemplateBatchAnalyzeRequest,
+                                    account: CurrentAccount, engine: Database):
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"plot-template-batch:{uuid4().hex}",
+        kind="plot_template_batch", title=f"剧情模板批量分析 · {len(payload.items)} 条",
+        request=payload.model_dump(mode="json"),
+        operation=lambda: _batch_analyze_plots(payload.items, payload, account, engine),
+    ).summary()
 
 
 @router.post("", summary="保存剧情模板")

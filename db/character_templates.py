@@ -108,6 +108,14 @@ def list_templates(engine, account_id: int, query: str = "", limit: int = 100,
     return [_row(row) for row in rows]
 
 
+def get_template(engine, account_id: int, template_id: int) -> dict | None:
+    with transaction(engine) as connection:
+        row = connection.execute(select(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id)).mappings().first()
+    return _row(row) if row else None
+
+
 def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list[dict], int, int]:
     created = 0
     updated = 0
