@@ -8,7 +8,7 @@ SET @template_category_exists := (
 );
 SET @template_category_sql := IF(
     @template_category_exists = 0,
-    "ALTER TABLE app_character_template ADD COLUMN category VARCHAR(20) NOT NULL DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/角色魅力/其他' AFTER source",
+    "ALTER TABLE app_character_template ADD COLUMN category VARCHAR(20) NOT NULL DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/其他' AFTER source",
     "SELECT 'category already exists'"
 );
 PREPARE template_category_stmt FROM @template_category_sql;

@@ -12,7 +12,7 @@ def migrate(engine) -> bool:
     with engine.begin() as connection:
         connection.exec_driver_sql(
             "ALTER TABLE app_character_template ADD COLUMN category VARCHAR(20) NOT NULL "
-            "DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/角色魅力/其他' AFTER source")
+            "DEFAULT '其他' COMMENT '模板分类：主角/反派/女主/配角/其他' AFTER source")
     return True
 
 

@@ -31,6 +31,7 @@ character_template = Table(
     Column("conflict", Text, nullable=False, default=""),
     Column("arc", Text, nullable=False, default=""),
     Column("appeal", Text, nullable=False, default=""),
+    Column("charm", Text, nullable=False, default=""),
     Column("tags", Text, nullable=False, default="[]"),
     Column("source_url", Text, nullable=False, default=""),
     Column("analysis", Text, nullable=False, default=""),
@@ -51,7 +52,7 @@ def _load_list(value):
 
 def _category(category, archetype, name) -> str:
     value = str(category or "").strip()
-    if value in {"主角", "反派", "女主", "配角", "角色魅力", "其他"}:
+    if value in {"主角", "反派", "女主", "配角", "其他"}:
         return value
     text = f"{archetype or ''} {name or ''}"
     if any(word in text for word in ("反派", "对手", "宿敌")):
@@ -62,8 +63,6 @@ def _category(category, archetype, name) -> str:
         return "主角"
     if any(word in text for word in ("配角", "盟友", "导师", "同伴")):
         return "配角"
-    if any(word in text for word in ("魅力", "记忆点")):
-        return "角色魅力"
     return "其他"
 
 
@@ -74,6 +73,7 @@ def _row(row) -> dict:
         "archetype": row["archetype"], "summary": row["summary"],
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
+        "charm": row["charm"],
         "tags": _load_list(row["tags"]), "source_url": row["source_url"],
         "analysis": row["analysis"],
         "account_id": row["account_id"], "is_shared": bool(row["is_shared"]),
@@ -131,6 +131,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 "conflict": str(item.get("conflict") or "").strip(),
                 "arc": str(item.get("arc") or "").strip(),
                 "appeal": str(item.get("appeal") or "").strip(),
+                "charm": str(item.get("charm") or "").strip(),
                 "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
                 "source_url": str(item.get("source_url") or "").strip(),
                 "analysis": str(item.get("analysis") or "").strip(),
@@ -164,6 +165,7 @@ def update_template(engine, account_id: int, template_id: int, item: dict) -> di
         "conflict": str(item.get("conflict") or "").strip(),
         "arc": str(item.get("arc") or "").strip(),
         "appeal": str(item.get("appeal") or "").strip(),
+        "charm": str(item.get("charm") or "").strip(),
         "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
         "source_url": str(item.get("source_url") or "").strip(),
         "analysis": str(item.get("analysis") or "").strip(),

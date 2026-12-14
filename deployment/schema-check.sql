@@ -41,6 +41,7 @@
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
 --   app_novel_creation_draft（整表）             python -m db.migrate_novel_creation_drafts / deployment/novel-creation-drafts.sql
+--   app_character_template.charm（角色魅力）       python -m db.migrate_character_template_charm / deployment/character-template-charm.sql
 SELECT CONCAT('缺表：', n.t) AS missing
 FROM (
 SELECT 'app_account' AS t
@@ -197,6 +198,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'app_character_template' AS t, 'genre' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'category' AS c
+    UNION ALL
+    SELECT 'app_character_template' AS t, 'charm' AS c
     UNION ALL
     SELECT 'app_plot_template' AS t, 'nodes' AS c
     UNION ALL

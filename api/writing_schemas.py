@@ -664,6 +664,7 @@ class CharacterTemplateDraft(Generated):
     conflict: str = Field(default="", max_length=400)
     arc: str = Field(default="", max_length=600)
     appeal: str = Field(default="", max_length=400)
+    charm: str = Field(default="", max_length=600)
     tags: list[str] = Field(default_factory=list, max_length=8)
     source_url: str = Field(default="", max_length=500)
     analysis: str = Field(default="", max_length=2000)

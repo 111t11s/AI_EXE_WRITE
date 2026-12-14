@@ -3920,8 +3920,9 @@ let characterTemplateChatDraft = null;
 let characterTemplateChatBusy = false;
 let characterTemplateEditingId = null;
 let characterTemplateLatestReply = '';
+let characterTemplateLoadError = '';
 const characterTemplatePageSize = 6;
-const characterTemplateCategories = ['主角', '反派', '女主', '配角', '角色魅力', '其他'];
+const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
 
 function characterTemplateAnalysis(item) {
   const analysis = String(item.analysis || '').trim();
@@ -3963,6 +3964,7 @@ function characterTemplateCard(item, index, selectable = false) {
     item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
     item.arc ? muted(`成长弧线：${item.arc}`) : null,
     item.appeal ? muted(`记忆点：${item.appeal}`) : null,
+    item.charm ? muted(`角色魅力：${item.charm}`) : null,
     characterTemplateAnalysis(item),
     item.source_url ? muted(`来源：${item.source_url}`) : null,
     !selectable ? element('footer', {class: 'character-template-foot'},
@@ -4004,8 +4006,7 @@ function characterTemplateMultiFilter(label, options, selected) {
 }
 
 function characterTemplateFilters() {
-  const categories = [...new Set([...characterTemplateCategories,
-    ...characterTemplateSaved.map(item => item.category || '其他')])];
+  const categories = [...new Set(characterTemplateSaved.map(item => item.category || '其他'))];
   const genres = [...new Set(characterTemplateSaved.map(item => item.genre || '未分类'))];
   return element('div', {class: 'template-filters'},
     characterTemplateMultiFilter('共享', [['shared', '共享'], ['private', '非共享']], characterTemplateSharedFilter),
@@ -4045,6 +4046,7 @@ function characterTemplateDetail(item) {
       item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
       item.arc ? muted(`成长弧线：${item.arc}`) : null,
       item.appeal ? muted(`记忆点：${item.appeal}`) : null,
+      item.charm ? muted(`角色魅力：${item.charm}`) : null,
       characterTemplateAnalysis(item),
       item.source_url ? muted(`来源链接：${item.source_url}`) : null)),
     element('footer', {class: 'character-template-foot template-detail-foot'},
@@ -4081,6 +4083,7 @@ function characterKitDetail(item) {
     item.conflict ? element('section', {}, element('h3', {}, '主要冲突'), prose(item.conflict)) : null,
     item.arc ? element('section', {}, element('h3', {}, '成长弧线'), prose(item.arc)) : null,
     item.appeal ? element('section', {}, element('h3', {}, '记忆点'), prose(item.appeal)) : null,
+    element('section', {}, element('h3', {}, '角色魅力'), prose(item.charm || '暂无角色魅力信息')),
     characterTemplateAnalysis(item),
   ];
   const asideSections = [
@@ -4143,6 +4146,11 @@ function characterTemplateStats() {
 }
 
 function characterTemplateSavedPanel() {
+  if (characterTemplateLoadError) {
+    return element('section', {class: 'panel character-kit'},
+      empty('角色模板读取失败', characterTemplateLoadError,
+        button('重试读取', () => void loadCharacterTemplates(), 'primary')));
+  }
   const filtered = characterTemplateSaved.filter(item => {
     if (characterTemplateSharedFilter.size) {
       const sharing = item.is_shared ? 'shared' : 'private';
@@ -4231,6 +4239,7 @@ function characterTemplateLiveSummary() {
     draft.conflict ? muted(`主要冲突：${draft.conflict}`) : null,
     draft.arc ? muted(`成长弧线：${draft.arc}`) : null,
     draft.appeal ? muted(`记忆点：${draft.appeal}`) : null,
+    draft.charm ? muted(`角色魅力：${draft.charm}`) : null,
     draft.analysis ? element('details', {class: 'template-analysis', open: true},
       element('summary', {}, '分析思路'), prose(draft.analysis)) : null,
     characterTemplateLatestReply ? element('div', {class: 'template-latest'},
@@ -4282,7 +4291,7 @@ function characterTemplateCreateView() {
 
 function characterTemplateDraftOf(item) {
   const fields = ['name', 'source', 'category', 'archetype', 'summary', 'traits', 'motivation',
-    'conflict', 'arc', 'appeal', 'tags', 'source_url', 'analysis'];
+    'conflict', 'arc', 'appeal', 'charm', 'tags', 'source_url', 'analysis'];
   return Object.fromEntries(fields.filter(field => item[field] != null).map(field => [field, item[field]]));
 }
 
@@ -4390,8 +4399,11 @@ async function loadCharacterTemplates() {
   try {
     const data = await api('/character-templates', {filters: {limit: 200}});
     characterTemplateSaved = data.items || [];
+    characterTemplateLoadError = '';
   } catch (error) {
-    characterTemplateSaved = [];
+    // 读取失败时保留已有列表并明确提示，不能像"没有模板"一样把页面显示成 0 张。
+    characterTemplateLoadError = error.message;
+    notify(`角色模板读取失败：${error.message}`, 'error');
   }
   if (state.screen === 'templates') render();
 }

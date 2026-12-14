@@ -1,4 +1,4 @@
-﻿# 墨间 · 小说工作台
+# 墨间 · 小说工作台
 
 > 项目全貌、架构与开发约定见 **[PROJECT.md](PROJECT.md)**，改动本仓库前请先读它；本文件只记录功能变更。
 
@@ -413,3 +413,5 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 新建小说五阶段支持任意阶段「保存草稿」与「草稿箱」续接：保存书名、基础设定、当前阶段、模板选择、三段确认对话和各阶段构造到账号级草稿（`app_novel_creation_draft`），书架与新建页都能从草稿箱继续编辑，创建作品成功后自动删除对应草稿。接口为 `GET/POST /api/v1/novel-assistant/drafts`、`GET/PUT/DELETE /api/v1/novel-assistant/drafts/{id}`。部署前老库执行 `deployment/novel-creation-drafts.sql`（或 `python -m db.migrate_novel_creation_drafts`）。版本串 `novel-draft-save-20261214`。
 
 角色模板库新增「角色魅力」分类：角色分析与对话整理智能体的分类选项扩展为主角/反派/女主/配角/角色魅力/其他，分类归一与角色类型筛选同步支持该分类（筛选固定列出全部分类并并入已有数据中的其他分类）。版本串 `charm-category-20261214`。
+
+角色模板详情新增「角色魅力」字段（与「记忆点」分开）：新增 `app_character_template.charm`，角色分析/对话整理智能体输出 `charm`，人物详情、卡片展开与右侧实时总结均展示该字段，扩展编辑时保留；同时撤销上一轮把「角色魅力」加入角色类型分类的改动（角色类型仍为主角/反派/女主/配角/其他，已写入该分类的模板在迁移时回退为「其他」）。部署前老库执行 `deployment/character-template-charm.sql`（或 `python -m db.migrate_character_template_charm`）。角色模板库读取失败时不再把页面显示成“已保存 0 张”，而是保留错误提示和「重试读取」按钮。版本串 `character-charm-detail-20261214`。

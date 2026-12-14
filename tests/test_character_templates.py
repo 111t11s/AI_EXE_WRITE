@@ -152,20 +152,31 @@ def test_character_template_normalizes_same_name_and_source(novel):
     assert next(item for item in merged["items"] if item["name"] == "归一角色")["summary"] == "新角度合并后的第二版。"
 
 
-def test_character_template_supports_charm_category(novel):
+def test_character_template_supports_charm_detail(novel):
     from agents import writing_agents as agents
     from db.character_templates import _category
 
     assert "角色魅力" in agents.CHARACTER_TEMPLATE_ANALYST.task
     assert "角色魅力" in agents.CHARACTER_TEMPLATE_CHAT.task
-    assert _category("角色魅力", "主角", "某人") == "角色魅力"
-    assert _category("", "魅力型角色", "某人") == "角色魅力"
+    # 角色魅力是人物详情字段，不再作为角色类型分类。
+    assert _category("角色魅力", "主角", "某人") == "主角"
+    assert _category("", "魅力型角色", "某人") == "其他"
 
     headers = novel["headers"]["writer"]
+    charm = "冷静外壳下的可靠感：每次冒险前先算代价，却总在关键时刻替同伴兜底。"
     candidate = CharacterTemplateDraft(
-        name="魅力角色", source="测试书", category="角色魅力",
-        summary="主要魅力来自反差与行动力。").model_dump()
+        name="魅力角色", source="测试书", category="主角",
+        summary="主要魅力来自反差与行动力。", charm=charm).model_dump()
     saved = novel["client"].post("/api/v1/character-templates",
                                  json={"templates": [candidate]}, headers=headers)
     assert saved.status_code == 200, saved.text
-    assert saved.json()["items"][0]["category"] == "角色魅力"
+    item = saved.json()["items"][0]
+    assert item["category"] == "主角"
+    assert item["charm"] == charm
+    updated = novel["client"].put(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"name": "魅力角色", "source": "测试书", "category": "主角",
+              "summary": "主要魅力来自反差与行动力。",
+              "charm": "补充后的角色魅力。"}, headers=headers)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["item"]["charm"] == "补充后的角色魅力。"
