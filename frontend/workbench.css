@@ -665,11 +665,13 @@ body.task-progress-open .task-flow::-webkit-scrollbar{display:none}
 @media(max-width:760px){body.task-progress-open{overflow:auto}body.task-progress-open .task-progress-page{height:auto}body.task-progress-open .task-progress-main,body.task-progress-open .task-flow{overflow:visible}}#task-flow-detail{display:grid;gap:12px}
 /* Fix: author display rules must not override the hidden attribute */
 #task-flow-detail[hidden]{display:none}
-/* Let the page scroll (scrollbar hidden) so long results and action buttons stay reachable */
-body.task-progress-open{overflow-y:auto}
-body.task-progress-open .task-progress-page{height:auto;display:block}
-body.task-progress-open .task-progress-main,
-body.task-progress-open .task-flow{overflow:visible}
+/* 任务进度页固定在一屏内：左侧流程/右侧子任务各自内部滚动，浏览器与工作区都不出现滚动条（最终结果在弹窗里查看） */
+body.task-progress-open .workspace{overflow:hidden;scrollbar-width:none;-ms-overflow-style:none}
+body.task-progress-open .workspace::-webkit-scrollbar{width:0;height:0}
+body.task-progress-open .task-progress-page>.panel-head{flex:none}
+body.task-progress-open .task-progress-grid{align-items:stretch;overflow:hidden}
+.rail{scrollbar-width:none;-ms-overflow-style:none}
+.rail::-webkit-scrollbar{width:0;height:0}
 /* Compact progress header and plan result toolbar */
 #task-progress-title{font-size:clamp(1.05rem,1.4vw,1.3rem);line-height:1.3}
 #task-progress-status{color:var(--green);font-weight:600}
