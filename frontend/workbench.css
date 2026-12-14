@@ -1577,3 +1577,45 @@ hr,.details details{border-color:var(--line)}
 .task-result-dialog .dialog-foot{flex:none;margin-top:10px}
 .task-result-pages{display:grid;gap:9px}
 @media(max-width:760px){.task-result-dialog{width:calc(100% - 16px);height:calc(100dvh - 24px)}}
+
+/* 任务进度页紧凑布局：压缩页头与卡片，5 条子任务 + 分页器一屏展示，不用滚动 */
+body.task-progress-open .workspace{padding-bottom:14px}
+body.task-progress-open .topline{height:34px;margin-bottom:6px;font-size:.78rem}
+body.task-progress-open .task-progress-page>.panel-head{padding-bottom:6px;margin-bottom:8px;gap:8px;align-items:center}
+body.task-progress-open .task-progress-page>.panel-head .eyebrow{margin:0;font-size:.7rem}
+body.task-progress-open #task-progress-title{font-size:clamp(1.05rem,1.45vw,1.35rem);line-height:1.2;margin:0}
+body.task-progress-open .task-progress-page>.panel-head .button{min-height:32px;padding:5px 12px;font-size:.78rem}
+body.task-progress-open .task-progress-grid{gap:10px;grid-template-columns:200px minmax(0,1fr)}
+body.task-progress-open .task-flow{gap:6px;align-content:start}
+body.task-progress-open .task-flow-head{padding:0 2px}
+body.task-progress-open .task-flow-head h2{font-size:.8rem}
+body.task-progress-open .task-flow-head .button{min-height:26px;padding:2px 8px;font-size:.72rem}
+body.task-progress-open .task-flow-card{padding:8px 10px;border-radius:10px}
+body.task-progress-open .task-flow-card h2{margin-bottom:4px;font-size:.76rem}
+body.task-progress-open .task-flow-list{gap:4px}
+body.task-progress-open .task-flow-list li{padding:4px 8px;font-size:.78rem;border-radius:6px}
+body.task-progress-open .task-flow-card p{font-size:.8rem;line-height:1.4}
+body.task-progress-open #task-flow-detail{gap:6px}
+body.task-progress-open .task-flow-result{padding:8px 10px;font-size:.85rem}
+body.task-progress-open .task-progress-main{gap:8px}
+body.task-progress-open .generation-stream{margin-bottom:0}
+body.task-progress-open .generation-stream .generation-head{font-size:.78rem}
+body.task-progress-open .generation-stream .generation-output{min-height:110px;max-height:38vh}
+body.task-progress-open .generation-thinking pre{max-height:20vh}
+body.task-progress-open .task-children{margin-top:0;padding:10px 12px;border-radius:10px}
+body.task-progress-open .task-children-head{margin-bottom:6px}
+body.task-progress-open .task-children-head h2{font-size:.9rem;margin:0}
+body.task-progress-open .task-children-head .muted{font-size:.68rem}
+body.task-progress-open #task-children-list{gap:4px}
+body.task-progress-open .task-child-row{padding:5px 0;gap:10px}
+body.task-progress-open .task-child-overall{padding:0 0 6px}
+body.task-progress-open .task-child-info{gap:1px}
+body.task-progress-open .task-child-info strong{font-size:.78rem;line-height:1.35}
+body.task-progress-open .task-child-meta{font-size:.66rem;line-height:1.3}
+body.task-progress-open .task-child-bar{height:6px}
+body.task-progress-open .task-child-row>.button{min-height:28px;padding:4px 12px;font-size:.72rem}
+body.task-progress-open .task-children-pager{margin-top:6px;padding-top:6px;gap:8px}
+body.task-progress-open .task-children-pager .button{min-height:28px;padding:4px 12px;font-size:.72rem}
+body.task-progress-open .task-stage-heading{margin:4px 0 1px;font-size:.68rem}
+body.task-progress-open .progress-actions{margin-bottom:0}
+body.task-progress-open .progress-actions .button{min-height:30px;padding:4px 12px;font-size:.74rem}
