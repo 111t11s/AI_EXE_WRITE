@@ -144,3 +144,6 @@ captures/
 /tests/scripts
 # Local visual-tool artifacts
 .dsh-vision-toolkit/
+
+# Playwright 临时 profile 与截图（不要提交登录态）
+.tmp-pw/

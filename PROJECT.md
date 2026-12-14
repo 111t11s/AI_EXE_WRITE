@@ -563,6 +563,8 @@ description: <中文一句话>
 ### 11.1
 
 - **视觉基线（2026-12）**：暖纸 `#f4f1e9`、墨色文字、墨蓝 `#3d5a73` 主操作；标题衬线、UI 无衬线；面板 12px 圆角 + 细边框 + 轻阴影。新页面优先复用这些令牌，不再逐页写紫色/渐变。
+- **UI 改动验证（强制，见 AGENTS.md §7）**：改任何前端页面/样式/弹窗/交互后，必须用 Playwright（`channel="msedge"`、非 headless、`--start-maximized` + `no_viewport=True`）打开真实运行页面并最大化窗口截图核对，不能用 mock 或静态检查代替；专用登录态目录 `.tmp-pw/profile`（已 gitignore），截图失败需在交付说明中明确写出。
+- **前端开发铁律（强制，见 AGENTS.md §8）**：改 UI 必须真实浏览器最大化截图分析并按需对照修改前；任何情况下不得出现页面/工作区/侧栏滚动条；卡片信息必须完整展示、不得被遮挡或裁切；UI 调整从合并按钮、清理不重要提示和说明开始。
  文件与加载顺序
 
 `index.html`（唯一页面，静态声明全部容器与 8 个 `<dialog>`）→ `runtime-config.js`（同步注入 `window.AITXT_CONFIG.apiBaseUrl`，空串 = 同源 `/api/v1`）→ importmap（给模块加统一 `?v=`）→ `bootstrap.js`（动态 import `workbench.js`，等 `ready`，摘启动遮罩，失败显示错误与重试）。
@@ -747,7 +749,7 @@ description: <中文一句话>
 | 改 prompt / 加写作方法 | 只改 `agents/skills/<name>/SKILL.md` 或其 references，**不需要数据库迁移**；确认加载条件是否要一起改（`*_skills.py`） |
 | 加任务分类 | `api/generation_jobs.py` 的 `KIND_CATEGORY`/`CATEGORY_KINDS` + 前端 `taskCenterView` 的分类标签 |
 | 加审批类型 | `db/entity_reviews.py` 或 `consistency_approvals.py` 模式 → `approvals_api.py` 聚合 → 前端 `approvalsView` |
-| 改前端交互 | 先读 `render()`/`initialState()`/`activate()` 三处分派；弹窗统一走 `openAction`；改完记得刷新 `index.html` 的 importmap 版本（缓存有 no-cache 兜底） |
+| 改前端交互 | 先读 `render()`/`initialState()`/`activate()` 三处分派；弹窗统一走 `openAction`；遵守 AGENTS.md §7/§8（真实浏览器最大化截图验证、无滚动条、卡片完整展示、先合并按钮与清理不重要提示）；改完记得刷新 `index.html` 的 importmap 版本（缓存有 no-cache 兜底） |
 | 改数据库结构 | 见 §6.4 的 checklist，四份材料要同步 |
 | 排查生成失败 | 任务中心看 `job.error` → 日志（`logs/ai_write.log`）→ 对照 §10.6 的校验表 → 确认 `.env` 的 base_url 不是网页地址（HTML 网关） |
 
