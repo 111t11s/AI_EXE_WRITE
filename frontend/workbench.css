@@ -1556,3 +1556,12 @@ hr,.details details{border-color:var(--line)}
 .new-novel-chat-summary .muted{margin:0;font-size:.68rem}
 .new-novel-chat-head .actions{flex:none}
 .new-novel-chat-head .button{min-height:30px;padding:4px 10px;font-size:.7rem}
+
+.novel-draft-list{display:grid;gap:8px;max-height:56vh;overflow-y:auto;padding:2px}
+.novel-draft-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #e2d9c8;border-radius:10px;background:#fdfaf3}
+.novel-draft-copy{display:grid;gap:3px;min-width:0}
+.novel-draft-copy strong{font-size:.88rem;overflow-wrap:anywhere}
+.novel-draft-copy .muted{margin:0;font-size:.7rem;line-height:1.4}
+.novel-draft-row .actions{flex:none}
+.new-novel-page-head .muted{margin:2px 0 0;font-size:.7rem}
+@media(max-width:620px){.novel-draft-row{align-items:flex-start;flex-direction:column}}

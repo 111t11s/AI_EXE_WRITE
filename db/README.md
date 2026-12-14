@@ -126,6 +126,7 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 - migrate_creation_allocation.py: adds app_creation_plan.allocation for the volume plot allocation; deployment/creation-allocation.sql is the schema-admin migration.
 - migrate_creation_finalized_version.py: adds app_creation_entity.finalized_version so changed drafts update formal novel_faction/novel_character rows; deployment/creation-finalized-version.sql is the schema-admin migration.
 - migrate_creation_seed_draft.py: adds app_creation_plan.seed_draft for resumable world-seed cards; deployment/creation-seed-draft.sql is the schema-admin migration.
+- novel_creation_drafts.py / migrate_novel_creation_drafts.py: account-scoped new-novel five-stage drafts stored in app_novel_creation_draft; deployment/novel-creation-drafts.sql is the schema-admin migration.
 - migrate_character_template_shared.py: adds app_character_template.is_shared for account-wide template sharing; deployment/character-template-shared.sql is the schema-admin migration.
 - migrate_character_template_analysis.py: adds app_character_template.analysis for visible analysis notes; deployment/character-template-analysis.sql is the schema-admin migration.
 - migrate_character_template_category.py: adds app_character_template.category for card filters; deployment/character-template-category.sql is the schema-admin migration.

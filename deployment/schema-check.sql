@@ -40,6 +40,7 @@
 --   novel_project.imported_from（导入来源标记）     python -m db.migrate_project_imported / deployment/project-imported.sql
 --   novel_chapter_character                  python -m db.migrate_chapter_cast / deployment/chapter-cast.sql
 --   novel_volume_character                   python -m db.migrate_volume_characters（无独立 SQL，需临时 DDL 权限）
+--   app_novel_creation_draft（整表）             python -m db.migrate_novel_creation_drafts / deployment/novel-creation-drafts.sql
 SELECT CONCAT('缺表：', n.t) AS missing
 FROM (
 SELECT 'app_account' AS t
@@ -115,6 +116,8 @@ SELECT 'app_account' AS t
     SELECT 'app_creation_entity_version' AS t
     UNION ALL
     SELECT 'app_creation_message' AS t
+    UNION ALL
+    SELECT 'app_novel_creation_draft' AS t
 ) AS n
 LEFT JOIN information_schema.tables AS tb
        ON tb.table_schema = DATABASE() AND tb.table_name = n.t

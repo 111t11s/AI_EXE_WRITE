@@ -886,3 +886,85 @@ def test_novel_stage_summary_returns_construction(novel, monkeypatch):
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert "记忆" in response.json()["summary"]
+
+
+DRAFT_PAYLOAD = {
+    "draft": {"title": "星星点灯", "genre": "东方玄幻", "styles": "平实自然",
+              "tags": ["升级流", "群像"], "audience": "male", "perspective": "first",
+              "words": "300000", "ratio": "3223", "requirements": "主角要还债",
+              "outline_notes": "第一卷完成第一次大转折", "outline_mode": "strict"},
+    "stage": 3,
+    "completed_stages": [1, 2],
+    "selected": {"world_ids": [11], "character_ids": [21, 22], "plot_ids": [31]},
+    "chats": {"world": [{"role": "assistant", "content": "选项1：规则优先"},
+                        {"role": "user", "content": "选 1"}],
+              "character": [], "plot": []},
+    "summaries": {"world": {"summary": "灵脉以记忆为代价，势力围绕灵脉井形成停战。",
+                            "key_points": ["代价：失去记忆", "势力：三方牵制"]},
+                  "character": None, "plot": None},
+    "chat_input": "还在输入的追问",
+}
+
+
+def test_novel_draft_can_be_saved_listed_resumed_and_deleted(novel):
+    headers = novel["headers"]["writer"]
+    created = novel["client"].post("/api/v1/novel-assistant/drafts", json=DRAFT_PAYLOAD, headers=headers)
+    assert created.status_code == 201, created.text
+    item = created.json()["item"]
+    assert item["title"] == "星星点灯"
+    assert item["stage"] == 3
+
+    listed = novel["client"].get("/api/v1/novel-assistant/drafts", headers=headers)
+    assert listed.status_code == 200, listed.text
+    assert [row["id"] for row in listed.json()["items"]] == [item["id"]]
+
+    detail = novel["client"].get(f"/api/v1/novel-assistant/drafts/{item['id']}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    payload = detail.json()["item"]["payload"]
+    assert payload["draft"]["perspective"] == "first"
+    assert payload["draft"]["outline_mode"] == "strict"
+    assert payload["completed_stages"] == [1, 2]
+    assert payload["chats"]["world"][1]["content"] == "选 1"
+    assert payload["summaries"]["world"]["key_points"] == ["代价：失去记忆", "势力：三方牵制"]
+    assert payload["selected"]["character_ids"] == [21, 22]
+    assert payload["chat_input"] == "还在输入的追问"
+
+    updated_payload = {**DRAFT_PAYLOAD, "stage": 5,
+                       "summaries": {**DRAFT_PAYLOAD["summaries"],
+                                     "plot": {"summary": "每卷用不可逆的代价升级冲突。", "key_points": ["卷末钩子"]}}}
+    updated = novel["client"].put(f"/api/v1/novel-assistant/drafts/{item['id']}",
+                                  json=updated_payload, headers=headers)
+    assert updated.status_code == 200, updated.text
+    assert updated.json()["item"]["stage"] == 5
+
+    removed = novel["client"].delete(f"/api/v1/novel-assistant/drafts/{item['id']}", headers=headers)
+    assert removed.status_code == 204, removed.text
+    missing = novel["client"].get(f"/api/v1/novel-assistant/drafts/{item['id']}", headers=headers)
+    assert missing.status_code == 404
+
+
+def test_novel_drafts_are_private_to_their_account(novel):
+    headers = novel["headers"]["writer"]
+    created = novel["client"].post("/api/v1/novel-assistant/drafts", json=DRAFT_PAYLOAD, headers=headers)
+    draft_id = created.json()["item"]["id"]
+    other = novel["headers"]["other"]
+    assert novel["client"].get("/api/v1/novel-assistant/drafts", headers=other).json()["items"] == []
+    assert novel["client"].get(f"/api/v1/novel-assistant/drafts/{draft_id}", headers=other).status_code == 404
+    assert novel["client"].put(f"/api/v1/novel-assistant/drafts/{draft_id}",
+                               json=DRAFT_PAYLOAD, headers=other).status_code == 404
+    assert novel["client"].delete(f"/api/v1/novel-assistant/drafts/{draft_id}", headers=other).status_code == 404
+    assert novel["client"].get(f"/api/v1/novel-assistant/drafts/{draft_id}", headers=headers).status_code == 200
+
+
+def test_novel_draft_validates_stage_and_unknown_fields(novel):
+    headers = novel["headers"]["writer"]
+    invalid_stage = {**DRAFT_PAYLOAD, "stage": 6}
+    assert novel["client"].post("/api/v1/novel-assistant/drafts", json=invalid_stage,
+                                headers=headers).status_code == 422
+    unknown = {**DRAFT_PAYLOAD, "surprise": True}
+    assert novel["client"].post("/api/v1/novel-assistant/drafts", json=unknown,
+                                headers=headers).status_code == 422
+    # 基础信息可以留空：任何阶段都能保存。
+    empty = novel["client"].post("/api/v1/novel-assistant/drafts",
+                                 json={"stage": 1}, headers=headers)
+    assert empty.status_code == 201, empty.text

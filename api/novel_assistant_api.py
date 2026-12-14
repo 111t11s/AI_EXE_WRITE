@@ -2,7 +2,7 @@
 
 from uuid import uuid4
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -11,11 +11,13 @@ from starlette.concurrency import run_in_threadpool
 from db.models import WorldTemplate
 
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
+from api.database import Database
 from api.generation_stream import generation_response
 from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.writing_schemas import OutlineTheme
 from agents.outline_skills import OutlineSkillError, outline_skill_selection
+from db import novel_creation_drafts as draft_db
 
 router = APIRouter(prefix="/novel-assistant")
 _sessions: dict[str, ConversationState] = {}
@@ -78,6 +80,69 @@ class StageChatRequest(BaseModel):
     model: str | None = Field(default=None, max_length=40)
 
 
+class NovelDraftFields(BaseModel):
+    """新建小说页面保存的表单字段（与前端 newNovelDraft 对应，snake_case）。"""
+
+    model_config = ConfigDict(extra="forbid")
+    title: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=200)
+    styles: str = Field(default="", max_length=200)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    audience: Literal["male", "female", "neutral"] = "neutral"
+    perspective: Literal["first", "third"] = "third"
+    words: str = Field(default="1000000", max_length=20)
+    ratio: str = Field(default="343", max_length=20)
+    requirements: str = Field(default="", max_length=5000)
+    outline_notes: str = Field(default="", max_length=5000)
+    outline_mode: Literal["guided", "free", "strict"] = "guided"
+
+
+class NovelDraftSelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    world_ids: list[int] = Field(default_factory=list, max_length=200)
+    character_ids: list[int] = Field(default_factory=list, max_length=200)
+    plot_ids: list[int] = Field(default_factory=list, max_length=200)
+
+
+class NovelDraftChatTurn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class NovelDraftSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    summary: str = Field(default="", max_length=4000)
+    key_points: list[str] = Field(default_factory=list, max_length=20)
+
+
+class NovelDraftChats(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    world: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
+    character: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
+    plot: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
+
+
+class NovelDraftSummaries(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    world: NovelDraftSummary | None = None
+    character: NovelDraftSummary | None = None
+    plot: NovelDraftSummary | None = None
+
+
+class NovelDraftPayload(BaseModel):
+    """保存新建小说任意阶段的完整草稿：表单、当前阶段、完成标记、模板选择、对话与阶段构造。"""
+
+    model_config = ConfigDict(extra="forbid")
+    draft: NovelDraftFields = Field(default_factory=NovelDraftFields)
+    stage: int = Field(default=1, ge=1, le=5)
+    completed_stages: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
+    selected: NovelDraftSelection = Field(default_factory=NovelDraftSelection)
+    chats: NovelDraftChats = Field(default_factory=NovelDraftChats)
+    summaries: NovelDraftSummaries = Field(default_factory=NovelDraftSummaries)
+    chat_input: str = Field(default="", max_length=2000)
+
+
 @router.post("/stage-chat", summary="新建小说阶段确认对话")
 async def stage_chat(request: StageChatRequest, user: CurrentAccount):
     from api.novel_writing_api import generate
@@ -114,6 +179,49 @@ async def stage_summary(request: StageChatRequest, user: CurrentAccount):
     }
     result = await generate(agents.CREATION_STAGE_SUMMARY, context, WritingInput(model=request.model))
     return {"summary": result.summary, "key_points": result.key_points}
+
+
+@router.get("/drafts", summary="列出当前账号新建小说草稿")
+async def list_novel_drafts(user: CurrentAccount, engine: Database,
+                            limit: int = Query(default=100, ge=1, le=200)) -> dict:
+    items = await run_in_threadpool(draft_db.list_drafts, engine, user.id, limit)
+    return {"items": items}
+
+
+@router.post("/drafts", status_code=201, summary="保存新建小说草稿")
+async def create_novel_draft(payload: NovelDraftPayload, user: CurrentAccount,
+                             engine: Database) -> dict:
+    item = await run_in_threadpool(
+        draft_db.create_draft, engine, user.id, payload.draft.title.strip(), payload.stage,
+        payload.model_dump(mode="json"))
+    return {"item": item}
+
+
+@router.get("/drafts/{draft_id}", summary="读取新建小说草稿")
+async def read_novel_draft(draft_id: int, user: CurrentAccount, engine: Database) -> dict:
+    item = await run_in_threadpool(draft_db.get_draft, engine, user.id, draft_id)
+    if not item:
+        raise HTTPException(404, "草稿不存在")
+    return {"item": item}
+
+
+@router.put("/drafts/{draft_id}", summary="更新新建小说草稿")
+async def update_novel_draft(draft_id: int, payload: NovelDraftPayload, user: CurrentAccount,
+                             engine: Database) -> dict:
+    item = await run_in_threadpool(
+        draft_db.update_draft, engine, user.id, draft_id, payload.draft.title.strip(),
+        payload.stage, payload.model_dump(mode="json"))
+    if not item:
+        raise HTTPException(404, "草稿不存在")
+    return {"item": item}
+
+
+@router.delete("/drafts/{draft_id}", status_code=204, summary="删除新建小说草稿")
+async def delete_novel_draft(draft_id: int, user: CurrentAccount, engine: Database):
+    removed = await run_in_threadpool(draft_db.delete_draft, engine, user.id, draft_id)
+    if not removed:
+        raise HTTPException(404, "草稿不存在")
+    return None
 
 
 @router.post("/creation-suggest", summary="为新作品表单字段提供 AI 帮写内容")

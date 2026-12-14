@@ -409,3 +409,5 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 阶段标题与模板选择合并成一行，对话区弹性占满剩余高度，模板说明收进选择行。版本串 `stage-confirm-build-20261213`。
 
 阶段对话增加「确认并生成构造」：调用 `/novel-assistant/stage-summary` 总结对话，保存构造后才允许进入下一阶段；右侧详情可查看总结。版本串 `stage-confirm-build-20261213`。
+
+新建小说五阶段支持任意阶段「保存草稿」与「草稿箱」续接：保存书名、基础设定、当前阶段、模板选择、三段确认对话和各阶段构造到账号级草稿（`app_novel_creation_draft`），书架与新建页都能从草稿箱继续编辑，创建作品成功后自动删除对应草稿。接口为 `GET/POST /api/v1/novel-assistant/drafts`、`GET/PUT/DELETE /api/v1/novel-assistant/drafts/{id}`。部署前老库执行 `deployment/novel-creation-drafts.sql`（或 `python -m db.migrate_novel_creation_drafts`）。版本串 `novel-draft-save-20261214`。

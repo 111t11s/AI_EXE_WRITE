@@ -2,7 +2,7 @@
 
 > 本文件是**给后续任务（新会话、新智能体、新同事）看的项目全貌**。开工前先读完对应的章节，不要靠猜。
 > 维护规则见文末 §19；`README.md` 是**功能变更日志**（按时间追加的"做了什么"），本文件是**当前状态的说明书**（"现在是什么样"），两者不要混写。
-> 最后核对：2026-12-07，基线提交 `693193b`（`master`）。文中 `路径:行号` 便于定位，行号会随改动漂移，优先按符号名搜索。
+> 最后核对：2026-12-14，基线提交 `2333741`（`master`）。文中 `路径:行号` 便于定位，行号会随改动漂移，优先按符号名搜索。
 
 ---
 
@@ -122,7 +122,7 @@ FastAPI app (main.py)
 按职责分四类：
 
 - **通用 CRUD 与契约**：`novel_contracts.py`（16 个资源的声明式定义）、`novel_crud_api.py`（据此自动生成 5×16 条路由）、`novel_schemas.py`、`novel_tables.py`、`ownership.py`（归属校验）、`database.py`（事务 + MySQL 错误码翻译）。
-- **写作与生成**：`novel_writing_api.py`（最大，133 KB，所有生成类接口）、`writing_schemas.py`（40 KB，请求/回执模型与长度校验）、`novel_writing_store.py`（落库：大纲/章节/正文/人物进展）、`chapter_contract.py`（从规划派生章节契约，不落库）、`character_progress.py`、`character_profiles.py`、`novel_assistant_api.py`（设定问答、新建作品、世界观模板解析）、`outline_plan_api.py`（P1 大纲规划：台账/方向/骨架/简报）、`outline_plan.py`（台账抽取、简报组装与生成后对照）。
+- **写作与生成**：`novel_writing_api.py`（最大，133 KB，所有生成类接口）、`writing_schemas.py`（40 KB，请求/回执模型与长度校验）、`novel_writing_store.py`（落库：大纲/章节/正文/人物进展）、`chapter_contract.py`（从规划派生章节契约，不落库）、`character_progress.py`、`character_profiles.py`、`novel_assistant_api.py`（设定问答、新建小说阶段对话与草稿、新建作品、世界观模板解析）、`outline_plan_api.py`（P1 大纲规划：台账/方向/骨架/简报）、`outline_plan.py`（台账抽取、简报组装与生成后对照）。
 - **核对与治理**：`novel_consistency_api.py`（74 KB，四阶段核对 + 修复 + 新实体审核）、`consistency_scope.py`（上下文预算与检索）、`generation_jobs.py`（任务中心 + SSE）、`generation_stream.py`（SSE 编码与心跳）、`approvals_api.py`（审批中心聚合）、`entity_reviews.py`。
 - **周边**：`account_api.py`、`model_api.py`、`document_topics_api.py`、`story_notes_api.py`（伏笔/杂记）、`novel_export_api.py`、`public_library_api.py`、`project_trash_api.py`、`project_stats_api.py`、`novel_character_progress_api.py`、`novel_character_profile_api.py`、`trends_api.py`（热点榜单/搜索/选题）。
 
@@ -142,9 +142,9 @@ FastAPI app (main.py)
 | `mcp/` | stdio MCP server：把 CRUD + 写作接口包成工具；`worldbuilding.py` 负责起进程、透传 token |
 | `skills/` | 24 个技能目录，见 §10 |
 
-### 4.5 `db/`（32 个 migrate 脚本 + 6 个业务模块）
+### 4.5 `db/`（53 个 migrate 脚本 + 数据层模块）
 
-`connection.py`（PyMySQL + SQLAlchemy Core，`get_engine()` 带 `lru_cache`，`pool_pre_ping/pool_recycle=1800/pool_timeout=5`，可选 TLS 复核 `Ssl_cipher`）、`schema.sql`（**35 张表的全量建表语句，新库唯一正源**）、`README.md`（数据层说明，部分清单已过时）、`accounts.py`、`foreshadows.py`、`misc_notes.py`、`character_progress.py`、`chapter_characters.py`、`foreshadow_chapters.py`、`entity_reviews.py`、`consistency_approvals.py`、`generation_jobs.py`、`document_topics.py`、`setting_expansion.py`、`novel_analysis.py`、`project_*` 迁移、`manage_admin.py`、`reset_password.py`。
+`connection.py`（PyMySQL + SQLAlchemy Core，`get_engine()` 带 `lru_cache`，`pool_pre_ping/pool_recycle=1800/pool_timeout=5`，可选 TLS 复核 `Ssl_cipher`）、`schema.sql`（**42 张表的全量建表语句，新库唯一正源**）、`README.md`（数据层说明，部分清单已过时）、`accounts.py`、`foreshadows.py`、`misc_notes.py`、`character_progress.py`、`chapter_characters.py`、`foreshadow_chapters.py`、`entity_reviews.py`、`consistency_approvals.py`、`generation_jobs.py`、`document_topics.py`、`setting_expansion.py`、`novel_analysis.py`、`project_*` 迁移、`manage_admin.py`、`reset_password.py`。
 
 ### 4.6 `frontend/`（10 个文件，无构建）
 
@@ -163,7 +163,7 @@ FastAPI app (main.py)
 | `/auth` | `account_api` | 注册/登录/登出/改密/`me`（`/api/v1/access` 为旧客户端兼容别名） |
 | `/models` | `model_api` | 可用模型清单（不下发密钥） |
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
-| `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
+| `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建小说五阶段确认对话（`stage-chat`/`stage-summary`，同步模型调用）、草稿（`GET/POST /novel-assistant/drafts`、`GET/PUT/DELETE /novel-assistant/drafts/{id}`）、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
 | `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：`/character-templates/chat` 持续对话并由 `CHARACTER_TEMPLATE_CHAT` 实时更新人物总结，`/character-templates/analyze` 单次分析；六卡分页、共享/分类筛选、保存、扩展更新、共享、删除 |
 | `/plot-templates` | `plot_template_api` | 剧情模板库：按作品/关键剧情分析发起、推进、结局与多节点分布，列表、保存、删除 |
@@ -259,11 +259,25 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 导入结果：项目 `status=writing`、`imported_from=原文件名`、`target_word_count=总字数`、`premise=原书简介`；大纲 v1 `status=active`；分卷写入 `planned_chapter_start/end`；另建一个占位世界观用于展示。**导入作品只开放拆解分析**（见 §11.3 与 `api/import_guard.py`），续写/润色/生成/一致性核对等一律 409。
 
+### 5.8 新建小说草稿（`api/novel_assistant_api.py` + `db/novel_creation_drafts.py`）
+
+「新建小说」五阶段页的任意一步都可保存草稿，之后从书架或新建页的「草稿箱」续接。草稿是**账号级**数据，存在 `app_novel_creation_draft`，不依赖项目；`title`/`stage` 列供列表展示，完整内容在 `payload`（LONGTEXT JSON）；作品创建成功后前端自动删除已加载的草稿。
+
+| 接口（均在 `/api/v1` 下） | 作用 |
+|---|---|
+| `GET /novel-assistant/drafts?limit=100` | 列出当前账号草稿（按 `updated_at` 倒序，只返回摘要：`id/title/stage/created_at/updated_at`） |
+| `POST /novel-assistant/drafts` | 新建草稿，201，返回 `{item}` |
+| `GET /novel-assistant/drafts/{id}` | 读取草稿，含完整 `payload`；非本人一律 404 |
+| `PUT /novel-assistant/drafts/{id}` | 覆盖更新草稿，返回 `{item}`；非本人一律 404 |
+| `DELETE /novel-assistant/drafts/{id}` | 删除草稿（204）；非本人一律 404 |
+
+`payload` 结构（`NovelDraftPayload`，`extra="forbid"`）：`draft`（`title/genre/styles/tags/audience/perspective/words/ratio/requirements/outline_notes/outline_mode`）、`stage`（1–5）、`completed_stages`、`selected`（`world_ids/character_ids/plot_ids`）、`chats`（`world/character/plot` 各 ≤200 条、每条的 `role+content`）、`summaries`（每阶段 `summary+key_points` 或 `null`）、`chat_input`（对话输入框里尚未发送的文字，≤2000）。保存时后端用 `draft.title` 回填 `title` 列。
+
 ---
 
 ## 6. 数据层
 
-### 6.1 表清单（38 张，正源 `db/schema.sql`）
+### 6.1 表清单（42 张，正源 `db/schema.sql`）
 
 | 域 | 表 |
 |---|---|
@@ -288,6 +302,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 势力模板 | `app_faction_template`（账号级势力结构模板，保存类型/目标/资源/结构/历史/敌友/冲突） |
 | 创作工作台 | `app_creation_plan`（项目级阶段/总字数/比例/世界观种子/逐题草稿/模板引用/剧情分配）、`app_creation_entity`（势力与角色草稿、版本、定稿锁、正式档案同步版本）、`app_creation_entity_version`（历史快照/回退）、`app_creation_message`（多轮讨论记录） |
 | 周边报告 | `app_document_topic`、`app_setting_expansion` |
+| 新建小说草稿 | `app_novel_creation_draft`（账号级五阶段草稿：`title`、`stage`、`payload` JSON、时间戳；创建作品后前端清理） |
 
 「章节契约」不是表：由章节规划 + 出场角色 + 伏笔 + 人物进展实时派生（`api/chapter_contract.py`），缺失项显式写进 `limitations`。
 
@@ -316,7 +331,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-51 个迁移脚本、49 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+53 个迁移脚本、52 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -583,7 +598,7 @@ description: <中文一句话>
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。创作工作台现在同时是「新书入口」和项目内主页面：左栏/书架的空按钮叫「创作工作台」，项目导航里 `workshop` 替换了原来的「章节大纲」入口；大纲页仍可通过工作台的「返回大纲」访问。
-- 新建小说入口直接进入工作台内 `new-novel` 页（`openNewNovelWorkbench()`），不再先选短/中/长：左侧作品名称、受众、题材、文风、标签、视角、全书字数、分卷比例，右侧勾选世界观/角色/剧情模板后创建；五阶段三栏固定高度、面板内部滚动，不产生页面级滚动条：左侧窄栏阶段进度，中间加宽当前阶段工作区，右侧紧凑已完成阶段卡片，点击卡片用弹窗查看该阶段详情；阶段依次为作品基础、世界观构造、角色构造、大纲构造、剧情拆分。旧 `openCreateWorkDialog()` 仅保留为未使用的表单弹窗，普通入口不再调用。
+- 新建小说入口直接进入工作台内 `new-novel` 页（`openNewNovelWorkbench()`），不再先选短/中/长：五阶段三栏固定高度、面板内部滚动，不产生页面级滚动条。左侧窄栏阶段进度（阶段名可点击跳转）、中间加宽当前阶段工作区、右侧紧凑已完成阶段卡片，点击卡片用弹窗查看该阶段详情；阶段依次为作品基础（名称/受众/题材/文风/标签/视角/字数/分卷比例/补充要求）、世界观构造（世界观模板多选 + 助手确认对话 + 生成阶段构造）、角色构造（角色模板 + 确认对话）、大纲构造（大纲策略/分卷预算/补充要求）、剧情拆分（剧情模板 + 确认对话）。2/3/5 阶段要先生成阶段构造才能点「下一步」。页头在任意阶段都提供「保存草稿」「草稿箱」：保存会把当前表单、当前阶段、完成标记、模板选择、三段对话与各阶段构造写入 `app_novel_creation_draft`（`saveNewNovelDraft`）；书架「草稿箱」与页头「草稿箱」都可列出草稿并「继续编辑」（`resumeNewNovelDraft` 恢复状态后回到上次阶段）；作品创建成功后自动删除对应草稿。旧 `openCreateWorkDialog()` 仅保留为未使用的表单弹窗，普通入口不再调用。
 - 大纲页的「规划下一卷」（无大纲时显示「规划第一卷」）（`outlinePlanDialog()`）是任务式规划：方向（可自定义/按补充重生成）、骨架、需求单、简报各自提交后台任务（`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`），提交后进入任务进度页；进度页左侧为「任务流程/当前任务/下一任务」，右侧为「模型思考内容（可收起）/最终生成结果」，结果页提供「保存草稿」「下载结果」和进入下一步的按钮。步骤弹窗仍用于编辑：骨架（`outlineSkeletonDialog`，可逐阶段改目标/阻力/结果）、需求单（`outlineRequirementsDialog`，可增删角色槽位、改人数/职能/归属、增删势力）、简报（`outlineBriefDialog`，提交 `/outline/tasks` 并带 `brief`）。规划状态缓存在 `outlinePlanDraft`，草稿按项目+卷号存入 `app_outline_plan_draft`，刷新或换设备后可继续；任务进度页对所有任务统一为左侧「任务流程/当前任务/下一任务」+ 右侧「模型思考内容（可收起）/最终生成结果」，`TASK_FLOWS` 按任务类型给流程，未知类型用默认四步，非规划任务结果底部提供「下载结果」；子任务列表分页显示，每页 5 条（上一页/下一页），任务进度页隐藏页面滚动条，左侧任务面板可「收起/展开」当前与下一任务（`#task-flow-detail[hidden]` 显式 `display:none`），并提供「最终结果」锚点，标题显示为「《书名》：任务名」且字号缩小，状态并入「生成进度」后；结果页操作按钮固定在一行顶部，方向候选用紧凑标签切换（超长标题省略、可横向滚动），内容区可独立滚动且不横向溢出；需求单任务完成后在结果区直接内嵌可编辑表单（角色槽位/势力需求/生成选项分页），不再打开弹窗；简报弹窗可勾选回收伏笔、填写新埋伏笔（标题｜简介）、调整预生成角色出场阶段和"自动生成角色阶段档案"；需求单弹窗可勾选"先生成角色"（默认开），会在大纲生成前按确认后的清单预生成势力与配角，大纲保存后自动接入本卷戏份。
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件、禁止内容与角色接入情况（`brief_check`）；该结果同时合并回分卷 `plan_brief`，之后在分卷详情里也能看到。
 - 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
@@ -718,6 +733,7 @@ description: <中文一句话>
 | 5 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
 | 6 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
 | 7 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（13 KB / 133 KB），前端 `workbench.js` 5734 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
+| 8 | **新建小说五阶段构造未接入创建流程**：世界观/角色/剧情三阶段的确认对话与阶段构造目前只用于页面展示、按钮门槛与草稿续接，`createNovelFromWorkbench` 只提交基础字段和模板 ID；阶段 4 的「大纲策略」「大纲补充要求」与写作视角 `perspective` 也未提交到后端 | `frontend/workbench.js` 的 `newNovelStageSummaries` / `createNovelFromWorkbench`；`api/novel_assistant_api.py` 的 `stage-chat`/`stage-summary` | 阶段对话聊出的设定不影响后续生成；阶段 4 选项改了不生效；后续需把构造写入项目/创作计划或接入种子向导 |
 
 ---
 

@@ -580,12 +580,14 @@ function libraryView() {
   });
   return stack(
     panel('项目书架', muted(projects.length ? `共 ${projects.length} 本小说，点开任意一本继续创作。` : '还没有小说项目。'),
-      actions(button('＋ 创作工作台', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'),
+      actions(button('＋ 创作工作台', openWizard, 'primary'), button('草稿箱', openNovelDraftBox, 'secondary'),
+        button('导入 TXT', importNovelDialog, 'secondary'),
         button('回收站', openTrash, 'secondary'),
         button('刷新', () => loadLibrary(), 'secondary'))),
     projects.length ? element('div', {class: 'library-grid'}, ...cards)
       : empty('开始一本新小说', '先和世界观助手聊聊，也可以从左侧打开已有项目。',
-        actions(button('创作工作台', openWizard, 'primary'), button('导入 TXT', importNovelDialog, 'secondary'))));
+        actions(button('创作工作台', openWizard, 'primary'), button('草稿箱', openNovelDraftBox, 'secondary'),
+          button('导入 TXT', importNovelDialog, 'secondary'))));
 }
 
 async function decideEntityApproval(item, action) {
@@ -7326,8 +7328,10 @@ $('action-form').addEventListener('submit', async (event) => {
       return;
     }
     notify(submitted.success(receipt));
-    try { await submitted.after(receipt); }
-    catch (error) { notify(`操作已完成，但刷新结果失败：${error.message}。请刷新书架。`, 'error'); }
+    if (submitted.after) {
+      try { await submitted.after(receipt); }
+      catch (error) { notify(`操作已完成，但刷新结果失败：${error.message}。请刷新书架。`, 'error'); }
+    }
   } finally {
     if (account === requestingAccount) {
       setActionBusy(false);
@@ -9290,6 +9294,17 @@ const newNovelDraft = {
 const newNovelSelected = {world: new Set(), character: new Set(), plot: new Set()};
 let newNovelTemplates = {world: [], character: [], plot: []};
 let newNovelLoading = false;
+let newNovelDraftId = null;
+let newNovelSaveBusy = false;
+
+async function loadNewNovelTemplates() {
+  const [world, character, plot] = await Promise.all([
+    api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+    api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+    api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+  ]);
+  newNovelTemplates = {world, character, plot};
+}
 
 async function openNewNovelWorkbench() {
   state.screen = 'new-novel';
@@ -9310,6 +9325,8 @@ async function openNewNovelWorkbench() {
   newNovelDraft.outlineMode = 'guided';
   newNovelStage = 1;
   newNovelCompleted.clear();
+  newNovelDraftId = null;
+  newNovelSaveBusy = false;
   for (const kind of ['world', 'character', 'plot']) newNovelSelected[kind].clear();
   for (const key of ['world', 'character', 'plot']) {
     newNovelChat[key] = [];
@@ -9318,6 +9335,7 @@ async function openNewNovelWorkbench() {
   newNovelChatDraft = '';
   newNovelChatBusy = false;
   newNovelSummaryBusy = false;
+  newNovelChatToken += 1;
   newNovelTemplates = {world: [], character: [], plot: []};
   newNovelLoading = true;
   render();
@@ -9326,12 +9344,7 @@ async function openNewNovelWorkbench() {
     if (box) box.scrollTop = 0;
   });
   try {
-    const [world, character, plot] = await Promise.all([
-      api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
-      api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
-      api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
-    ]);
-    newNovelTemplates = {world, character, plot};
+    await loadNewNovelTemplates();
   } finally {
     newNovelLoading = false;
     if (state.screen === 'new-novel') {
@@ -9516,6 +9529,7 @@ const newNovelStageSummaries = {};
 let newNovelChatDraft = '';
 let newNovelChatBusy = false;
 let newNovelSummaryBusy = false;
+let newNovelChatToken = 0;
 
 function newNovelChatStageKey() {
   return newNovelStage === 2 ? 'world' : newNovelStage === 3 ? 'character' : newNovelStage === 5 ? 'plot' : '';
@@ -9561,6 +9575,7 @@ async function sendNewNovelStageChat() {
   newNovelCompleted.delete(newNovelStage);
   newNovelChatDraft = '';
   newNovelChatBusy = true;
+  const requestToken = ++newNovelChatToken;
   render();
   scrollNewNovelChatToBottom(pageScroll);
   try {
@@ -9574,13 +9589,17 @@ async function sendNewNovelStageChat() {
       messages: newNovelChat[key],
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
+    if (requestToken !== newNovelChatToken) return;
     newNovelChat[key].push({role: 'assistant', content: data.reply || '我记下了，继续说说你的想法。'});
   } catch (error) {
+    if (requestToken !== newNovelChatToken) return;
     newNovelChat[key].push({role: 'assistant', content: `这一轮没有完成：${error.message}`});
   } finally {
-    newNovelChatBusy = false;
-    render();
-    scrollNewNovelChatToBottom(pageScroll);
+    if (requestToken === newNovelChatToken) {
+      newNovelChatBusy = false;
+      render();
+      scrollNewNovelChatToBottom(pageScroll);
+    }
   }
 }
 
@@ -9593,6 +9612,7 @@ async function confirmNewNovelStage() {
     return;
   }
   newNovelSummaryBusy = true;
+  const requestToken = ++newNovelChatToken;
   render();
   try {
     const data = await post('/novel-assistant/stage-summary', {
@@ -9605,15 +9625,19 @@ async function confirmNewNovelStage() {
       messages,
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     });
+    if (requestToken !== newNovelChatToken) return;
     newNovelStageSummaries[key] = data;
     newNovelCompleted.add(newNovelStage);
     notify('本阶段构造已生成。');
   } catch (error) {
+    if (requestToken !== newNovelChatToken) return;
     notify(`构造生成失败：${error.message}`, 'error');
   } finally {
-    newNovelSummaryBusy = false;
-    render();
-    scrollNewNovelChatToBottom(document.querySelector('.workspace')?.scrollTop || 0);
+    if (requestToken === newNovelChatToken) {
+      newNovelSummaryBusy = false;
+      render();
+      scrollNewNovelChatToBottom(document.querySelector('.workspace')?.scrollTop || 0);
+    }
   }
 }
 
@@ -9685,6 +9709,7 @@ function openNewNovelStageDetail(id) {
       element('span', {}, label), element('strong', {}, value)))),
     send: async () => ({}),
     success: () => '',
+    after: async () => {},
   });
   action.classList.add('stage-detail-dialog');
   $('cancel-action').hidden = true;
@@ -9852,8 +9877,12 @@ function newNovelView() {
 
   return element('div', {class: 'new-novel-page'},
     element('div', {class: 'new-novel-page-head'},
-      element('div', {}, element('p', {class: 'eyebrow'}, '新建小说'), element('h2', {}, '先定基础，再进工作台')),
-      actions(button('返回项目书架', () => { state.screen = 'library'; render(); }, 'secondary'))),
+      element('div', {}, element('p', {class: 'eyebrow'}, '新建小说'), element('h2', {}, '先定基础，再进工作台'),
+        muted(newNovelDraftId ? `草稿已保存（#${newNovelDraftId}）` : '尚未保存草稿，可在任意阶段点「保存草稿」')),
+      actions(
+        button(newNovelSaveBusy ? '正在保存…' : '保存草稿', () => void saveNewNovelDraft(), 'primary', newNovelSaveBusy || state.busy),
+        button('草稿箱', openNovelDraftBox, 'secondary'),
+        button('返回项目书架', openLibrary, 'secondary'))),
     element('div', {class: 'new-novel-grid'}, left, center, right));
 }
 
@@ -9895,6 +9924,13 @@ async function createNovelFromWorkbench() {
     } catch (error) {
       notify(`模板选择未保存：${error.message}`, 'error');
     }
+    if (newNovelDraftId) {
+      const draftId = newNovelDraftId;
+      newNovelDraftId = null;
+      try {
+        await api(`/novel-assistant/drafts/${draftId}`, {method: 'DELETE'});
+      } catch { /* 作品已创建，草稿清理失败不阻断后续流程。 */ }
+    }
     notify('作品已创建，先完成世界观种子向导。');
     await openProject(project.id);
     await openWorkshop();
@@ -9904,6 +9940,209 @@ async function createNovelFromWorkbench() {
     state.busy = false;
     render();
   }
+}
+
+function newNovelDraftPayload() {
+  const chats = {};
+  const summaries = {};
+  for (const kind of ['world', 'character', 'plot']) {
+    chats[kind] = newNovelChat[kind].map(({role, content}) => ({role, content}));
+    const summary = newNovelStageSummaries[kind];
+    summaries[kind] = summary ? {
+      summary: summary.summary || '',
+      key_points: Array.isArray(summary.key_points) ? [...summary.key_points] : [],
+    } : null;
+  }
+  return {
+    draft: {
+      title: newNovelDraft.title,
+      genre: newNovelDraft.genre,
+      styles: newNovelDraft.styles,
+      tags: [...newNovelDraft.tags],
+      audience: newNovelDraft.audience,
+      perspective: newNovelDraft.perspective,
+      words: newNovelDraft.words,
+      ratio: newNovelDraft.ratio,
+      requirements: newNovelDraft.requirements,
+      outline_notes: newNovelDraft.outlineNotes,
+      outline_mode: newNovelDraft.outlineMode,
+    },
+    stage: newNovelStage,
+    completed_stages: [...newNovelCompleted].filter(id => id >= 1 && id <= 5).sort((a, b) => a - b),
+    selected: {
+      world_ids: [...newNovelSelected.world].map(Number).filter(Number.isFinite),
+      character_ids: [...newNovelSelected.character].map(Number).filter(Number.isFinite),
+      plot_ids: [...newNovelSelected.plot].map(Number).filter(Number.isFinite),
+    },
+    chats,
+    summaries,
+    chat_input: newNovelChatDraft,
+  };
+}
+
+function applyNewNovelDraftPayload(payload = {}) {
+  const fields = payload.draft || {};
+  Object.assign(newNovelDraft, {
+    title: fields.title || '',
+    genre: fields.genre || '',
+    styles: fields.styles || '',
+    tags: Array.isArray(fields.tags) ? fields.tags.filter(tag => typeof tag === 'string') : [],
+    audience: ['male', 'female', 'neutral'].includes(fields.audience) ? fields.audience : 'neutral',
+    perspective: fields.perspective === 'first' ? 'first' : 'third',
+    words: fields.words || '1000000',
+    ratio: fields.ratio || '343',
+    requirements: fields.requirements || '',
+    worldNotes: '',
+    characterNotes: '',
+    outlineNotes: fields.outline_notes || '',
+    plotNotes: '',
+    outlineMode: ['guided', 'free', 'strict'].includes(fields.outline_mode) ? fields.outline_mode : 'guided',
+  });
+  newNovelStage = Math.max(1, Math.min(5, Number(payload.stage) || 1));
+  newNovelCompleted.clear();
+  for (const id of payload.completed_stages || []) {
+    const stage = Number(id);
+    if (Number.isInteger(stage) && stage >= 1 && stage <= 5) newNovelCompleted.add(stage);
+  }
+  const selected = payload.selected || {};
+  for (const kind of ['world', 'character', 'plot']) {
+    newNovelSelected[kind] = new Set((selected[`${kind}_ids`] || []).map(String));
+    const turns = (payload.chats || {})[kind];
+    newNovelChat[kind] = Array.isArray(turns) ? turns.filter(turn =>
+      turn && (turn.role === 'user' || turn.role === 'assistant') && typeof turn.content === 'string')
+      .map(turn => ({role: turn.role, content: turn.content})) : [];
+    const summary = (payload.summaries || {})[kind];
+    if (summary && typeof summary.summary === 'string') {
+      newNovelStageSummaries[kind] = {
+        summary: summary.summary,
+        key_points: Array.isArray(summary.key_points) ? summary.key_points.filter(point => typeof point === 'string') : [],
+      };
+    } else delete newNovelStageSummaries[kind];
+  }
+  newNovelChatDraft = typeof payload.chat_input === 'string' ? payload.chat_input : '';
+  newNovelChatBusy = false;
+  newNovelSummaryBusy = false;
+  newNovelChatToken += 1;
+  newNovelLoading = false;
+  newNovelSaveBusy = false;
+}
+
+async function saveNewNovelDraft() {
+  if (newNovelSaveBusy || state.busy) return;
+  newNovelSaveBusy = true;
+  render();
+  try {
+    const payload = newNovelDraftPayload();
+    let result;
+    try {
+      result = newNovelDraftId
+        ? await api(`/novel-assistant/drafts/${newNovelDraftId}`, {method: 'PUT', data: payload})
+        : await api('/novel-assistant/drafts', {method: 'POST', data: payload});
+    } catch (error) {
+      if (!newNovelDraftId || error.status !== 404) throw error;
+      // 服务端草稿已被删除时，重新保存为一份新草稿。
+      result = await api('/novel-assistant/drafts', {method: 'POST', data: payload});
+    }
+    newNovelDraftId = result.item.id;
+    notify(`草稿已保存（阶段 ${newNovelStage} / 5），可在「草稿箱」续接。`);
+  } catch (error) {
+    notify(`草稿保存失败：${error.message}`, 'error');
+  } finally {
+    newNovelSaveBusy = false;
+    if (state.screen === 'new-novel') render();
+  }
+}
+
+async function resumeNewNovelDraft(draftId) {
+  if (state.busy) return;
+  state.busy = true;
+  render();
+  try {
+    const result = await api(`/novel-assistant/drafts/${draftId}`);
+    await loadNewNovelTemplates();
+    applyNewNovelDraftPayload(result.item.payload || {});
+    newNovelDraftId = result.item.id;
+    state.screen = 'new-novel';
+    notify(`已继续草稿：${result.item.title || '未命名草稿'}`);
+  } catch (error) {
+    notify(`草稿读取失败：${error.message}`, 'error');
+  } finally {
+    state.busy = false;
+    render();
+  }
+}
+
+function novelDraftStageLabel(stage) {
+  return NEW_NOVEL_STAGES.find(([id]) => id === Number(stage))?.[1] || '未知阶段';
+}
+
+async function openNovelDraftBox() {
+  let items = [];
+  let loading = true;
+  let failed = '';
+  let deleting = 0;
+  const list = element('div', {class: 'novel-draft-list'});
+  const draw = () => {
+    if (loading) { list.replaceChildren(muted('正在读取草稿…')); return; }
+    if (failed) { list.replaceChildren(muted(`草稿读取失败：${failed}`)); return; }
+    if (!items.length) {
+      list.replaceChildren(empty('还没有保存的草稿', '在新建小说的任意阶段点「保存草稿」，之后可以从这里续接。'));
+      return;
+    }
+    list.replaceChildren(...items.map(item => element('div', {class: 'novel-draft-row'},
+      element('div', {class: 'novel-draft-copy'},
+        element('strong', {}, item.title || '未命名草稿'),
+        muted(`阶段 ${Number(item.stage) || 1} / 5 · ${novelDraftStageLabel(item.stage)} · 更新于 ${new Date(item.updated_at).toLocaleString()}`)),
+      actions(
+        button('继续编辑', () => closeActionThen(() => void resumeNewNovelDraft(item.id)), 'primary'),
+        button('删除', () => void remove(item.id), 'secondary', Boolean(deleting))))));
+  };
+  const refresh = async () => {
+    loading = true;
+    failed = '';
+    draw();
+    try {
+      const data = await api('/novel-assistant/drafts', {filters: {limit: 100}});
+      items = data.items || [];
+    } catch (error) {
+      failed = error.message;
+    } finally {
+      loading = false;
+      draw();
+    }
+  };
+  const remove = async draftId => {
+    if (deleting || !window.confirm('删除这份草稿？删除后不可恢复。')) return;
+    deleting = draftId;
+    try {
+      await api(`/novel-assistant/drafts/${draftId}`, {method: 'DELETE'});
+      if (newNovelDraftId === draftId) {
+        newNovelDraftId = null;
+        if (state.screen === 'new-novel') render();
+      }
+      notify('草稿已删除。');
+      await refresh();
+    } catch (error) {
+      notify(`删除失败：${error.message}`, 'error');
+    } finally {
+      deleting = 0;
+    }
+  };
+  openAction({
+    title: '新建小说草稿箱',
+    description: '保存过的新建小说进度；点「继续编辑」可接着上次的阶段、模板选择和对话往下写。',
+    submit: '关闭',
+    fields: [],
+    wide: true,
+    extra: list,
+    send: async () => ({}),
+    success: () => '',
+    after: async () => {},
+  });
+  $('cancel-action').hidden = true;
+  action.classList.add('stage-detail-dialog');
+  draw();
+  await refresh();
 }
 
 function openWizard() {

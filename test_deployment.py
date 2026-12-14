@@ -95,7 +95,7 @@ def test_mcp_lists_projects_without_access_key():
 
     def respond(request):
         requests.append(request)
-        return httpx.Response(200, json={"items": [], "offset": 0, "limit": 20, "has_more": False})
+        return httpx.Response(200, json={"items": [], "total": 0, "offset": 0, "limit": 20, "has_more": False})
 
     async def run():
         server = create_server("http://test/api/v1", transport=httpx.MockTransport(respond))
