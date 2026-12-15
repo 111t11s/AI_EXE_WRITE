@@ -4300,6 +4300,7 @@ function characterKitDetail(item) {
     templateDetailSection('成长弧线', item.arc),
     templateDetailSection('记忆点', item.appeal),
     templateDetailSection('角色魅力', item.charm, true),
+    templateDetailSection('技能档案', item.skills, true),
     templateDetailSection('分析思路', item.analysis, true),
   ];
   const aside = [
@@ -4462,6 +4463,7 @@ function characterTemplateLiveSummary() {
     draft.arc ? muted(`成长弧线：${draft.arc}`) : null,
     draft.appeal ? muted(`记忆点：${draft.appeal}`) : null,
     draft.charm ? muted(`角色魅力：${draft.charm}`) : null,
+    draft.skills ? muted(`技能档案：${draft.skills}`) : null,
     draft.analysis ? element('details', {class: 'template-analysis', open: true},
       element('summary', {}, '分析思路'), prose(draft.analysis)) : null,
     characterTemplateLatestReply ? element('div', {class: 'template-latest'},

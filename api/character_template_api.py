@@ -24,7 +24,7 @@ from db import character_templates as template_db
 router = APIRouter(prefix="/character-templates", tags=["角色模板库"])
 
 DRAFT_FIELDS = ("name", "source", "genre", "category", "archetype", "summary", "traits",
-                "motivation", "conflict", "arc", "appeal", "charm", "factions", "tags",
+                "motivation", "conflict", "arc", "appeal", "charm", "skills", "factions", "tags",
                 "source_url", "analysis")
 
 

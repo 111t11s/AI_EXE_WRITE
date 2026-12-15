@@ -155,6 +155,33 @@ def test_character_template_normalizes_same_name_and_source(novel):
     assert next(item for item in merged["items"] if item["name"] == "归一角色")["summary"] == "新角度合并后的第二版。"
 
 
+def test_character_template_supports_skills_archive(novel):
+    assert "技能档案" in agents.CHARACTER_TEMPLATE_ANALYST.task
+    assert "技能档案" in agents.CHARACTER_TEMPLATE_CHAT.task
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    with_skills = CharacterTemplateDraft(
+        name="技能角色", source="测试书", summary="会多种技能。", skills="御剑术、炼丹、阵法。").model_dump()
+    saved = client.post("/api/v1/character-templates", json={"templates": [with_skills]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = next(row for row in saved.json()["items"] if row["name"] == "技能角色")
+    assert item["skills"] == "御剑术、炼丹、阵法。"
+    empty = CharacterTemplateDraft(
+        name="无技能角色", source="测试书", summary="没有技能。", skills="").model_dump()
+    saved = client.post("/api/v1/character-templates", json={"templates": [empty]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = next(row for row in saved.json()["items"] if row["name"] == "无技能角色")
+    assert item["skills"] == ""
+    target = next(row for row in client.get("/api/v1/character-templates", headers=headers).json()["items"]
+                  if row["name"] == "技能角色")
+    updated = CharacterTemplateDraft(
+        name="技能角色", source="测试书", summary="会多种技能。", skills="新增体术。").model_dump()
+    updated_response = client.put(
+        f"/api/v1/character-templates/{target['id']}", json=updated, headers=headers)
+    assert updated_response.status_code == 200, updated_response.text
+    assert updated_response.json()["item"]["skills"] == "新增体术。"
+
+
 def test_character_template_supports_charm_detail(novel):
     from agents import writing_agents as agents
     from db.character_templates import _category

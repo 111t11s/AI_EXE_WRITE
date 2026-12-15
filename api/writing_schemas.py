@@ -665,6 +665,7 @@ class CharacterTemplateDraft(Generated):
     arc: str = Field(default="", max_length=2500)
     appeal: str = Field(default="", max_length=2500)
     charm: str = Field(default="", max_length=2500)
+    skills: str = Field(default="", max_length=2500)
     factions: list[str] = Field(default_factory=list, max_length=8)
     tags: list[str] = Field(default_factory=list, max_length=8)
     source_url: str = Field(default="", max_length=500)

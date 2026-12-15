@@ -577,6 +577,7 @@ CREATE TABLE IF NOT EXISTS app_character_template (
     arc TEXT NOT NULL COMMENT '成长/变化弧线',
     appeal TEXT NOT NULL COMMENT '读者记忆点',
     charm TEXT NOT NULL COMMENT '角色魅力',
+    skills TEXT NOT NULL COMMENT '技能档案',
     tags TEXT NOT NULL COMMENT '标签 JSON',
     factions TEXT NOT NULL COMMENT '所属势力 JSON',
     source_url TEXT NOT NULL COMMENT '检索来源链接',

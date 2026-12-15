@@ -43,6 +43,7 @@
 --   app_novel_creation_draft（整表）             python -m db.migrate_novel_creation_drafts / deployment/novel-creation-drafts.sql
 --   app_character_template.charm（角色魅力）       python -m db.migrate_character_template_charm / deployment/character-template-charm.sql
 --   app_character_template.factions / app_faction_template.members  python -m db.migrate_template_factions / deployment/template-factions.sql
+--   app_character_template.skills（技能档案）       python -m db.migrate_character_template_skills / deployment/character-template-skills.sql
 SELECT CONCAT('缺表：', n.t) AS missing
 FROM (
 SELECT 'app_account' AS t
@@ -203,6 +204,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'app_character_template' AS t, 'charm' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'factions' AS c
+    UNION ALL
+    SELECT 'app_character_template' AS t, 'skills' AS c
     UNION ALL
     SELECT 'app_plot_template' AS t, 'nodes' AS c
     UNION ALL
