@@ -4245,54 +4245,88 @@ function characterKitCard(item) {
   element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'));
 }
 
+function templateDetailSection(title, value, wide = false) {
+  if (value == null || value === '') return null;
+  return element('section', {class: wide ? 'wide' : null}, element('h3', {}, title),
+    typeof value === 'string' ? prose(value) : value);
+}
+
+function templateDetailMeta(title, rows) {
+  const filled = rows.filter(([, value]) => value != null && String(value).trim() !== '');
+  if (!filled.length) return null;
+  return element('section', {}, element('h3', {}, title),
+    element('div', {class: 'template-detail-meta'}, ...filled.map(([label, value]) =>
+      element('div', {class: 'template-detail-meta-row'},
+        element('span', {}, label), element('strong', {}, String(value))))));
+}
+
+function templateDetailShell({tone = 'plain', category, name, source, tags = [], monogram = '',
+                              onBack, buttons = [], main = [], aside = []}) {
+  const heroTags = tags.filter(Boolean);
+  const mainSections = main.filter(Boolean);
+  return element('div', {class: 'character-kit-detail'},
+    element('div', {class: 'character-kit-detail-bar'},
+      button('← 返回模板库', onBack, 'secondary'),
+      actions(...buttons.filter(Boolean))),
+    element('div', {class: 'character-kit-detail-scroll'},
+      element('header', {class: `character-kit-hero tone-${tone}`},
+        element('div', {class: 'character-kit-monogram'}, (name || monogram || '模').slice(0, 1)),
+        element('div', {class: 'character-kit-hero-copy'},
+          category ? element('span', {class: 'character-kit-category'}, category) : null,
+          element('h2', {}, name || '未命名模板'),
+          source ? element('p', {}, source) : null,
+          heroTags.length ? element('div', {class: 'character-kit-tags'}, ...heroTags) : null)),
+      element('div', {class: 'character-kit-detail-grid'},
+        element('div', {class: 'character-kit-main'},
+          ...(mainSections.length ? mainSections : [muted('暂无详细信息')])),
+        element('aside', {class: 'character-kit-aside'}, ...aside.filter(Boolean)))));
+}
+
 function characterKitDetail(item) {
   if (!item) return muted('模板不存在。');
   const own = String(item.account_id) === String(account?.id);
   const factions = Array.isArray(item.factions) ? item.factions : [];
+  const tags = (Array.isArray(item.tags) ? item.tags : []).filter(tag => tag && tag !== '散人');
   const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[item.category] || 'plain';
-  const mainSections = [
-    element('section', {}, element('h3', {}, '人物小传'), prose(item.summary || '暂无简介')),
-    item.motivation ? element('section', {}, element('h3', {}, '核心动机'), prose(item.motivation)) : null,
-    item.conflict ? element('section', {}, element('h3', {}, '主要冲突'), prose(item.conflict)) : null,
-    item.arc ? element('section', {}, element('h3', {}, '成长弧线'), prose(item.arc)) : null,
-    item.appeal ? element('section', {}, element('h3', {}, '记忆点'), prose(item.appeal)) : null,
-    element('section', {}, element('h3', {}, '角色魅力'), prose(item.charm || '暂无角色魅力信息')),
-    characterTemplateAnalysis(item),
+  const factionContent = factions.length
+    ? element('div', {class: 'template-meta'}, ...factions.map(name =>
+      element('button', {type: 'button', class: 'faction-link', title: '查看势力模板',
+        click: () => void openFactionTemplateByName(name, item.source)}, name)))
+    : element('div', {class: 'template-meta'}, element('span', {class: 'faction-chip'}, '散人'));
+  const main = [
+    templateDetailSection('人物小传', item.summary || '暂无简介', true),
+    templateDetailSection('核心动机', item.motivation),
+    templateDetailSection('主要冲突', item.conflict),
+    templateDetailSection('成长弧线', item.arc),
+    templateDetailSection('记忆点', item.appeal),
+    templateDetailSection('角色魅力', item.charm, true),
+    templateDetailSection('分析思路', item.analysis, true),
   ];
-  const asideSections = [
-    element('section', {}, element('h3', {}, '势力'),
-      factions.length
-        ? element('div', {class: 'template-meta'}, ...factions.map(name =>
-          element('button', {type: 'button', class: 'faction-link', title: '查看势力模板',
-            click: () => void openFactionTemplateByName(name, item.source)}, name)))
-        : element('div', {class: 'template-meta'}, element('span', {class: 'faction-chip'}, '散人'))),
-    element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
-    item.source_url ? element('section', {}, element('h3', {}, '来源链接'), muted(item.source_url)) : null,
+  const aside = [
+    templateDetailSection('势力', factionContent),
+    templateDetailMeta('模板信息', [
+      ['模板来源', item.source || '未注明'],
+      ['作品类型', item.genre || '未分类'],
+      ['角色分类', item.category || '其他'],
+      ['功能定位', item.archetype || '未填写'],
+    ]),
+    tags.length ? templateDetailSection('标签', element('div', {class: 'template-meta'},
+      ...tags.map(tag => element('span', {class: 'faction-chip'}, tag)))) : null,
+    item.source_url ? templateDetailSection('来源链接', item.source_url) : null,
     element('section', {}, element('h3', {}, '共享'),
       own ? element('label', {class: 'template-share'},
         element('input', {type: 'checkbox', checked: Boolean(item.is_shared),
           change: () => void toggleCharacterTemplateShared(item)}), '共享给全账号')
         : muted('来自其他账号的共享模板')),
-    element('section', {}, element('h3', {}, '作品类型'), muted(item.genre || '未分类')),
-    element('section', {}, element('h3', {}, '分类'), muted(item.category || '其他')),
   ];
-  return element('div', {class: 'character-kit-detail'},
-    element('div', {class: 'character-kit-detail-bar'},
-      button('← 返回模板库', () => { characterTemplateDetailId = null; render(); }, 'secondary'),
-      actions(own ? button('扩展角色', () => startCharacterTemplateChat(item), 'secondary') : null,
-        own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null)),
-    element('div', {class: 'character-kit-detail-scroll'},
-      element('header', {class: `character-kit-hero tone-${tone}`},
-        element('div', {class: 'character-kit-monogram'}, (item.name || '角').slice(0, 1)),
-        element('div', {class: 'character-kit-hero-copy'},
-          element('span', {class: 'character-kit-category'}, item.category || '其他'),
-          element('h2', {}, item.name),
-          item.source ? element('p', {}, item.source) : null,
-          element('div', {class: 'character-kit-tags'},
-            ...(item.traits || []).map(trait => element('span', {}, trait))))),
-      element('div', {class: 'character-kit-detail-grid'},
-        element('div', {class: 'character-kit-main'}, ...mainSections.filter(Boolean)),
-        element('aside', {class: 'character-kit-aside'}, ...asideSections.filter(Boolean)))));
+  return templateDetailShell({
+    tone, category: item.category || '其他', name: item.name, source: item.source,
+    tags: (item.traits || []).map(trait => element('span', {}, trait)),
+    onBack: () => { characterTemplateDetailId = null; render(); },
+    buttons: [own ? button('扩展角色', () => startCharacterTemplateChat(item), 'secondary') : null,
+      own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null],
+    main, aside,
+  });
 }
 
 function markCharacterTagOverflow() {
@@ -4589,7 +4623,7 @@ async function saveCharacterTemplateDraft() {
   try {
     const data = await post('/character-templates', {templates: [characterTemplateChatDraft]});
     characterTemplateSaved = data.items || [];
-    notify(data.summary || '角色模板已保存。');
+    notify(data.summary || '角色模板已保存。', '', 3000);
     characterTemplateCreating = false;
     characterTemplateEditingId = null;
     characterTemplateLatestReply = '';
@@ -4684,7 +4718,7 @@ async function saveSelectedCharacterTemplates() {
     characterTemplateCreating = false;
     characterTemplatePage = 1;
     characterTemplateExpanded = '';
-    notify(data.summary || `已保存 ${selected.length} 个角色模板。`);
+    notify(data.summary || `已保存 ${selected.length} 个角色模板。`, '', 3000);
     render();
   } catch (error) {
     notify(`模板保存失败：${error.message}`, 'error');
@@ -4708,7 +4742,7 @@ async function deleteCharacterTemplate(id) {
   if (!window.confirm('确定删除这个角色模板吗？')) return;
   try {
     await api(`/character-templates/${id}`, {method: 'DELETE'});
-    notify('角色模板已删除。');
+    notify('角色模板已删除。', '', 3000);
     await loadCharacterTemplates();
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
@@ -4856,39 +4890,34 @@ function plotKitCard(item) {
 function plotKitDetail(item) {
   if (!item) return muted('模板不存在。');
   const type = item.template_type || '完整剧情';
+  const nodes = Array.isArray(item.nodes) ? item.nodes : [];
   const tone = {'完整剧情': 'sage', '开头模板': 'rose', '过渡模板': 'sky', '副本探索模板': 'sand'}[type] || 'plain';
-  const mainSections = [
-    element('section', {}, element('h3', {}, '剧情概括'), prose(item.summary || '暂无简介')),
-    item.initiation ? element('section', {}, element('h3', {}, '发起'), prose(item.initiation)) : null,
-    item.progression ? element('section', {}, element('h3', {}, '推进'), prose(item.progression)) : null,
-    item.ending ? element('section', {}, element('h3', {}, '结局'), prose(item.ending)) : null,
-    item.analysis ? element('section', {}, element('h3', {}, '结构分析'), prose(item.analysis)) : null,
-    element('section', {}, element('h3', {}, '节点分布'),
-      element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView))),
+  const main = [
+    templateDetailSection('剧情概括', item.summary || '暂无简介', true),
+    templateDetailSection('发起', item.initiation),
+    templateDetailSection('推进', item.progression),
+    templateDetailSection('结局', item.ending),
+    templateDetailSection('结构分析', item.analysis, true),
+    templateDetailSection('节点分布', nodes.length
+      ? element('div', {class: 'plot-node-list'}, ...nodes.map(plotTemplateNodeView))
+      : muted('暂无节点分布'), true),
   ];
-  const asideSections = [
-    element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
-    element('section', {}, element('h3', {}, '模板类型'), muted(type)),
-    element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明')),
-    element('section', {}, element('h3', {}, '节点数量'), muted(`${(item.nodes || []).length} 个`)),
+  const aside = [
+    templateDetailMeta('模板信息', [
+      ['模板来源', item.source || '未注明'],
+      ['模板类型', type],
+      ['题材', item.genre || '未注明'],
+      ['节点数量', `${nodes.length} 个`],
+    ]),
   ];
-  return element('div', {class: 'character-kit-detail'},
-    element('div', {class: 'character-kit-detail-bar'},
-      button('← 返回模板库', () => { plotTemplateDetailId = null; render(); }, 'secondary'),
-      actions(button('删除', () => deletePlotTemplate(item.id), 'danger'))),
-    element('div', {class: 'character-kit-detail-scroll'},
-      element('header', {class: `character-kit-hero tone-${tone}`},
-        element('div', {class: 'character-kit-monogram'}, (item.name || '剧').slice(0, 1)),
-        element('div', {class: 'character-kit-hero-copy'},
-          element('span', {class: 'character-kit-category'}, type),
-          element('h2', {}, item.name),
-          item.source ? element('p', {}, item.source) : null,
-          element('div', {class: 'character-kit-tags'},
-            item.genre ? element('span', {}, item.genre) : null,
-            element('span', {}, `${(item.nodes || []).length} 个节点`)))),
-      element('div', {class: 'character-kit-detail-grid'},
-        element('div', {class: 'character-kit-main'}, ...mainSections.filter(Boolean)),
-        element('aside', {class: 'character-kit-aside'}, ...asideSections.filter(Boolean)))));
+  return templateDetailShell({
+    tone, category: type, name: item.name, source: item.source,
+    tags: [item.genre ? element('span', {}, item.genre) : null,
+      element('span', {}, `${nodes.length} 个节点`)],
+    onBack: () => { plotTemplateDetailId = null; render(); },
+    buttons: [button('删除', () => deletePlotTemplate(item.id), 'danger')],
+    main, aside,
+  });
 }
 
 function plotTemplateStats() {
@@ -5054,7 +5083,7 @@ async function savePlotTemplates() {
     plotTemplateSelected = 0;
     plotTemplatePage = 1;
     plotTemplateExpanded = '';
-    notify(data.summary || `已保存 ${selected.length} 个剧情模板。`);
+    notify(data.summary || `已保存 ${selected.length} 个剧情模板。`, '', 3000);
     render();
   } catch (error) {
     notify(`保存失败：${error.message}`, 'error');
@@ -5065,7 +5094,7 @@ async function deletePlotTemplate(id) {
   if (!window.confirm('确定删除这个剧情模板吗？')) return;
   try {
     await api(`/plot-templates/${id}`, {method: 'DELETE'});
-    notify('剧情模板已删除。');
+    notify('剧情模板已删除。', '', 3000);
     await loadPlotTemplates();
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
@@ -5110,38 +5139,36 @@ function worldTemplateCard(item) {
 
 function worldTemplateDetail(item) {
   if (!item) return muted('模板不存在。');
+  const summary = item.summary && item.summary !== item.core_concept ? item.summary : '';
   const main = [
-    element('section', {}, element('h3', {}, '核心概念'), prose(item.core_concept || item.summary || '暂无')),
-    item.special_feature ? element('section', {}, element('h3', {}, '世界特色'), prose(item.special_feature)) : null,
-    item.era ? element('section', {}, element('h3', {}, '时代与地理'), prose(`${item.era}${item.main_regions ? `；${item.main_regions}` : ''}`)) : null,
-    item.civilization_level ? element('section', {}, element('h3', {}, '文明与科技'), prose(item.civilization_level)) : null,
-    item.allowed ? element('section', {}, element('h3', {}, '世界允许'), prose(item.allowed)) : null,
-    item.forbidden ? element('section', {}, element('h3', {}, '世界禁止'), prose(item.forbidden)) : null,
-    item.power_core ? element('section', {}, element('h3', {}, '力量体系'), prose(item.power_core)) : null,
-    item.costs ? element('section', {}, element('h3', {}, '代价与限制'), prose(`${item.use_conditions ? `${item.use_conditions}；` : ''}${item.costs}${item.failure_consequences ? `；失败：${item.failure_consequences}` : ''}`)) : null,
-    item.countermeasures ? element('section', {}, element('h3', {}, '反制方式'), prose(item.countermeasures)) : null,
-    item.analysis ? element('details', {class: 'template-analysis', open: true},
-      element('summary', {}, '结构分析'), prose(item.analysis)) : null,
+    templateDetailSection('核心概念', item.core_concept, true),
+    templateDetailSection('世界概括', summary, true),
+    templateDetailSection('世界特色', item.special_feature),
+    templateDetailSection('时代背景', item.era),
+    templateDetailSection('主要地域', item.main_regions),
+    templateDetailSection('文明与科技', item.civilization_level),
+    templateDetailSection('世界允许', item.allowed),
+    templateDetailSection('世界禁止', item.forbidden),
+    templateDetailSection('力量体系', item.power_core),
+    templateDetailSection('使用条件', item.use_conditions),
+    templateDetailSection('代价', item.costs),
+    templateDetailSection('失败后果', item.failure_consequences),
+    templateDetailSection('反制方式', item.countermeasures),
+    templateDetailSection('结构分析', item.analysis, true),
   ];
-  return element('div', {class: 'character-kit-detail'},
-    element('div', {class: 'character-kit-detail-bar'},
-      button('← 返回模板库', () => { worldTemplateDetailId = null; render(); }, 'secondary'),
-      actions(button('删除', () => deleteWorldTemplate(item.id), 'danger'))),
-    element('div', {class: 'character-kit-detail-scroll'},
-      element('header', {class: `character-kit-hero tone-${worldTemplateTone(item)}`},
-        element('div', {class: 'character-kit-monogram'}, (item.name || '界').slice(0, 1)),
-        element('div', {class: 'character-kit-hero-copy'},
-          element('span', {class: 'character-kit-category'}, item.genre || '世界观'),
-          element('h2', {}, item.name),
-          item.source ? element('p', {}, item.source) : null,
-          element('div', {class: 'character-kit-tags'},
-            item.power_core ? element('span', {}, item.power_core.slice(0, 24)) : null,
-            item.era ? element('span', {}, item.era.slice(0, 24)) : null))),
-      element('div', {class: 'character-kit-detail-grid'},
-        element('div', {class: 'character-kit-main'}, ...main.filter(Boolean)),
-        element('aside', {class: 'character-kit-aside'},
-          element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
-          element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明'))))));
+  const aside = [
+    templateDetailMeta('模板信息', [
+      ['模板来源', item.source || '未注明'],
+      ['题材', item.genre || '未注明'],
+    ]),
+  ];
+  return templateDetailShell({
+    tone: worldTemplateTone(item), category: item.genre || '世界观', name: item.name,
+    source: item.source, tags: item.genre ? [element('span', {}, item.genre)] : [],
+    onBack: () => { worldTemplateDetailId = null; render(); },
+    buttons: [button('删除', () => deleteWorldTemplate(item.id), 'danger')],
+    main, aside,
+  });
 }
 
 function worldTemplateLibrary() {
@@ -5332,7 +5359,7 @@ async function saveWorldTemplateDraft() {
     worldChatMessages = [];
     worldChatDraft = null;
     worldTemplatePage = 1;
-    notify(data.summary || '世界观模板已保存。');
+    notify(data.summary || '世界观模板已保存。', '', 3000);
     render();
   } catch (error) {
     notify(`保存失败：${error.message}`, 'error');
@@ -5358,7 +5385,7 @@ async function deleteWorldTemplate(id) {
   if (!window.confirm('确定删除这个世界观模板吗？')) return;
   try {
     await api(`/world-templates/${id}`, {method: 'DELETE'});
-    notify('世界观模板已删除。');
+    notify('世界观模板已删除。', '', 3000);
     await loadWorldTemplates();
   } catch (error) { notify(`删除失败：${error.message}`, 'error'); }
 }
@@ -5402,41 +5429,41 @@ function factionTemplateCard(item) {
 function factionTemplateDetail(item) {
   if (!item) return muted('模板不存在。');
   const members = Array.isArray(item.members) ? item.members : [];
-  const sections = [
-    ['势力目标', item.goal], ['理念与规矩', item.doctrine], ['资源', item.resources],
-    ['地盘', item.territory], ['组织结构', item.structure], ['历史', item.history],
-    ['盟友', item.allies], ['敌人', item.enemies], ['核心冲突', item.conflict],
-    ['势力概括', item.summary],
-  ].filter(([, value]) => value);
-  return element('div', {class: 'character-kit-detail'},
-    element('div', {class: 'character-kit-detail-bar'},
-      button('← 返回模板库', () => { factionTemplateDetailId = null; render(); }, 'secondary'),
-      actions(button('删除', () => deleteFactionTemplate(item.id), 'danger'))),
-    element('div', {class: 'character-kit-detail-scroll'},
-      element('header', {class: `character-kit-hero tone-${factionTemplateTone(item)}`},
-        element('div', {class: 'character-kit-monogram'}, (item.name || '势').slice(0, 1)),
-        element('div', {class: 'character-kit-hero-copy'},
-          element('span', {class: 'character-kit-category'}, item.faction_type || '势力'),
-          element('h2', {}, item.name),
-          item.source ? element('p', {}, item.source) : null,
-          element('div', {class: 'character-kit-tags'},
-            item.genre ? element('span', {}, item.genre) : null,
-            item.enemies ? element('span', {}, `敌对：${item.enemies.slice(0, 18)}`) : null))),
-      element('div', {class: 'character-kit-detail-grid'},
-        element('div', {class: 'character-kit-main'},
-          ...sections.map(([title, value]) => element('section', {}, element('h3', {}, title), prose(value))),
-          element('section', {}, element('h3', {}, '成员档案'),
-            members.length
-              ? element('div', {class: 'template-meta'}, ...members.map(name =>
-                element('button', {type: 'button', class: 'faction-link', title: '查看角色模板',
-                  click: () => void openCharacterTemplateByName(name, item.source)}, name)))
-              : muted('暂无成员档案')),
-          item.analysis ? element('details', {class: 'template-analysis', open: true},
-            element('summary', {}, '结构分析'), prose(item.analysis)) : null),
-        element('aside', {class: 'character-kit-aside'},
-          element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
-          element('section', {}, element('h3', {}, '势力类型'), muted(item.faction_type || '其他')),
-          element('section', {}, element('h3', {}, '题材'), muted(item.genre || '未注明'))))));
+  const memberContent = members.length
+    ? element('div', {class: 'template-meta'}, ...members.map(name =>
+      element('button', {type: 'button', class: 'faction-link', title: '查看角色模板',
+        click: () => void openCharacterTemplateByName(name, item.source)}, name)))
+    : muted('暂无成员档案');
+  const main = [
+    templateDetailSection('势力概括', item.summary, true),
+    templateDetailSection('势力目标', item.goal),
+    templateDetailSection('理念与规矩', item.doctrine),
+    templateDetailSection('资源', item.resources),
+    templateDetailSection('地盘', item.territory),
+    templateDetailSection('组织结构', item.structure),
+    templateDetailSection('历史', item.history),
+    templateDetailSection('盟友', item.allies),
+    templateDetailSection('敌人', item.enemies),
+    templateDetailSection('核心冲突', item.conflict),
+    templateDetailSection('成员档案', memberContent, true),
+    templateDetailSection('结构分析', item.analysis, true),
+  ];
+  const aside = [
+    templateDetailMeta('模板信息', [
+      ['模板来源', item.source || '未注明'],
+      ['势力类型', item.faction_type || '其他'],
+      ['题材', item.genre || '未注明'],
+    ]),
+  ];
+  return templateDetailShell({
+    tone: factionTemplateTone(item), category: item.faction_type || '势力', name: item.name,
+    source: item.source,
+    tags: [item.genre ? element('span', {}, item.genre) : null,
+      element('span', {}, `成员 ${members.length}`)],
+    onBack: () => { factionTemplateDetailId = null; render(); },
+    buttons: [button('删除', () => deleteFactionTemplate(item.id), 'danger')],
+    main, aside,
+  });
 }
 
 function factionTemplateLibrary() {
@@ -5616,7 +5643,7 @@ async function saveFactionTemplateDraft() {
     factionChatMessages = [];
     factionChatDraft = null;
     factionTemplatePage = 1;
-    notify(data.summary || '势力模板已保存。');
+    notify(data.summary || '势力模板已保存。', '', 3000);
     render();
   } catch (error) { notify(`保存失败：${error.message}`, 'error'); }
 }
@@ -5640,7 +5667,7 @@ async function deleteFactionTemplate(id) {
   if (!window.confirm('确定删除这个势力模板吗？')) return;
   try {
     await api(`/faction-templates/${id}`, {method: 'DELETE'});
-    notify('势力模板已删除。');
+    notify('势力模板已删除。', '', 3000);
     await loadFactionTemplates();
   } catch (error) { notify(`删除失败：${error.message}`, 'error'); }
 }
