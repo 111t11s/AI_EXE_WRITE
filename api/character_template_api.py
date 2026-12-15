@@ -14,6 +14,8 @@ from api.account_api import CurrentAccount
 from api.batch_jobs import start_child
 from api.database import Database
 from api.novel_writing_api import generate
+from api.template_links import (remove_character_links, start_missing_faction_tasks,
+                                sync_character_links)
 from api.writing_schemas import (CharacterTemplateChatMessage, CharacterTemplateChatRequest,
                                  CharacterTemplateDraft, WritingInput)
 from db import character_templates as template_db
@@ -22,7 +24,8 @@ from db import character_templates as template_db
 router = APIRouter(prefix="/character-templates", tags=["角色模板库"])
 
 DRAFT_FIELDS = ("name", "source", "genre", "category", "archetype", "summary", "traits",
-                "motivation", "conflict", "arc", "appeal", "charm", "tags", "source_url", "analysis")
+                "motivation", "conflict", "arc", "appeal", "charm", "factions", "tags",
+                "source_url", "analysis")
 
 
 class CharacterTemplateAnalyzeRequest(WritingInput):
@@ -59,6 +62,18 @@ def _draft_fields(row: dict) -> dict:
     return {key: row[key] for key in DRAFT_FIELDS if row.get(key) is not None}
 
 
+async def _sync_after_character_save(engine, account_id: int, character_keys: list[tuple[str, str]],
+                                     payload: WritingInput | None = None) -> None:
+    """角色模板落库后同步势力成员；遇到势力模板库没有的势力自动发起创建任务。"""
+    missing = await run_in_threadpool(sync_character_links, engine, account_id, character_keys)
+    if not missing:
+        return
+    started = start_missing_faction_tasks(engine, account_id, missing, payload)
+    if started:
+        emit_generation_event(
+            "status", message=f"已自动发起 {len(started)} 个势力模板创建任务，可在任务中心查看。")
+
+
 async def _analyze_and_save_character(engine, account_id: int, character: str, work: str,
                                       genre: str, payload: WritingInput) -> dict:
     context = {"character": character, "work": work, "genre": genre}
@@ -70,6 +85,9 @@ async def _analyze_and_save_character(engine, account_id: int, character: str, w
     emit_generation_event("status", message=f"正在保存 {len(templates)} 个角色模板到模板库…")
     _, created, updated = await run_in_threadpool(
         template_db.save_templates, engine, account_id, templates)
+    await _sync_after_character_save(
+        engine, account_id, [(item.get("name", ""), item.get("source", "")) for item in templates],
+        payload)
     return {
         "character": character,
         "templates": templates,
@@ -83,9 +101,9 @@ async def _batch_analyze_characters(items, payload: CharacterTemplateBatchAnalyz
                                     account: CurrentAccount, engine: Database) -> dict:
     total = len(items)
     child_payload = WritingInput(model=payload.model, thinking=payload.thinking)
-    semaphore = asyncio.Semaphore(8)
+    semaphore = asyncio.Semaphore(5)
     # 一次性把所有子任务都发出去并行执行；子任务不占账号 3 个并发名额。
-    # 同一批最多同时执行 8 条，更多条目排队等待，避免一次性打爆模型网关。
+    # 同一批最多同时执行 5 条，更多条目排队等待，避免一次性打爆模型网关。
     async def run_scheduled(character, work, genre):
         async with semaphore:
             return await _analyze_and_save_character(
@@ -153,8 +171,12 @@ async def _extend_character(engine, account_id: int, template_id: int,
     if not updated:
         raise HTTPException(502, "模型没有返回更新后的角色模板，未保存")
     merged = _draft_fields(existing)
+    provided = set(artifact.template.model_fields_set) if artifact.template else set()
     for key, value in updated.items():
-        if value not in (None, "", [], {}):
+        if key == "factions":
+            if key in provided:
+                merged[key] = value
+        elif value not in (None, "", [], {}):
             merged[key] = value
     # 扩展只补充内容，不改变模板的身份键（名称与来源）。
     merged["name"] = existing["name"]
@@ -163,6 +185,7 @@ async def _extend_character(engine, account_id: int, template_id: int,
         template_db.update_template, engine, account_id, template_id, merged)
     if not item:
         raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    await _sync_after_character_save(engine, account_id, [(item["name"], item["source"])], payload)
     return {"template": item, "reply": artifact.reply}
 
 
@@ -227,9 +250,13 @@ async def chat_character_template(payload: CharacterTemplateChatRequest,
     artifact = await generate(agents.CHARACTER_TEMPLATE_CHAT, context, payload)
     base = payload.template.model_dump() if payload.template else {}
     updated = artifact.template.model_dump() if artifact.template else {}
+    provided = set(artifact.template.model_fields_set) if artifact.template else set()
     # 模型偶尔只返回本轮改动/空 template；保留旧字段并合并非空值，避免右侧总结被清空。
     for key, value in updated.items():
-        if value not in (None, "", [], {}):
+        if key == "factions":
+            if key in provided:
+                base[key] = value
+        elif value not in (None, "", [], {}):
             base[key] = value
     return {"reply": artifact.reply, "template": base or None}
 
@@ -256,6 +283,8 @@ async def save_character_templates(payload: CharacterTemplateSaveRequest,
     rows, created, updated = await run_in_threadpool(
         template_db.save_templates, engine, account.id,
         [item.model_dump() for item in payload.templates])
+    await _sync_after_character_save(
+        engine, account.id, [(item.name, item.source) for item in payload.templates])
     summary = f"新增 {created} 个，更新 {updated} 个已有模板。"
     return {"items": rows, "created": created, "updated": updated, "summary": summary}
 
@@ -267,6 +296,7 @@ async def update_character_template(template_id: int, payload: CharacterTemplate
         template_db.update_template, engine, account.id, template_id, payload.model_dump(mode="json"))
     if not item:
         raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    await _sync_after_character_save(engine, account.id, [(item["name"], item["source"])])
     return {"item": item}
 
 
@@ -282,7 +312,11 @@ async def share_character_template(template_id: int, payload: CharacterTemplateS
 
 @router.delete("/{template_id}", status_code=204, summary="删除角色模板")
 async def delete_character_template(template_id: int, account: CurrentAccount, engine: Database):
+    existing = await run_in_threadpool(template_db.get_template, engine, account.id, template_id)
     removed = await run_in_threadpool(template_db.delete_template, engine, account.id, template_id)
     if not removed:
         raise HTTPException(404, "角色模板不存在")
+    if existing:
+        await run_in_threadpool(remove_character_links, engine, account.id,
+                                existing["name"], existing["source"])
     return None

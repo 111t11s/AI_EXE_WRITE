@@ -68,9 +68,9 @@ async def _batch_analyze_plots(items, payload: PlotTemplateBatchAnalyzeRequest,
                                account: CurrentAccount, engine: Database) -> dict:
     total = len(items)
     child_payload = WritingInput(model=payload.model, thinking=payload.thinking)
-    semaphore = asyncio.Semaphore(8)
+    semaphore = asyncio.Semaphore(5)
     # 一次性把所有子任务都发出去并行执行；子任务不占账号 3 个并发名额。
-    # 同一批最多同时执行 8 条，更多条目排队等待，避免一次性打爆模型网关。
+    # 同一批最多同时执行 5 条，更多条目排队等待，避免一次性打爆模型网关。
     async def run_scheduled(novel, plot_info, genre, source):
         async with semaphore:
             return await _analyze_and_save_plot(

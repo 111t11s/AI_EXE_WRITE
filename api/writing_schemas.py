@@ -665,6 +665,7 @@ class CharacterTemplateDraft(Generated):
     arc: str = Field(default="", max_length=2500)
     appeal: str = Field(default="", max_length=2500)
     charm: str = Field(default="", max_length=2500)
+    factions: list[str] = Field(default_factory=list, max_length=8)
     tags: list[str] = Field(default_factory=list, max_length=8)
     source_url: str = Field(default="", max_length=500)
     analysis: str = Field(default="", max_length=2500)
@@ -1454,6 +1455,7 @@ class FactionTemplateDraft(Generated):
     enemies: str = Field(default="", max_length=600)
     conflict: str = Field(default="", max_length=1000)
     summary: str = Field(default="", max_length=1000)
+    members: list[str] = Field(default_factory=list, max_length=60)
     analysis: str = Field(default="", max_length=2000)
 
 

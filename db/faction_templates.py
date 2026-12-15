@@ -1,5 +1,6 @@
 """账号级势力模板库：整理宗门、家族、王朝、组织等势力结构。"""
 
+import json
 from datetime import datetime, timezone
 
 from sqlalchemy import (BigInteger, Column, DateTime, ForeignKey, Integer, MetaData, String, Table, Text,
@@ -33,14 +34,47 @@ faction_template = Table(
     Column("enemies", Text, nullable=False, default=""),
     Column("conflict", Text, nullable=False, default=""),
     Column("summary", Text, nullable=False, default=""),
+    Column("members", Text, nullable=False, default="[]"),
     Column("analysis", Text, nullable=False, default=""),
     Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
     UniqueConstraint("account_id", "name", "source", name="uk_faction_template"),
 )
 
 FIELDS = ("name", "source", "genre", "faction_type", "goal", "doctrine", "resources", "territory",
-          "structure", "history", "allies", "enemies", "conflict", "summary", "analysis")
+          "structure", "history", "allies", "enemies", "conflict", "summary", "members", "analysis")
 TYPES = {"宗门", "家族", "王朝", "组织", "商盟", "军队", "其他"}
+
+
+def _load_members(value) -> list[str]:
+    try:
+        data = json.loads(value or "[]")
+    except (TypeError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    result, seen = [], set()
+    for raw in data:
+        name = str(raw or "").strip()[:160]
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+        if len(result) >= 60:
+            break
+    return result
+
+
+def _clean_members(value) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    result, seen = [], set()
+    for raw in value:
+        name = str(raw or "").strip()[:160]
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+        if len(result) >= 60:
+            break
+    return result
 
 
 def _normalize_key(*values) -> str:
@@ -52,7 +86,8 @@ def _normalize_key(*values) -> str:
 def _row(row) -> dict:
     data = {"id": row["id"], "account_id": row["account_id"],
             "created_at": row["created_at"].isoformat() if row["created_at"] else ""}
-    data.update({field: row[field] for field in FIELDS})
+    data.update({field: row[field] for field in FIELDS if field != "members"})
+    data["members"] = _load_members(row["members"])
     return data
 
 
@@ -83,11 +118,12 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
             if not name:
                 continue
             values = {field: str(item.get(field) or "").strip() for field in FIELDS
-                      if field not in ("name", "source", "faction_type")}
+                      if field not in ("name", "source", "faction_type", "members")}
             values["name"] = name
             values["source"] = source
             values["genre"] = str(item.get("genre") or "").strip()[:40]
             values["faction_type"] = item.get("faction_type") if item.get("faction_type") in TYPES else "其他"
+            values["members"] = json.dumps(_clean_members(item.get("members")), ensure_ascii=False)
             key = _normalize_key(name, source)
             existing = by_key.get(key)
             if existing is None:
@@ -107,4 +143,31 @@ def delete_template(engine, account_id: int, template_id: int) -> bool:
         result = connection.execute(delete(faction_template).where(
             faction_template.c.id == template_id,
             faction_template.c.account_id == account_id))
+    return bool(result.rowcount)
+
+
+def get_template(engine, account_id: int, template_id: int) -> dict | None:
+    with transaction(engine) as connection:
+        row = connection.execute(select(faction_template).where(
+            faction_template.c.id == template_id,
+            faction_template.c.account_id == account_id)).mappings().first()
+    return _row(row) if row else None
+
+
+def list_owned_templates(engine, account_id: int, limit: int = 2000) -> list[dict]:
+    statement = select(faction_template).where(
+        faction_template.c.account_id == account_id
+    ).order_by(faction_template.c.created_at.desc(), faction_template.c.id.desc()).limit(max(1, min(int(limit), 2000)))
+    with transaction(engine) as connection:
+        rows = connection.execute(statement).mappings().all()
+    return [_row(row) for row in rows]
+
+
+def set_members(engine, account_id: int, template_id: int, members) -> bool:
+    cleaned = _clean_members(members)
+    with transaction(engine) as connection:
+        result = connection.execute(faction_template.update().where(
+            faction_template.c.id == template_id,
+            faction_template.c.account_id == account_id).values(
+            members=json.dumps(cleaned, ensure_ascii=False)))
     return bool(result.rowcount)

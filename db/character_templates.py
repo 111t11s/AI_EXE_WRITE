@@ -33,6 +33,7 @@ character_template = Table(
     Column("appeal", Text, nullable=False, default=""),
     Column("charm", Text, nullable=False, default=""),
     Column("tags", Text, nullable=False, default="[]"),
+    Column("factions", Text, nullable=False, default="[]"),
     Column("source_url", Text, nullable=False, default=""),
     Column("analysis", Text, nullable=False, default=""),
     Column("injected_count", Integer, nullable=False, default=0),
@@ -48,6 +49,37 @@ def _load_list(value):
     except (TypeError, ValueError):
         return []
     return data if isinstance(data, list) else []
+
+
+def _clean_names(value, limit=8, max_len=80) -> list[str]:
+    result, seen = [], set()
+    for raw in value if isinstance(value, list) else []:
+        name = str(raw or "").strip()[:max_len]
+        if name and name not in seen:
+            seen.add(name)
+            result.append(name)
+        if len(result) >= limit:
+            break
+    return result
+
+
+def _clean_factions(value) -> list[str]:
+    # 「散人」是标签，不是势力名。
+    return [name for name in _clean_names(value, limit=8) if name != "散人"]
+
+
+def _tags_for_factions(tags, factions) -> list[str]:
+    cleaned, seen = [], set()
+    for raw in tags if isinstance(tags, list) else []:
+        text = str(raw or "").strip()
+        if text and text != "散人" and text not in seen:
+            seen.add(text)
+            cleaned.append(text)
+        if len(cleaned) >= 8:
+            break
+    if not factions:
+        cleaned = ["散人", *cleaned]
+    return cleaned[:8]
 
 
 def _category(category, archetype, name) -> str:
@@ -74,6 +106,7 @@ def _row(row) -> dict:
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
         "charm": row["charm"],
+        "factions": _load_list(row["factions"]),
         "tags": _load_list(row["tags"]), "source_url": row["source_url"],
         "analysis": row["analysis"],
         "account_id": row["account_id"], "is_shared": bool(row["is_shared"]),
@@ -129,6 +162,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
             if not name:
                 continue
             key = _normalize_key(name, source)
+            factions = _clean_factions(item.get("factions"))
             values = {
                 "genre": str(item.get("genre") or "").strip()[:40],
                 "category": _category(item.get("category"), item.get("archetype"), name),
@@ -140,7 +174,8 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 "arc": str(item.get("arc") or "").strip(),
                 "appeal": str(item.get("appeal") or "").strip(),
                 "charm": str(item.get("charm") or "").strip(),
-                "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
+                "factions": json.dumps(factions, ensure_ascii=False),
+                "tags": json.dumps(_tags_for_factions(item.get("tags"), factions), ensure_ascii=False),
                 "source_url": str(item.get("source_url") or "").strip(),
                 "analysis": str(item.get("analysis") or "").strip(),
             }
@@ -163,6 +198,7 @@ def update_template(engine, account_id: int, template_id: int, item: dict) -> di
     source = str(item.get("source") or "").strip()[:200]
     if not name:
         return None
+    factions = _clean_factions(item.get("factions"))
     values = {
         "name": name, "source": source,
         "category": _category(item.get("category"), item.get("archetype"), name),
@@ -174,7 +210,8 @@ def update_template(engine, account_id: int, template_id: int, item: dict) -> di
         "arc": str(item.get("arc") or "").strip(),
         "appeal": str(item.get("appeal") or "").strip(),
         "charm": str(item.get("charm") or "").strip(),
-        "tags": json.dumps(item.get("tags") or [], ensure_ascii=False),
+        "factions": json.dumps(factions, ensure_ascii=False),
+        "tags": json.dumps(_tags_for_factions(item.get("tags"), factions), ensure_ascii=False),
         "source_url": str(item.get("source_url") or "").strip(),
         "analysis": str(item.get("analysis") or "").strip(),
     }
@@ -217,3 +254,31 @@ def set_template_shared(engine, account_id: int, template_id: int, shared: bool)
         row = connection.execute(select(character_template).where(
             character_template.c.id == template_id)).mappings().one()
     return _row(row)
+
+
+def list_owned_templates(engine, account_id: int, limit: int = 2000) -> list[dict]:
+    """只读取当前账号自己的角色模板（不含他人共享），用于势力关联同步。"""
+    statement = select(character_template).where(
+        character_template.c.account_id == account_id
+    ).order_by(character_template.c.created_at.desc(), character_template.c.id.desc()).limit(max(1, min(int(limit), 2000)))
+    with transaction(engine) as connection:
+        rows = connection.execute(statement).mappings().all()
+    return [_row(row) for row in rows]
+
+
+def set_template_factions(engine, account_id: int, template_id: int, factions) -> bool:
+    """同步角色势力栏，并按有无势力维护「散人」标签。"""
+    cleaned = _clean_factions(factions)
+    with transaction(engine) as connection:
+        row = connection.execute(select(character_template.c.tags).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id)).mappings().first()
+        if not row:
+            return False
+        tags = _tags_for_factions(_load_list(row["tags"]), cleaned)
+        connection.execute(update(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id).values(
+            factions=json.dumps(cleaned, ensure_ascii=False),
+            tags=json.dumps(tags, ensure_ascii=False)))
+    return True

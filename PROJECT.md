@@ -165,10 +165,10 @@ FastAPI app (main.py)
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建小说五阶段确认对话（`stage-chat`/`stage-summary`，同步模型调用）、草稿（`GET/POST /novel-assistant/drafts`、`GET/PUT/DELETE /novel-assistant/drafts/{id}`）、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
-| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：`/character-templates/chat` 持续对话并由 `CHARACTER_TEMPLATE_CHAT` 实时更新人物总结；`/character-templates/analyze` 同步分析（兼容接口），`/analyze/tasks` 后台分析并自动保存到模板库、`/analyze/batch/tasks` 批量分析（并行拆子任务）、`/{id}/extend/tasks` 按扩展对话在后台重新分析并更新该模板；六卡分页、共享/分类筛选、保存、共享、删除；人物详情含「角色魅力」`charm` 字段（分析/对话生成，扩展时随其他字段更新）；`summary/motivation/conflict/arc/appeal/charm/analysis` 每个关键字段上限 2500 字（模型提示词允许充分展开） |
+| `/character-templates` | `character_template_api` | 账号级角色模板库卡片页：`/character-templates/chat` 持续对话并由 `CHARACTER_TEMPLATE_CHAT` 实时更新人物总结；`/character-templates/analyze` 同步分析（兼容接口），`/analyze/tasks` 后台分析并自动保存到模板库、`/analyze/batch/tasks` 批量分析（并行拆子任务）、`/{id}/extend/tasks` 按扩展对话在后台重新分析并更新该模板；六卡分页、共享/分类/作品筛选、保存、共享、删除；人物详情含「角色魅力」`charm` 字段（分析/对话生成，扩展时随其他字段更新）与「势力」`factions` 字段（多势力；无势力自动加「散人」标签），保存/扩展后同步势力成员，发现势力模板库缺少同作品同名势力时自动发起 `faction_template` 创建任务；`summary/motivation/conflict/arc/appeal/charm/analysis` 每个关键字段上限 2500 字（模型提示词允许充分展开） |
 | `/plot-templates` | `plot_template_api` | 剧情模板库：按作品/关键剧情分析发起、推进、结局与多节点分布；`/plot-templates/analyze` 同步分析（兼容接口），`/analyze/tasks` 后台分析并自动保存到模板库、`/analyze/batch/tasks` 批量分析（并行拆子任务）；列表、保存、删除 |
 | `/world-templates` | `world_template_api` | 世界观模板库：对话整理世界规则、力量代价、地理与限制，列表、保存、删除 |
-| `/faction-templates` | `faction_template_api` | 势力模板库：对话整理势力目标/理念/资源/结构/历史/敌友/冲突，列表、保存、删除 |
+| `/faction-templates` | `faction_template_api` | 势力模板库：对话整理势力目标/理念/资源/结构/历史/敌友/冲突与成员名单 `members`，列表、保存、删除；保存后按同作品角色模板自动双向同步成员与角色势力栏，成员档案可点击跳转角色模板，作品筛选 |
 | `/creation-plans` | `creation_plan_api` | 创作工作台：计划/世界观种子；实体草稿列表/保存/删除；保存逐题草稿、逐步生成种子选项、后台生成种子（`creation_world_seed`）、按上一卷生成续接方向、势力（`creation_factions`）、角色（`creation_characters`）、剧情分配（`creation_allocation`，含定稿实体覆盖校验）、按分配生成单卷大纲（`creation_outline`/`creation_outline_batch`，工作台简报严格校验失败不落库）、前10章校准（`creation_calibration`）、单实体重写、讨论（`creation_entity_discuss`）、定稿/解锁、版本回退 |
 | `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）（共用 `/writing` 前缀，靠各自子路径区分） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
@@ -296,10 +296,10 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 任务/审批 | `app_generation_job`、`app_entity_review`、`app_consistency_approval` |
 | 规划快照 | `app_outline_ledger`（按项目+卷号保存规划时抽取的台账 JSON，用于回看"这版大纲基于哪些事实"） |
 | 规划草稿 | `app_outline_plan_draft`（按项目+卷号保存方向/骨架/需求单/简报的中间状态，供任务式规划保存与续做） |
-| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`、`genre` 出处作品类型、`charm` 角色魅力；`category` 取 主角/反派/女主/配角/其他，`charm` 是人物详情字段，与 `appeal` 记忆点分开）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
+| 角色模板 | `app_character_template`（含 `is_shared`、`analysis`、`category`、`genre` 出处作品类型、`charm` 角色魅力、`factions` 所属势力 JSON；`category` 取 主角/反派/女主/配角/其他，`charm` 是人物详情字段，与 `appeal` 记忆点分开，`factions` 与 `app_faction_template.members` 同作品自动双向同步）（按作品区分的经典人物构造库；自己的模板与全账号共享模板可读，角色生成时自动注入参考） |
 | 剧情模板 | `app_plot_template`（账号级剧情结构模板，保存完整剧情/开头模板/过渡模板/副本探索模板、发起/推进/结局/分析/节点 JSON） |
 | 世界观模板 | `app_world_template`（账号级世界规则模板，保存核心概念/时代/规则/力量代价/分析） |
-| 势力模板 | `app_faction_template`（账号级势力结构模板，保存类型/目标/资源/结构/历史/敌友/冲突） |
+| 势力模板 | `app_faction_template`（账号级势力结构模板，保存类型/目标/资源/结构/历史/敌友/冲突/成员名单 `members` JSON；成员按同作品角色模板的 `factions` 自动同步，`members` 可跳转角色档案） |
 | 创作工作台 | `app_creation_plan`（项目级阶段/总字数/比例/世界观种子/逐题草稿/模板引用/剧情分配）、`app_creation_entity`（势力与角色草稿、版本、定稿锁、正式档案同步版本）、`app_creation_entity_version`（历史快照/回退）、`app_creation_message`（多轮讨论记录） |
 | 周边报告 | `app_document_topic`、`app_setting_expansion` |
 | 新建小说草稿 | `app_novel_creation_draft`（账号级五阶段草稿：`title`、`stage`、`payload` JSON、时间戳；创建作品后前端清理） |
@@ -331,7 +331,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-54 个迁移脚本、53 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+55 个迁移脚本、53 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -359,7 +359,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。任务失败页对已结束任务隐藏「重新连接进度」，改为「重试本步骤」（规划及 `cast_*` 任务可用）。
 ```
 
-- `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 12 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。模板分析任务：`character_template` / `character_template_extend` / `plot_template`（完成后自动保存到对应模板库）以及批量父任务 `character_template_batch` / `plot_template_batch`，统一归入新增的 `templates`（页面显示「模板」）分类。
+- `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 12 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。模板分析任务：`character_template` / `character_template_extend` / `plot_template`（完成后自动保存到对应模板库）以及批量父任务 `character_template_batch` / `plot_template_batch`，统一归入新增的 `templates`（页面显示「模板」）分类。角色模板发现缺失势力时自动发起 `faction_template` 任务（标题「势力模板创建 · 势力名（作品名）」，`request.auto_created=true`，任务中心可见，不占账号 3 个并发名额；操作成功后保存势力模板并同步成员）。
 - **所有分批任务的子任务都不进任务中心列表**（判定是 `request.parent_job_id`，含一致性分片、逐章规划/正文/消痕/体检修复），列表里只有父任务，行内显示「含 N 个子任务」（`page()` 汇总 `child_count`）；子任务只在父任务页看（`GET /{id}/children`）。
 - 逐章子任务 `kind="plan_chapter"`（章节规划）/ `kind="draft_chapter"`（批量正文）**进任务中心列表**：每章一行、独立进度页、独立状态，失败只影响该章；父任务带着 `request.parent_job_id` 串起它们，`GET /{id}/children` 在父任务页显示逐章列表。子任务由父任务串行驱动，**不占每账号 3 个并发名额**（`JobStore.start` 对带 `parent_job_id` 的任务跳过上限检查）。
 - 进度文本上限 250000 字符（超出标记 `truncated` 保留尾部）；事件环形缓冲 1000 条，消费者落后太多会收到一次全量 `snapshot` 重新对齐。
@@ -380,7 +380,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 单条失败只跳过该条，父任务继续，回执汇总成功/失败与逐条说明；
 - 子任务带 `request.parent_job_id`，不占每账号 3 个并发名额；父任务用 `store.wait()` 串行驱动。
 
-已分批：章节规划、批量正文、批量 AI 消痕、体检修复、一致性分片、模板批量分析（角色/剧情各一条子任务，角色/剧情批量任务的子任务一次性并行发起，父任务只等待汇总）。
+已分批：章节规划、批量正文、批量 AI 消痕、体检修复、一致性分片、模板批量分析（角色/剧情各一条子任务，角色/剧情批量任务的子任务一次性并行发起，父任务只等待汇总）。角色模板保存/扩展时，如果其势力字段引用了同作品不存在的势力模板，会额外自动发起 `faction_template` 任务补建（同一作品+势力名在当前活动任务内幂等去重）。
 **例外**：一致性修复（`consistency_repair`）仍是单任务——它按报告顺序更新审批状态与章节指纹，必须串行持锁；拆成子任务会互相覆盖同一份报告状态。
 
 ---
@@ -601,7 +601,7 @@ description: <中文一句话>
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`render()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。创作工作台现在同时是「新书入口」和项目内主页面：左栏/书架的空按钮叫「创作工作台」，项目导航里 `workshop` 替换了原来的「章节大纲」入口；大纲页仍可通过工作台的「返回大纲」访问。
 - 新建小说入口直接进入工作台内 `new-novel` 页（`openNewNovelWorkbench()`），不再先选短/中/长：五阶段三栏固定高度、面板内部滚动，不产生页面级滚动条。左侧窄栏阶段进度（阶段名可点击跳转）、中间加宽当前阶段工作区、右侧紧凑已完成阶段卡片，点击卡片用弹窗查看该阶段详情；阶段依次为作品基础（名称/受众/题材/文风/标签/视角/字数/分卷比例/补充要求）、世界观构造（世界观模板多选 + 助手确认对话 + 生成阶段构造）、角色构造（角色模板 + 确认对话）、大纲构造（大纲策略/分卷预算/补充要求）、剧情拆分（剧情模板 + 确认对话）。2/3/5 阶段要先生成阶段构造才能点「下一步」。页头在任意阶段都提供「保存草稿」「草稿箱」：保存会把当前表单、当前阶段、完成标记、模板选择、三段对话与各阶段构造写入 `app_novel_creation_draft`（`saveNewNovelDraft`）；书架「草稿箱」与页头「草稿箱」都可列出草稿并「继续编辑」（`resumeNewNovelDraft` 恢复状态后回到上次阶段）；作品创建成功后自动删除对应草稿。旧 `openCreateWorkDialog()` 仅保留为未使用的表单弹窗，普通入口不再调用。
-- 角色/剧情模板库的分析改为后台任务：角色点「分析人物构造」调用 `POST /character-templates/analyze/tasks`，剧情点「分析剧情结构」调用 `POST /plot-templates/analyze/tasks`，提交后进入任务进度页；任务完成后自动保存到对应模板库（同名同来源更新）。任务中心新增「模板」分类。角色详情「扩展角色」的聊天追问仍即时调用 `/character-templates/chat`，右侧总结点「提交扩展」改用 `POST /character-templates/{id}/extend/tasks` 在后台重新分析并更新该模板。两个库头部的「批量分析」弹窗接受多行列表（每行一条、字段用 `｜` 分隔；角色：`角色名｜作品名｜题材`，剧情：`作品/剧情名｜关键剧情｜题材｜模板来源`，可留空），前端解析后调用对应的 `/analyze/batch/tasks`，后端父任务一次性并行发起全部子任务（不占账号 3 并发名额）、同一批最多同时执行 8 条（超出排队）、用 `asyncio.gather` 等待汇总，单条失败不影响其他条；这类批量父任务在任务进度页不显示模型思考流面板，直接展示子任务列表（每页 8 条，只有一页时不显示分页器）。
+- 角色/剧情模板库的分析改为后台任务：角色点「分析人物构造」调用 `POST /character-templates/analyze/tasks`，剧情点「分析剧情结构」调用 `POST /plot-templates/analyze/tasks`，提交后进入任务进度页；任务完成后自动保存到对应模板库（同名同来源更新）。任务中心新增「模板」分类。角色详情「扩展角色」的聊天追问仍即时调用 `/character-templates/chat`，右侧总结点「提交扩展」改用 `POST /character-templates/{id}/extend/tasks` 在后台重新分析并更新该模板。两个库头部的「批量分析」弹窗接受多行列表（每行一条、字段用 `｜` 分隔；角色：`角色名｜作品名｜题材`，剧情：`作品/剧情名｜关键剧情｜题材｜模板来源`，可留空），前端解析后调用对应的 `/analyze/batch/tasks`，后端父任务一次性并行发起全部子任务（不占账号 3 并发名额）、同一批最多同时执行 5 条（超出排队）、用 `asyncio.gather` 等待汇总，单条失败不影响其他条；这类批量父任务在任务进度页不显示模型思考流面板，直接展示子任务列表（每页 8 条，只有一页时不显示分页器）。角色/势力模板库都增加「作品」多选筛选（按 `source`）；角色档案新增「势力」栏（可多个，无势力显示并落库为「散人」标签），势力档案新增「成员档案」，成员与势力胶囊可互相点击跳转；角色模板保存/扩展后后台按同作品自动同步（角色势力→势力成员、势力 AI 成员→角色势力）；角色势力在同作品没有对应势力模板时自动发起 `faction_template` 任务补建，新建/保存势力时自动取同作品角色模板按势力栏填入成员。
 - 大纲页的「规划下一卷」（无大纲时显示「规划第一卷」）（`outlinePlanDialog()`）是任务式规划：方向（可自定义/按补充重生成）、骨架、需求单、简报各自提交后台任务（`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`），提交后进入任务进度页；进度页左侧为「任务流程/当前任务/下一任务」，中部为「模型思考内容（可收起）/子任务」；点击左侧「最终结果」在弹窗中查看结果（固定高度、内部滚动，不撑高页面；批量结果每页 5 条分页），结果页提供「保存草稿」「下载结果」和进入下一步的按钮。步骤弹窗仍用于编辑：骨架（`outlineSkeletonDialog`，可逐阶段改目标/阻力/结果）、需求单（`outlineRequirementsDialog`，可增删角色槽位、改人数/职能/归属、增删势力）、简报（`outlineBriefDialog`，提交 `/outline/tasks` 并带 `brief`）。规划状态缓存在 `outlinePlanDraft`，草稿按项目+卷号存入 `app_outline_plan_draft`，刷新或换设备后可继续；任务进度页对所有任务统一为左侧「任务流程/当前任务/下一任务」+ 右侧展示「模型思考内容（可收起）/子任务」，最终生成结果放在固定高度、内部滚动的弹窗里，通过左侧「最终结果」按钮打开，`TASK_FLOWS` 按任务类型给流程，未知类型用默认四步，非规划任务结果底部提供「下载结果」；子任务列表分页显示，每页 8 条（上一页/下一页，只有一页时不显示分页器；批量父任务页隐藏模型思考流面板）；子任务行与总进度行不显示进度条和「查看」按钮，移除右上角「0 个进行中 · 共 N 个阶段」提示，点击整行打开任务详情，状态用文字颜色区分（完成绿/失败红/进行中蓝），任务进度页隐藏页面滚动条，左侧任务面板可「收起/展开」当前与下一任务（`#task-flow-detail[hidden]` 显式 `display:none`），并通过「最终结果」按钮打开结果弹窗（批量结果列表每页 5 条）；任务进度页固定一屏，工作区不滚动，左侧任务面板与右侧内容区各自内部滚动且滚动条隐藏（侧栏滚动条也隐藏）；进度页卡片做过紧凑压缩（页头/任务流程卡片/子任务行高度与字号缩小，子任务标题与状态行内并排），批量分析页隐藏思考区后 8 条子任务可在 1536×730 视口内一屏完整显示，无需鼠标滚轮；标题显示为「《书名》：任务名」且字号缩小，状态并入「生成进度」后；结果页操作按钮固定在一行顶部，方向候选用紧凑标签切换（超长标题省略、可横向滚动），内容区可独立滚动且不横向溢出；需求单任务完成后在结果区直接内嵌可编辑表单（角色槽位/势力需求/生成选项分页），不再打开弹窗；简报弹窗可勾选回收伏笔、填写新埋伏笔（标题｜简介）、调整预生成角色出场阶段和"自动生成角色阶段档案"；需求单弹窗可勾选"先生成角色"（默认开），会在大纲生成前按确认后的清单预生成势力与配角，大纲保存后自动接入本卷戏份。
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件、禁止内容与角色接入情况（`brief_check`）；该结果同时合并回分卷 `plan_brief`，之后在分卷详情里也能看到。
 - 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。

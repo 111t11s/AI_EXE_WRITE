@@ -31,7 +31,7 @@ CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "re
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
                  "character_template": "templates", "character_template_batch": "templates",
                  "character_template_extend": "templates", "plot_template": "templates",
-                 "plot_template_batch": "templates",
+                 "plot_template_batch": "templates", "faction_template": "templates",
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
                  "trends": "topics", "world_template": "worldbuilding", "creation_world_seed": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters", "creation_factions": "characters", "creation_characters": "characters",
@@ -41,6 +41,11 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
                  "outline_brief": "outline",
     "plan_chapter": "plan", "draft_chapter": "draft", "humanize": "draft", "humanize_batch": "draft", "health_fix": "draft"}
 STATUSES = {"all", "running", "completed", "failed"}
+
+
+def is_auto_created(job) -> bool:
+    """角色模板自动发起的势力创建任务，不占用户 3 个并发名额。"""
+    return isinstance(job.request, dict) and bool(job.request.get("auto_created"))
 CURRENT_JOB_ID: ContextVar[str | None] = ContextVar("current_generation_job_id", default=None)
 
 
@@ -383,7 +388,8 @@ class JobStore:
             if engine is not None:
                 import_guard.ensure_writable(engine, project_id)
         is_child = isinstance(request, dict) and bool(request.get("parent_job_id"))
-        if not is_child and len(active) >= 3:
+        is_auto = isinstance(request, dict) and bool(request.get("auto_created"))
+        if not is_child and not is_auto and sum(1 for job in active if not is_auto_created(job)) >= 3:
             raise HTTPException(429, "已有3个任务正在生成，请等待其中一个完成后再发起")
         job = GenerationJob(id=uuid4().hex, account_id=account_id, key=key, kind=kind,
                             title=title, project_id=project_id, resource_id=resource_id, request=request)

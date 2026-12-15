@@ -225,7 +225,7 @@ const jobStatuses = {running: '生成中', completed: '已完成', failed: '未�
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['templates', '模板'], ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['topics', '选题'], ['setting', '设定'], ['other', '其他']];
 const templateTaskKinds = ['character_template', 'character_template_batch', 'character_template_extend',
-  'plot_template', 'plot_template_batch'];
+  'plot_template', 'plot_template_batch', 'faction_template'];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'other' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
@@ -1047,6 +1047,7 @@ const TASK_FLOWS = {
   character_template_extend: ['读取模板与补充', '重新分析', '保存扩展'],
   plot_template: ['读取剧情', '分析结构', '保存到模板库'],
   plot_template_batch: ['准备列表', '并行分析', '汇总'],
+  faction_template: ['读取势力', '分析结构', '保存到模板库'],
 };
 
 function taskFlowSteps(job) {
@@ -1434,6 +1435,17 @@ function pagedResultItems(items, renderItem, pageSize = 5) {
 }
 
 function templateTaskResultPanel(job, result) {
+  if (job.kind === 'faction_template') {
+    const template = result.template || {};
+    return panel('势力模板已创建并关联', stack(
+      element('div', {class: 'hero-meta'}, template.faction_type ? pill(template.faction_type) : null,
+        template.source ? pill(template.source) : null),
+      element('h3', {}, template.name || job.title || '势力模板'),
+      template.summary ? prose(template.summary) : null,
+      template.members?.length ? muted(`成员：${template.members.join('、')}`) : null,
+      result.reply ? muted(`模型回复：${result.reply}`) : null,
+      actions(button('打开势力模板库', () => { stopProgress(); openFactionTemplateLibrary(); }, 'primary'))));
+  }
   const character = job.kind.startsWith('character_template');
   const openLibrary = character ? openCharacterTemplateLibrary : openPlotTemplateLibrary;
   const libraryLabel = character ? '打开角色模板库' : '打开剧情模板库';
@@ -3997,6 +4009,7 @@ let characterTemplateCreating = false;
 let characterTemplateSharedFilter = new Set();
 let characterTemplateCategoryFilter = new Set();
 let characterTemplateGenreFilter = new Set();
+let characterTemplateSourceFilter = new Set();
 let characterTemplatePage = 1;
 let characterTemplateExpanded = '';
 let characterTemplateSelectedId = null;
@@ -4072,8 +4085,13 @@ function characterTemplateResultsPanel() {
     actions(button('保存选中模板', () => void saveSelectedCharacterTemplates(), 'primary'))));
 }
 
-function characterTemplateMultiFilter(label, options, selected) {
+function characterTemplateMultiFilter(label, options, selected, onChange = null) {
   const count = selected.size;
+  const changed = onChange || (() => {
+    characterTemplatePage = 1;
+    characterTemplateSelectedId = null;
+    render();
+  });
   const details = element('details', {class: 'character-multi-filter'},
     element('summary', {}, `${label}${count ? ` · ${count}` : ' · 全部'}`),
     element('div', {class: 'character-multi-filter-menu'},
@@ -4082,23 +4100,71 @@ function characterTemplateMultiFilter(label, options, selected) {
         box.addEventListener('change', () => {
           if (box.checked) selected.add(value);
           else selected.delete(value);
-          characterTemplatePage = 1;
-          characterTemplateSelectedId = null;
-          render();
+          changed();
         });
         return element('label', {class: 'character-multi-filter-option'}, box, element('span', {}, text));
       }),
-      button('清空', () => { selected.clear(); characterTemplatePage = 1; render(); }, 'secondary')));
+      button('清空', () => { selected.clear(); changed(); }, 'secondary')));
   return details;
 }
 
 function characterTemplateFilters() {
   const categories = [...new Set(characterTemplateSaved.map(item => item.category || '其他'))];
   const genres = [...new Set(characterTemplateSaved.map(item => item.genre || '未分类'))];
+  const sources = [...new Set(characterTemplateSaved.map(item => item.source || '未注明'))];
   return element('div', {class: 'template-filters'},
     characterTemplateMultiFilter('共享', [['shared', '共享'], ['private', '非共享']], characterTemplateSharedFilter),
     characterTemplateMultiFilter('角色类型', categories.map(value => [value, value]), characterTemplateCategoryFilter),
-    characterTemplateMultiFilter('作品类型', genres.map(value => [value, value]), characterTemplateGenreFilter));
+    characterTemplateMultiFilter('作品类型', genres.map(value => [value, value]), characterTemplateGenreFilter),
+    characterTemplateMultiFilter('作品', sources.map(value => [value, value]), characterTemplateSourceFilter));
+}
+
+function templateMatchKey(value) {
+  return String(value || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+async function openCharacterTemplateByName(name, source) {
+  const wanted = templateMatchKey(name);
+  const wantedSource = templateMatchKey(source);
+  const matchOf = item => templateMatchKey(item.name) === wanted &&
+    templateMatchKey(item.source) === wantedSource;
+  if (!characterTemplateSaved.some(matchOf)) await loadCharacterTemplates();
+  const match = characterTemplateSaved.find(matchOf);
+  if (!match) {
+    notify(`角色模板库里还没有「${name}」，可先在角色模板库分析该角色。`, 'error');
+    return;
+  }
+  characterTemplateSharedFilter.clear();
+  characterTemplateCategoryFilter.clear();
+  characterTemplateGenreFilter.clear();
+  characterTemplateSourceFilter.clear();
+  characterTemplateSearch = '';
+  characterTemplateCreating = false;
+  characterTemplateEditingId = null;
+  characterTemplateDetailId = match.id;
+  characterTemplatePage = 1;
+  state.screen = 'templates';
+  render();
+}
+
+async function openFactionTemplateByName(name, source) {
+  const wanted = templateMatchKey(name);
+  const wantedSource = templateMatchKey(source);
+  const matchOf = item => templateMatchKey(item.name) === wanted &&
+    templateMatchKey(item.source) === wantedSource;
+  if (!factionTemplateSaved.some(matchOf)) await loadFactionTemplates();
+  const match = factionTemplateSaved.find(matchOf);
+  if (!match) {
+    notify(`势力模板库里还没有「${name}」，角色分析时会自动创建缺失势力模板。`, 'error');
+    return;
+  }
+  factionTemplateSourceFilter.clear();
+  factionTemplateSearch = '';
+  factionTemplateCreating = false;
+  factionTemplateDetailId = match.id;
+  factionTemplatePage = 1;
+  state.screen = 'faction-templates';
+  render();
 }
 
 function characterTemplateListCard(item, selected) {
@@ -4147,6 +4213,7 @@ function characterTemplateDetail(item) {
 
 function characterKitCard(item) {
   const category = item.category || '其他';
+  const factions = Array.isArray(item.factions) ? item.factions : [];
   const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[category] || 'plain';
   return element('button', {type: 'button', class: `character-kit-card tone-${tone}`,
     click: () => { characterTemplateDetailId = item.id; render(); }},
@@ -4156,6 +4223,8 @@ function characterKitCard(item) {
     item.is_shared ? element('span', {class: 'character-kit-shared'}, '共享') : null),
   element('h3', {}, item.name),
   element('div', {class: 'character-kit-tags'},
+    ...(factions.length ? factions.map(name => element('span', {class: 'faction-chip'}, name))
+      : [element('span', {class: 'faction-chip'}, '散人')]),
     ...(item.traits || []).map(trait => element('span', {}, trait))),
   element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'));
 }
@@ -4163,6 +4232,7 @@ function characterKitCard(item) {
 function characterKitDetail(item) {
   if (!item) return muted('模板不存在。');
   const own = String(item.account_id) === String(account?.id);
+  const factions = Array.isArray(item.factions) ? item.factions : [];
   const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[item.category] || 'plain';
   const mainSections = [
     element('section', {}, element('h3', {}, '人物小传'), prose(item.summary || '暂无简介')),
@@ -4174,6 +4244,12 @@ function characterKitDetail(item) {
     characterTemplateAnalysis(item),
   ];
   const asideSections = [
+    element('section', {}, element('h3', {}, '势力'),
+      factions.length
+        ? element('div', {class: 'template-meta'}, ...factions.map(name =>
+          element('button', {type: 'button', class: 'faction-link', title: '查看势力模板',
+            click: () => void openFactionTemplateByName(name, item.source)}, name)))
+        : element('div', {class: 'template-meta'}, element('span', {class: 'faction-chip'}, '散人'))),
     element('section', {}, element('h3', {}, '模板来源'), muted(item.source || '未注明')),
     item.source_url ? element('section', {}, element('h3', {}, '来源链接'), muted(item.source_url)) : null,
     element('section', {}, element('h3', {}, '共享'),
@@ -4247,6 +4323,8 @@ function characterTemplateSavedPanel() {
         !characterTemplateCategoryFilter.has(item.category || '其他')) return false;
     if (characterTemplateGenreFilter.size &&
         !characterTemplateGenreFilter.has(item.genre || '未分类')) return false;
+    if (characterTemplateSourceFilter.size &&
+        !characterTemplateSourceFilter.has(item.source || '未注明')) return false;
     const search = characterTemplateSearch.trim().toLowerCase();
     return !search || [item.name, item.source, item.genre, item.summary, ...(item.traits || [])]
       .some(value => String(value || '').toLowerCase().includes(search));
@@ -5259,6 +5337,7 @@ let factionTemplateCreating = false;
 let factionTemplateBusy = false;
 let factionTemplateDetailId = null;
 let factionTemplateSearch = '';
+let factionTemplateSourceFilter = new Set();
 let factionTemplatePage = 1;
 let factionChatMessages = [];
 let factionChatDraft = null;
@@ -5291,6 +5370,7 @@ function factionTemplateCard(item) {
 
 function factionTemplateDetail(item) {
   if (!item) return muted('模板不存在。');
+  const members = Array.isArray(item.members) ? item.members : [];
   const sections = [
     ['势力目标', item.goal], ['理念与规矩', item.doctrine], ['资源', item.resources],
     ['地盘', item.territory], ['组织结构', item.structure], ['历史', item.history],
@@ -5314,6 +5394,12 @@ function factionTemplateDetail(item) {
       element('div', {class: 'character-kit-detail-grid'},
         element('div', {class: 'character-kit-main'},
           ...sections.map(([title, value]) => element('section', {}, element('h3', {}, title), prose(value))),
+          element('section', {}, element('h3', {}, '成员档案'),
+            members.length
+              ? element('div', {class: 'template-meta'}, ...members.map(name =>
+                element('button', {type: 'button', class: 'faction-link', title: '查看角色模板',
+                  click: () => void openCharacterTemplateByName(name, item.source)}, name)))
+              : muted('暂无成员档案')),
           item.analysis ? element('details', {class: 'template-analysis', open: true},
             element('summary', {}, '结构分析'), prose(item.analysis)) : null),
         element('aside', {class: 'character-kit-aside'},
@@ -5324,9 +5410,12 @@ function factionTemplateDetail(item) {
 
 function factionTemplateLibrary() {
   const searchText = factionTemplateSearch.trim().toLowerCase();
-  const filtered = factionTemplateSaved.filter(item => !searchText ||
-    [item.name, item.source, item.summary, item.faction_type, item.goal, item.enemies]
-      .some(value => String(value || '').toLowerCase().includes(searchText)));
+  const filtered = factionTemplateSaved.filter(item => {
+    if (factionTemplateSourceFilter.size &&
+        !factionTemplateSourceFilter.has(item.source || '未注明')) return false;
+    return !searchText || [item.name, item.source, item.summary, item.faction_type, item.goal, item.enemies]
+      .some(value => String(value || '').toLowerCase().includes(searchText));
+  });
   const detail = filtered.find(item => item.id === factionTemplateDetailId);
   if (factionTemplateDetailId && detail) return factionTemplateDetail(detail);
   factionTemplateDetailId = null;
@@ -5334,15 +5423,18 @@ function factionTemplateLibrary() {
   factionTemplatePage = Math.min(Math.max(1, factionTemplatePage), pages);
   const rows = filtered.slice((factionTemplatePage - 1) * factionTemplatePageSize,
     factionTemplatePage * factionTemplatePageSize);
-  const types = new Set(factionTemplateSaved.map(item => item.faction_type || '其他'));
+  const sources = [...new Set(factionTemplateSaved.map(item => item.source || '未注明'))];
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
     value: factionTemplateSearch, placeholder: '搜索势力、来源、类型或目标'});
   search.addEventListener('change', () => { factionTemplateSearch = search.value; factionTemplatePage = 1; render(); });
+  const filters = element('div', {class: 'template-filters'},
+    characterTemplateMultiFilter('作品', sources.map(value => [value, value]), factionTemplateSourceFilter,
+      () => { factionTemplatePage = 1; render(); }));
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '势力模板库'), muted(`已保存 ${factionTemplateSaved.length} 个`)),
       actions(button('＋ 新增势力模板', startFactionTemplateChat, 'primary'))),
-    search);
+    search, filters);
 
   return element('section', {class: 'panel character-kit'}, head,
     rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(factionTemplateCard))
@@ -5365,6 +5457,7 @@ function factionTemplateSummary() {
       item.source ? pill(item.source) : null),
     element('h3', {class: 'template-summary-name'}, item.name || '未命名势力'),
     item.summary ? prose(item.summary) : null,
+    item.members?.length ? muted(`成员：${item.members.join('、')}`) : null,
     item.goal ? muted(`目标：${item.goal}`) : null,
     item.resources ? muted(`资源：${item.resources}`) : null,
     item.enemies ? muted(`敌人：${item.enemies}`) : null,

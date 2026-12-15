@@ -131,3 +131,4 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 - migrate_character_template_analysis.py: adds app_character_template.analysis for visible analysis notes; deployment/character-template-analysis.sql is the schema-admin migration.
 - migrate_character_template_category.py: adds app_character_template.category for card filters; deployment/character-template-category.sql is the schema-admin migration.
 - migrate_character_template_charm.py: adds app_character_template.charm for character-charm details; deployment/character-template-charm.sql is the schema-admin migration.
+- migrate_template_factions.py: adds app_character_template.factions (character's faction names) and app_faction_template.members (member character names) for the character↔faction template link; deployment/template-factions.sql is the schema-admin migration.
