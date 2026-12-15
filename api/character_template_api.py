@@ -1,5 +1,6 @@
 """账号级角色模板库：分析角色、保存、共享与删除；分析/扩展提交到任务中心。"""
 
+import asyncio
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
@@ -10,7 +11,7 @@ from agents import writing_agents as agents
 from agents.llm_streaming import emit_generation_event
 from api import generation_jobs
 from api.account_api import CurrentAccount
-from api.batch_jobs import run_child
+from api.batch_jobs import start_child
 from api.database import Database
 from api.novel_writing_api import generate
 from api.writing_schemas import (CharacterTemplateChatMessage, CharacterTemplateChatRequest,
@@ -81,33 +82,54 @@ async def _analyze_and_save_character(engine, account_id: int, character: str, w
 async def _batch_analyze_characters(items, payload: CharacterTemplateBatchAnalyzeRequest,
                                     account: CurrentAccount, engine: Database) -> dict:
     total = len(items)
-    entries, warnings = [], []
     child_payload = WritingInput(model=payload.model, thinking=payload.thinking)
+    semaphore = asyncio.Semaphore(8)
+    # 一次性把所有子任务都发出去并行执行；子任务不占账号 3 个并发名额。
+    # 同一批最多同时执行 8 条，更多条目排队等待，避免一次性打爆模型网关。
+    async def run_scheduled(character, work, genre):
+        async with semaphore:
+            return await _analyze_and_save_character(
+                engine, account.id, character, work, genre, child_payload)
+
+    scheduled = []
     for index, item in enumerate(items, 1):
         character, work, genre = item.character.strip(), item.work.strip(), item.genre.strip()
-        emit_generation_event("status", message=f"正在分析第 {index}/{total} 条：{character}…")
+        job = start_child(
+            account_id=account.id, kind="character_template",
+            title=f"角色模板分析 · {character}",
+            extra={"character": character, "work": work, "genre": genre},
+            operation=lambda c=character, w=work, g=genre: run_scheduled(c, w, g))
+        scheduled.append((index, character, job))
+    emit_generation_event("status", message=f"已并行发起 {total} 个子任务，等待分析完成…")
+    finished = 0
+
+    async def collect(index, character, job):
+        nonlocal finished
         try:
-            result = await run_child(
-                account_id=account.id, kind="character_template",
-                title=f"角色模板分析 · {character}",
-                extra={"character": character, "work": work, "genre": genre},
-                operation=lambda c=character, w=work, g=genre: _analyze_and_save_character(
-                    engine, account.id, c, w, g, child_payload))
-            entries.append({
+            result = await generation_jobs.store.wait(job)
+            entry = {
                 "index": index, "character": character, "status": "completed",
                 "created": result["created"], "updated": result["updated"],
                 "summary": result["summary"],
                 "templates": [{"name": row.get("name"), "category": row.get("category"),
                                "source": row.get("source")} for row in result["templates"]],
-            })
+            }
+            warning = None
         except HTTPException as exc:
-            entries.append({"index": index, "character": character, "status": "failed",
-                            "message": str(exc.detail)})
-            warnings.append(f"第 {index} 条（{character}）：{exc.detail}")
+            entry = {"index": index, "character": character, "status": "failed",
+                     "message": str(exc.detail)}
+            warning = f"第 {index} 条（{character}）：{exc.detail}"
         except Exception:
-            entries.append({"index": index, "character": character, "status": "failed",
-                            "message": "分析过程异常"})
-            warnings.append(f"第 {index} 条（{character}）：分析过程异常")
+            entry = {"index": index, "character": character, "status": "failed",
+                     "message": "分析过程异常"}
+            warning = f"第 {index} 条（{character}）：分析过程异常"
+        finished += 1
+        emit_generation_event("status", message=f"并行分析：已完成 {finished}/{total} 条…")
+        return entry, warning
+
+    outcomes = await asyncio.gather(*(collect(*row) for row in scheduled))
+    entries = [entry for entry, _ in outcomes]
+    warnings = [warning for _, warning in outcomes if warning]
     completed = sum(1 for entry in entries if entry["status"] == "completed")
     return {"total": total, "completed_count": completed, "failed_count": total - completed,
             "items": entries, "warnings": warnings[:20]}

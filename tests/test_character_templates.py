@@ -303,3 +303,28 @@ def test_character_template_key_fields_allow_2500_chars(novel):
         assert len(item[field]) == 2500, field
     with pytest.raises(ValidationError):
         CharacterTemplateDraft(name="超长", summary="长" * 2501)
+
+
+def test_character_template_batch_launches_children_concurrently(novel, monkeypatch):
+    import threading
+
+    headers = novel["headers"]["writer"]
+    barrier = threading.Barrier(3)
+
+    def fake(role, context, profile=None):
+        barrier.wait(timeout=5)
+        return CharacterTemplateList(templates=[CharacterTemplateDraft(
+            name=context["character"], source="并发书", summary="并发分析结果。")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/character-templates/analyze/batch/tasks",
+        json={"items": [{"character": "并发一"}, {"character": "并发二"}, {"character": "并发三"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["status"] == "completed"
+    assert job["result"]["completed_count"] == 3 and job["result"]["failed_count"] == 0
+    names = {row["name"] for row in novel["client"].get(
+        "/api/v1/character-templates", headers=headers).json()["items"]}
+    assert {"并发一", "并发二", "并发三"} <= names

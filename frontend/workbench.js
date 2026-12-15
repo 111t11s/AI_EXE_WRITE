@@ -256,7 +256,9 @@ let consistencyProgress = null;
 let noticeTimer = null;
 let taskChildrenTimer = null;
 let taskChildrenPage = 1;
-const TASK_CHILDREN_PAGE_SIZE = 5;
+const TASK_CHILDREN_PAGE_SIZE = 8;
+// 批量父任务只编排子任务，不产生模型思考/正文；进度页直接展示子任务列表。
+const BATCH_STREAM_HIDDEN_KINDS = ['character_template_batch', 'plot_template_batch'];
 // 最近一次修复请求：失败后可以按当前正文原样重提（allow_stale）。
 let lastRepairRequest = null;
 let childTaskTimer = null;
@@ -1041,10 +1043,10 @@ const TASK_FLOWS = {
   setting: ['读取表单', '补全字段', '保存'],
   import: ['解析文本', '拆分章节', '保存'],
   character_template: ['读取角色', '分析构造', '保存到模板库'],
-  character_template_batch: ['准备列表', '逐条分析', '汇总'],
+  character_template_batch: ['准备列表', '并行分析', '汇总'],
   character_template_extend: ['读取模板与补充', '重新分析', '保存扩展'],
   plot_template: ['读取剧情', '分析结构', '保存到模板库'],
-  plot_template_batch: ['准备列表', '逐条分析', '汇总'],
+  plot_template_batch: ['准备列表', '并行分析', '汇总'],
 };
 
 function taskFlowSteps(job) {
@@ -1736,7 +1738,7 @@ function renderTaskChildren(plan, items) {
   const list = $('task-children-list');
   const byId = new Map(items.map(item => [item.id, item]));
   const entries = plan.length ? plan : items.map(item => ({
-    id: item.id, title: item.title, stage_label: '子任务', status: item.status,
+    id: item.id, title: item.title, stage_label: '', status: item.status,
     job_id: item.id, kind: item.kind,
   }));
   if (!entries.length) {
@@ -1745,18 +1747,13 @@ function renderTaskChildren(plan, items) {
     return;
   }
   box.hidden = false;
-  const running = entries.filter(item => item.status === 'running').length;
-  const chapterTasks = entries.every(item => /^第 \d+ 章$|· 第 \d+ 章/.test(item.title || '') || ['plan_chapter', 'draft_chapter'].includes(item.kind));
-  $('task-children-note').textContent = `${running} 个进行中 · 共 ${entries.length} 个${chapterTasks ? '章节任务' : '阶段'}`;
-  const completed = entries.filter(item => item.status === 'completed').length;
-  const overall = element('div', {class: 'task-child-row task-child-overall'},
+  const statusOf = entry => (entry.job_id && byId.get(entry.job_id)?.status) || entry.status || 'pending';
+  const completed = entries.filter(entry => statusOf(entry) === 'completed').length;
+  const overallStatus = completed === entries.length ? 'completed'
+    : entries.some(entry => statusOf(entry) === 'failed') ? 'failed' : 'running';
+  const overall = element('div', {class: `task-child-row task-child-overall ${overallStatus}`},
     element('div', {class: 'task-child-info'}, element('strong', {}, '总进度'),
-      element('span', {class: 'task-child-meta'}, `已完成 ${completed}/${entries.length} 个阶段`)),
-    element('div', {class: `task-child-bar ${completed === entries.length ? 'completed' : 'running'}`,
-      role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100',
-      'aria-valuenow': String(Math.round(completed / entries.length * 100))},
-      element('span', {style: `width: ${Math.round(completed / entries.length * 100)}%`})),
-    button('查看', () => openChildTask(progressId), 'secondary'));
+      element('span', {class: 'task-child-meta'}, `已完成 ${completed}/${entries.length} 个阶段`)));
   const pageCount = Math.max(1, Math.ceil(entries.length / TASK_CHILDREN_PAGE_SIZE));
   taskChildrenPage = Math.min(Math.max(1, taskChildrenPage), pageCount);
   const start = (taskChildrenPage - 1) * TASK_CHILDREN_PAGE_SIZE;
@@ -1765,27 +1762,27 @@ function renderTaskChildren(plan, items) {
   const rows = pageEntries.map(entry => {
     const child = entry.job_id ? byId.get(entry.job_id) : null;
     const status = child?.status || entry.status || 'pending';
-    const barClass = status === 'completed' ? 'completed' : status === 'failed' ? 'failed'
-      : status === 'running' ? 'running' : 'pending';
     const stage = entry.stage_label || '';
     const stageHeading = stage && stage !== lastStage ? element('div', {class: 'task-stage-heading'}, stage) : null;
     lastStage = stage || lastStage;
     const targetJob = entry.job_id || (entry.kind === 'parent' ? progressId : null);
     const message = child?.message || (status === 'pending' ? '等待前一阶段完成' :
       status === 'completed' ? '阶段已完成' : '正在执行');
-    return stack(stageHeading,
-      element('div', {class: 'task-child-row'},
-        element('div', {class: 'task-child-info'},
-          element('strong', {}, entry.title || '子任务'),
-          element('span', {class: 'task-child-meta'}, `${message}`)),
-        element('div', {class: `task-child-bar ${barClass}`, role: 'progressbar',
-          'aria-valuemin': '0', 'aria-valuemax': '100',
-          'aria-valuenow': status === 'completed' ? '100' : status === 'failed' ? '100' : status === 'running' ? '45' : '0'},
-          element('span')),
-        button('查看', () => targetJob ? openChildTask(targetJob) : notify('该阶段尚未开始。', 'error'),
-          'secondary', !targetJob)));
+    const open = () => targetJob ? openChildTask(targetJob) : notify('该阶段尚未开始。', 'error');
+    const row = element('div', {class: `task-child-row ${status}`, role: 'button',
+      tabindex: targetJob ? '0' : null, title: '点击查看任务详情', click: open},
+      element('div', {class: 'task-child-info'},
+        element('strong', {}, entry.title || '子任务'),
+        element('span', {class: 'task-child-meta'}, message)));
+    if (targetJob) row.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        open();
+      }
+    });
+    return stack(stageHeading, row);
   });
-  const pager = element('div', {class: 'task-children-pager'},
+  const pager = pageCount > 1 ? element('div', {class: 'task-children-pager'},
     button('上一页', () => {
       if (taskChildrenPage > 1) {
         taskChildrenPage -= 1;
@@ -1798,8 +1795,8 @@ function renderTaskChildren(plan, items) {
         taskChildrenPage += 1;
         renderTaskChildren(plan, items);
       }
-    }, 'secondary', taskChildrenPage >= pageCount));
-  list.replaceChildren(overall, ...rows, pager);
+    }, 'secondary', taskChildrenPage >= pageCount)) : null;
+  list.replaceChildren(overall, ...rows, ...(pager ? [pager] : []));
 }
 
 async function loadChildTask(id, token) {
@@ -1902,6 +1899,7 @@ async function openProgress(id) {
   $('reconnect-progress').hidden = true;
   render();
   progressGeneration.begin();
+  if (BATCH_STREAM_HIDDEN_KINDS.includes(job.kind)) progressGeneration.hide();
   void loadTaskChildren(id);
   taskChildrenTimer = setInterval(() => void loadTaskChildren(id), 1200);
   try {
@@ -1909,6 +1907,7 @@ async function openProgress(id) {
       if (progressId !== id || progressAbort !== controller || account !== requestingAccount) return;
       if (event === 'snapshot') {
         job = data;
+        if (BATCH_STREAM_HIDDEN_KINDS.includes(data.kind)) progressGeneration.hide();
         $('task-progress-title').textContent = data.title;
         setProgressStatus(jobStatuses[data.status] || '进行中', data.status === 'failed');
         void applyProgressTitle(data);

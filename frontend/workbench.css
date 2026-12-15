@@ -1619,3 +1619,23 @@ body.task-progress-open .task-children-pager .button{min-height:28px;padding:4px
 body.task-progress-open .task-stage-heading{margin:4px 0 1px;font-size:.68rem}
 body.task-progress-open .progress-actions{margin-bottom:0}
 body.task-progress-open .progress-actions .button{min-height:30px;padding:4px 12px;font-size:.74rem}
+
+/* 批量任务进度：隐藏思考区后一屏展示全部 8 条子任务；行内状态与标题并排压缩高度 */
+#task-progress-stream[hidden]{display:none}
+body.task-progress-open .task-child-row{padding:3px 0;gap:10px}
+body.task-progress-open .task-child-overall{padding:0 0 5px}
+body.task-progress-open .task-child-info{display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px}
+body.task-progress-open .task-child-info strong{font-size:.76rem;line-height:1.3}
+body.task-progress-open .task-child-meta{font-size:.64rem;line-height:1.3}
+body.task-progress-open .task-child-bar{height:5px}
+body.task-progress-open .task-child-row>.button{min-height:24px;padding:3px 10px;font-size:.7rem}
+
+/* 子任务列表简化：去掉进度条与查看按钮，整行可点击，用状态文字颜色区分结果 */
+body.task-progress-open .task-child-row{grid-template-columns:minmax(0,1fr);padding:4px 6px;border-radius:8px;cursor:pointer;gap:0}
+body.task-progress-open .task-child-row.task-child-overall{cursor:default}
+body.task-progress-open .task-child-row:not(.task-child-overall):hover{background:#f3efe5}
+body.task-progress-open .task-child-row:not(.task-child-overall):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+body.task-progress-open .task-child-row.completed .task-child-meta{color:#3f7a5c}
+body.task-progress-open .task-child-row.failed .task-child-meta{color:var(--rust)}
+body.task-progress-open .task-child-row.running .task-child-meta{color:#4a6b93}
+body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--muted)}

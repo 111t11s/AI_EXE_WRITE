@@ -5,16 +5,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=task-progress-compact-20261214">
-  <script src="/runtime-config.js?v=task-progress-compact-20261214"></script>
+  <link rel="stylesheet" href="/workbench.css?v=subtask-row-simplify-20261215">
+  <script src="/runtime-config.js?v=subtask-row-simplify-20261215"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=task-progress-compact-20261214",
-      "/api-client.js": "/api-client.js?v=task-progress-compact-20261214",
-      "/generation-stream.js": "/generation-stream.js?v=task-progress-compact-20261214"
+      "/workbench.js": "/workbench.js?v=subtask-row-simplify-20261215",
+      "/api-client.js": "/api-client.js?v=subtask-row-simplify-20261215",
+      "/generation-stream.js": "/generation-stream.js?v=subtask-row-simplify-20261215"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=task-progress-compact-20261214"></script>
+  <script defer src="/bootstrap.js?v=subtask-row-simplify-20261215"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -82,7 +82,7 @@
               <pre class="generation-output" tabindex="0" aria-label="模型正在生成的内容"></pre>
             </section>
             <section class="task-children" id="task-children" aria-label="子任务进度" hidden>
-              <div class="task-children-head"><h2>子任务</h2><span class="muted" id="task-children-note"></span></div>
+              <div class="task-children-head"><h2>子任务</h2></div>
               <div id="task-children-list"></div>
             </section>
             <div class="actions progress-actions"><button class="button secondary" type="button" id="reconnect-progress" hidden>重新连接进度</button></div>

@@ -125,3 +125,25 @@ def test_plot_template_batch_splits_child_tasks(novel, monkeypatch):
     by_name = {row["name"]: row for row in listed}
     assert by_name["书甲"]["source"] == "书甲来源"
     assert by_name["书乙"]["source"] == "指定来源"
+
+
+def test_plot_template_batch_launches_children_concurrently(novel, monkeypatch):
+    import threading
+
+    headers = novel["headers"]["writer"]
+    barrier = threading.Barrier(2)
+
+    def fake(role, context, profile=None):
+        barrier.wait(timeout=5)
+        return PlotTemplateList(templates=[_plot_template(
+            name=context["novel"], source=context["novel"] + "来源")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze/batch/tasks",
+        json={"items": [{"novel": "并发书甲"}, {"novel": "并发书乙"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_plot_job(novel["client"], headers, response.json()["id"])
+    assert job["status"] == "completed"
+    assert job["result"]["completed_count"] == 2 and job["result"]["failed_count"] == 0
