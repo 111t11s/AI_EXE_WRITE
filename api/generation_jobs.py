@@ -32,6 +32,7 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
                  "character_template": "templates", "character_template_batch": "templates",
                  "character_template_extend": "templates", "plot_template": "templates",
                  "plot_template_batch": "templates", "faction_template": "templates",
+                 "faction_template_batch": "templates",
                  "consistency_stage": "consistency", "chapter_conformance": "consistency",
                  "trends": "topics", "world_template": "worldbuilding", "creation_world_seed": "worldbuilding",
                  "cast_factions": "characters", "cast_characters": "characters", "creation_factions": "characters", "creation_characters": "characters",

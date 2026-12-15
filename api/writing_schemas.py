@@ -1473,6 +1473,18 @@ class FactionTemplateChatRequest(WritingInput):
     template: FactionTemplateDraft | None = None
 
 
+class FactionTemplateBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    cut_in_goal: str = Field(default="", max_length=200)
+    faction_info: str = Field(default="", max_length=2000)
+
+
+class FactionTemplateBatchAnalyzeRequest(WritingInput):
+    items: list[FactionTemplateBatchItem] = Field(min_length=1, max_length=30)
+
+
 class FactionTemplateChatReply(Generated):
     reply: str = Field(min_length=1, max_length=1500)
     template: FactionTemplateDraft | None = None

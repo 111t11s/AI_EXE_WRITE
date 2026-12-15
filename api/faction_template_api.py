@@ -1,15 +1,22 @@
-"""账号级势力模板库：对话整理、保存、删除。"""
+"""账号级势力模板库：对话整理、批量分析、保存、删除。"""
+
+import asyncio
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
+from agents.llm_streaming import emit_generation_event
+from api import generation_jobs
 from api.account_api import CurrentAccount
+from api.batch_jobs import start_child
 from api.database import Database
 from api.novel_writing_api import generate
-from api.template_links import remove_faction_links, sync_faction_links
-from api.writing_schemas import FactionTemplateChatRequest, FactionTemplateDraft
+from api.template_links import create_faction_template, remove_faction_links, sync_faction_links
+from api.writing_schemas import (FactionTemplateBatchAnalyzeRequest, FactionTemplateChatRequest,
+                                 FactionTemplateDraft)
 from db import faction_templates as faction_db
 
 
@@ -18,6 +25,63 @@ router = APIRouter(prefix="/faction-templates", tags=["势力模板库"])
 
 class FactionTemplateSaveRequest(BaseModel):
     templates: list[FactionTemplateDraft] = Field(min_length=1, max_length=4)
+
+
+async def _batch_analyze_factions(items, payload: FactionTemplateBatchAnalyzeRequest,
+                                  account: CurrentAccount, engine: Database) -> dict:
+    total = len(items)
+    semaphore = asyncio.Semaphore(5)
+    # 一次性把所有势力子任务发出去并行执行；同批最多同时执行 5 条。
+    async def run_scheduled(item):
+        async with semaphore:
+            return await create_faction_template(
+                engine, account.id, item.name.strip(), item.source.strip(), "", payload,
+                item.cut_in_goal.strip() or "综合", item.faction_info.strip())
+
+    scheduled = []
+    for index, item in enumerate(items, 1):
+        name = item.name.strip()
+        source = item.source.strip()
+        job = start_child(
+            account_id=account.id, kind="faction_template",
+            title=f"势力模板分析 · {name}",
+            extra={"name": name, "source": source,
+                   "cut_in_goal": item.cut_in_goal.strip() or "综合"},
+            operation=lambda it=item: run_scheduled(it))
+        scheduled.append((index, name, source, job))
+    emit_generation_event("status", message=f"已并行发起 {total} 个势力模板分析子任务，等待完成…")
+    finished = 0
+
+    async def collect(index, name, source, job):
+        nonlocal finished
+        try:
+            result = await generation_jobs.store.wait(job)
+            template = result.get("template") or {}
+            entry = {
+                "index": index, "name": name, "source": template.get("source") or source,
+                "status": "completed", "created": result.get("created", 0),
+                "updated": result.get("updated", 0), "summary": template.get("summary", ""),
+                "members": template.get("members") or [],
+            }
+            warning = None
+        except HTTPException as exc:
+            entry = {"index": index, "name": name, "source": source, "status": "failed",
+                     "message": str(exc.detail)}
+            warning = f"第 {index} 条（{name}）：{exc.detail}"
+        except Exception:
+            entry = {"index": index, "name": name, "source": source, "status": "failed",
+                     "message": "分析过程异常"}
+            warning = f"第 {index} 条（{name}）：分析过程异常"
+        finished += 1
+        emit_generation_event("status", message=f"并行分析：已完成 {finished}/{total} 条…")
+        return entry, warning
+
+    outcomes = await asyncio.gather(*(collect(*row) for row in scheduled))
+    entries = [entry for entry, _ in outcomes]
+    warnings = [warning for _, warning in outcomes if warning]
+    completed = sum(1 for entry in entries if entry["status"] == "completed")
+    return {"total": total, "completed_count": completed, "failed_count": total - completed,
+            "items": entries, "warnings": warnings[:20]}
 
 
 @router.get("", summary="列出已保存的势力模板")
@@ -50,6 +114,17 @@ async def chat_faction_template(payload: FactionTemplateChatRequest,
         elif value not in (None, "", [], {}):
             base[key] = value
     return {"reply": artifact.reply, "template": base or None}
+
+
+@router.post("/analyze/batch/tasks", status_code=202, summary="批量后台分析势力模板")
+async def start_faction_template_batch(payload: FactionTemplateBatchAnalyzeRequest,
+                                       account: CurrentAccount, engine: Database):
+    return generation_jobs.store.start(
+        account_id=account.id, key=f"faction-template-batch:{uuid4().hex}",
+        kind="faction_template_batch", title=f"势力模板批量分析 · {len(payload.items)} 条",
+        request=payload.model_dump(mode="json"),
+        operation=lambda: _batch_analyze_factions(payload.items, payload, account, engine),
+    ).summary()
 
 
 @router.post("", summary="保存势力模板")

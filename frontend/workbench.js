@@ -225,7 +225,7 @@ const jobStatuses = {running: '生成中', completed: '已完成', failed: '未�
 const taskCategories = [['all', '全部任务'], ['worldbuilding', '世界观'], ['outline', '大纲'], ['characters', '角色'],
   ['templates', '模板'], ['draft', '正文'], ['plan', '章节规划'], ['review', '审读'], ['topics', '选题'], ['setting', '设定'], ['other', '其他']];
 const templateTaskKinds = ['character_template', 'character_template_batch', 'character_template_extend',
-  'plot_template', 'plot_template_batch', 'faction_template'];
+  'plot_template', 'plot_template_batch', 'faction_template', 'faction_template_batch'];
 const taskKindCategory = kind => kind === 'character_progress' ? 'characters' :
   kind === 'batch_draft' ? 'draft' : ['consistency_repair', 'consistency_stage', 'chapter_conformance'].includes(kind) ? 'other' :
     kind === 'trends' ? 'topics' : kind === 'world_template' ? 'worldbuilding'
@@ -258,7 +258,7 @@ let taskChildrenTimer = null;
 let taskChildrenPage = 1;
 const TASK_CHILDREN_PAGE_SIZE = 8;
 // 批量父任务只编排子任务，不产生模型思考/正文；进度页直接展示子任务列表。
-const BATCH_STREAM_HIDDEN_KINDS = ['character_template_batch', 'plot_template_batch'];
+const BATCH_STREAM_HIDDEN_KINDS = ['character_template_batch', 'plot_template_batch', 'faction_template_batch'];
 // 最近一次修复请求：失败后可以按当前正文原样重提（allow_stale）。
 let lastRepairRequest = null;
 let childTaskTimer = null;
@@ -1048,6 +1048,7 @@ const TASK_FLOWS = {
   plot_template: ['读取剧情', '分析结构', '保存到模板库'],
   plot_template_batch: ['准备列表', '并行分析', '汇总'],
   faction_template: ['读取势力', '分析结构', '保存到模板库'],
+  faction_template_batch: ['准备列表', '并行分析', '汇总'],
 };
 
 function taskFlowSteps(job) {
@@ -1460,6 +1461,21 @@ function templateTaskResultPanel(job, result) {
       template.charm ? muted(`角色魅力：${template.charm}`) : null,
       result.reply ? muted(`模型回复：${result.reply}`) : null,
       actions(openButton())));
+  }
+  if (job.kind === 'faction_template_batch') {
+    const items = result.items || [];
+    return panel('势力模板批量分析结果', stack(
+      element('div', {class: 'hero-meta'}, pill(`成功 ${result.completed_count ?? 0}`),
+        pill(`失败 ${result.failed_count ?? 0}`, (result.failed_count ?? 0) > 0)),
+      pagedResultItems(items, item => element('section', {class: 'analysis-technique'},
+        element('h3', {}, `第 ${item.index} 条 · ${item.name || '未命名势力'}`),
+        item.status === 'completed'
+          ? muted(item.summary || `已保存（新增 ${item.created ?? 0}，更新 ${item.updated ?? 0}）`)
+          : prose(`失败：${item.message || '分析未完成'}`),
+        item.status === 'completed' && item.members?.length
+          ? muted(`成员：${item.members.join('、')}`) : null)),
+      ...(result.warnings || []).map(text => muted(text)),
+      actions(button('打开势力模板库', () => { stopProgress(); openFactionTemplateLibrary(); }, 'primary'))));
   }
   if (job.kind.endsWith('_batch')) {
     const items = result.items || [];
@@ -4715,6 +4731,15 @@ function parseTemplateBatchLines(kind, text) {
       }
       return {character, work, genre};
     }
+    if (kind === 'faction') {
+      if (fields.length > 4) throw new Error(`第 ${index + 1} 行字段过多，最多 4 列：势力名｜作品名｜切入目标｜补充说明`);
+      const [name, source = '', cutInGoal = '', factionInfo = ''] = fields;
+      if (!name) throw new Error(`第 ${index + 1} 行缺少势力名`);
+      if (name.length > 160 || source.length > 200 || cutInGoal.length > 200 || factionInfo.length > 2000) {
+        throw new Error(`第 ${index + 1} 行字段过长（势力名≤160、作品≤200、切入目标≤200、补充说明≤2000）`);
+      }
+      return {name, source, cut_in_goal: cutInGoal, faction_info: factionInfo};
+    }
     if (fields.length > 4) {
       throw new Error(`第 ${index + 1} 行字段过多，最多 4 列：作品/剧情名｜关键剧情｜题材｜模板来源`);
     }
@@ -4729,15 +4754,21 @@ function parseTemplateBatchLines(kind, text) {
 
 function openTemplateBatchDialog(kind) {
   const character = kind === 'character';
-  const path = character ? '/character-templates/analyze/batch/tasks' : '/plot-templates/analyze/batch/tasks';
+  const faction = kind === 'faction';
+  const path = character ? '/character-templates/analyze/batch/tasks'
+    : faction ? '/faction-templates/analyze/batch/tasks' : '/plot-templates/analyze/batch/tasks';
   const example = character
     ? '萧炎｜斗破苍穹｜东方玄幻\n林动｜武动乾坤\n唐三｜斗罗大陆｜玄幻'
-    : '斗破苍穹｜退婚、药老、三年之约｜玄幻\n凡人修仙传｜｜仙侠｜凡人修仙传 / 剧情分析';
+    : faction
+      ? '云岚宗｜斗破苍穹｜权力结构｜加玛帝国宗门势力\n萧家｜斗破苍穹\n荒古世家｜遮天｜家族势力'
+      : '斗破苍穹｜退婚、药老、三年之约｜玄幻\n凡人修仙传｜｜仙侠｜凡人修仙传 / 剧情分析';
   openAction({
-    title: character ? '批量分析角色模板' : '批量分析剧情模板',
+    title: character ? '批量分析角色模板' : faction ? '批量分析势力模板' : '批量分析剧情模板',
     description: character
       ? '每行一条，字段用｜分隔：角色名｜作品名｜题材（后两列可留空）。提交后每条拆成独立子任务，完成后自动保存到角色模板库。'
-      : '每行一条，字段用｜分隔：作品/剧情名｜关键剧情｜题材｜模板来源（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到剧情模板库。',
+      : faction
+        ? '每行一条，字段用｜分隔：势力名｜作品名｜切入目标｜补充说明（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到势力模板库。'
+        : '每行一条，字段用｜分隔：作品/剧情名｜关键剧情｜题材｜模板来源（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到剧情模板库。',
     submit: '提交批量分析',
     fields: [{name: 'batch_text', label: '批量列表（每行一条）', type: 'textarea', rows: 10, required: true,
       placeholder: `例如：\n${example}`}],
@@ -5433,7 +5464,8 @@ function factionTemplateLibrary() {
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '势力模板库'), muted(`已保存 ${factionTemplateSaved.length} 个`)),
-      actions(button('＋ 新增势力模板', startFactionTemplateChat, 'primary'))),
+      actions(button('批量分析', () => openTemplateBatchDialog('faction'), 'secondary'),
+        button('＋ 新增势力模板', startFactionTemplateChat, 'primary'))),
     search, filters);
 
   return element('section', {class: 'panel character-kit'}, head,

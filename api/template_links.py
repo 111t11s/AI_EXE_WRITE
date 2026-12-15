@@ -185,15 +185,25 @@ def remove_faction_links(engine, account_id: int, name: str, source: str) -> Non
         _remove_faction_links(engine, account_id, name, source)
 
 
-async def _create_faction_template(engine, account_id: int, name: str, source: str, genre: str,
-                                   payload: WritingInput) -> dict:
+async def create_faction_template(engine, account_id: int, name: str, source: str, genre: str,
+                                  payload: WritingInput, cut_in_goal: str = "综合",
+                                  faction_info: str = "", auto_created: bool = False) -> dict:
+    goal = str(cut_in_goal or "").strip() or "综合"
+    info = str(faction_info or "").strip()
+    if auto_created and not info:
+        info = "由角色模板分析自动发现并创建，请根据公开设定整理完整势力结构。"
+    prompt = f"请整理《{source or '未注明作品'}》中的势力「{name}」"
+    if goal != "综合":
+        prompt += f"，重点分析{goal}"
+    if info:
+        prompt += f"。补充信息：{info}"
+    prompt += "，补全势力模板。"
     context = {
         "name": name,
         "source": source,
-        "faction_info": "由角色模板分析自动发现并创建，请根据公开设定整理完整势力结构。",
-        "cut_in_goal": "综合",
-        "messages": [{"role": "user",
-                      "content": f"请整理《{source or '未注明作品'}》中的势力「{name}」，补全势力模板。"}],
+        "faction_info": info,
+        "cut_in_goal": goal,
+        "messages": [{"role": "user", "content": prompt}],
         "template": None,
     }
     emit_generation_event("status", message=f"正在整理势力模板「{name}」…")
@@ -235,7 +245,8 @@ def start_missing_faction_tasks(engine, account_id: int, missing: list[dict],
                    "genre": spec.get("genre") or "", "model": model, "thinking": thinking}
         job = generation_jobs.store.start(
             account_id=account_id, key=key, kind="faction_template", title=title, request=request,
-            operation=lambda n=name, s=source, g=spec.get("genre") or "": _create_faction_template(
-                engine, account_id, n, s, g, WritingInput(model=model, thinking=thinking)))
+            operation=lambda n=name, s=source, g=spec.get("genre") or "": create_faction_template(
+                engine, account_id, n, s, g, WritingInput(model=model, thinking=thinking),
+                auto_created=True))
         started.append(job.id)
     return started
