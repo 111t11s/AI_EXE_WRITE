@@ -1682,3 +1682,23 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
 .character-kit-detail .template-detail-meta-row span{color:#8b5b43}
 .character-kit-detail .template-detail-meta-row strong{font-weight:500;color:#3e3a34;overflow-wrap:anywhere}
 @media(max-width:1000px){.character-kit-detail .character-kit-main{grid-template-columns:1fr}.character-kit-detail .character-kit-detail-grid{grid-template-columns:1fr}}
+
+/* 模板库卡片区防遮挡：搜索框与筛选并排，网格可滚动（隐藏滚动条），保证卡片不被裁切或压到分页器 */
+.character-kit-head .character-kit-search-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0}
+.character-kit-head .character-kit-search-row .character-kit-search{flex:1 1 220px;width:auto;min-width:180px}
+.character-kit-head .character-kit-search-row .template-filters{border-bottom:0;padding:0;justify-content:flex-start;gap:8px;flex:0 1 auto}
+.character-kit-grid{overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-ms-overflow-style:none}
+.character-kit-grid::-webkit-scrollbar{display:none}
+
+/* 模板库页：面板已占满一屏，工作区不保留多余底部内边距，避免隐藏溢出 */
+.workspace:has(.character-kit){padding-bottom:12px}
+
+/* 模板库页面同样占满工作区剩余高度，窗口变矮时改为卡片网格内部滚动，避免分页器/底部卡片被裁切 */
+@media(min-width:901px){
+  .workspace:has(.character-kit){display:flex;flex-direction:column;overflow:hidden;padding-bottom:12px}
+  .workspace:has(.character-kit)>:not(#view){flex:none}
+  .workspace:has(.character-kit)>#view{flex:1;min-height:0;display:flex;flex-direction:column}
+  .workspace:has(.character-kit) .template-workshop,
+  .workspace:has(.character-kit) .template-workshop>.stack{flex:1;min-height:0;display:flex;flex-direction:column;width:100%}
+  .workspace:has(.character-kit) .character-kit{flex:1;min-height:0;height:auto}
+}

@@ -4398,8 +4398,7 @@ function characterTemplateSavedPanel() {
       element('div', {}, element('h2', {}, '角色模板库'), muted(`已保存 ${characterTemplateSaved.length} 张`)),
       actions(button('＋ 新增角色模板', startCharacterTemplateAnalysis, 'primary'),
         button('批量分析', () => openTemplateBatchDialog('character'), 'secondary'))),
-    search,
-    characterTemplateFilters());
+    element('div', {class: 'character-kit-search-row'}, search, characterTemplateFilters()));
 
   requestAnimationFrame(markCharacterTagOverflow);
   return element('section', {class: 'panel character-kit'}, head,
@@ -4967,18 +4966,18 @@ function plotTemplateSavedPanel() {
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
     value: plotTemplateSearch, placeholder: '搜索剧情、来源、类型或节点'});
   search.addEventListener('change', () => { plotTemplateSearch = search.value; plotTemplatePage = 1; render(); });
+  const filters = element('div', {class: 'template-filters'},
+    element('div', {class: 'template-filter-group'}, muted('类型'),
+      ...['all', ...types].map(type => element('button', {type: 'button',
+        class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
+        click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateDetailId = null; render(); }},
+        type === 'all' ? '全部' : type))));
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '剧情模板库'), muted(`已保存 ${plotTemplateSaved.length} 条`)),
       actions(button('＋ 新增剧情模板', () => { plotTemplateCreating = true; render(); }, 'primary'),
         button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary'))),
-    search,
-    element('div', {class: 'template-filters'},
-      element('div', {class: 'template-filter-group'}, muted('类型'),
-        ...['all', ...types].map(type => element('button', {type: 'button',
-          class: `template-filter${plotTemplateTypeFilter === type ? ' active' : ''}`,
-          click: () => { plotTemplateTypeFilter = type; plotTemplatePage = 1; plotTemplateDetailId = null; render(); }},
-          type === 'all' ? '全部' : type)))));
+    element('div', {class: 'character-kit-search-row'}, search, filters));
 
   return element('section', {class: 'panel character-kit'}, head,
     rows.length ? element('div', {class: 'character-kit-grid plot-kit-grid'}, ...rows.map(plotKitCard))
@@ -5495,7 +5494,7 @@ function factionTemplateLibrary() {
       element('div', {}, element('h2', {}, '势力模板库'), muted(`已保存 ${factionTemplateSaved.length} 个`)),
       actions(button('批量分析', () => openTemplateBatchDialog('faction'), 'secondary'),
         button('＋ 新增势力模板', startFactionTemplateChat, 'primary'))),
-    search, filters);
+    element('div', {class: 'character-kit-search-row'}, search, filters));
 
   return element('section', {class: 'panel character-kit'}, head,
     rows.length ? element('div', {class: 'character-kit-grid'}, ...rows.map(factionTemplateCard))
