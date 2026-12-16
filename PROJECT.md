@@ -737,7 +737,14 @@ description: <中文一句话>
 | 5 | 无回滚方案、release 未签名、无 CI 测试 | `deployment/README.md`；`mobile/android/app/build.gradle` | 发布风险靠人工 |
 | 6 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
 | 7 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（13 KB / 133 KB），前端 `workbench.js` 5734 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
-| 8 | **新建小说五阶段构造未接入创建流程**：世界观/角色/剧情三阶段的确认对话与阶段构造目前只用于页面展示、按钮门槛与草稿续接，`createNovelFromWorkbench` 只提交基础字段和模板 ID；阶段 4 的「大纲策略」「大纲补充要求」与写作视角 `perspective` 也未提交到后端 | `frontend/workbench.js` 的 `newNovelStageSummaries` / `createNovelFromWorkbench`；`api/novel_assistant_api.py` 的 `stage-chat`/`stage-summary` | 阶段对话聊出的设定不影响后续生成；阶段 4 选项改了不生效；后续需把构造写入项目/创作计划或接入种子向导 |
+| 8 | **新建小说五阶段构造未接入创建流程**：世界观/角色/剧情三阶段的确认对话与阶段构造目前只用于页面展示、按钮门槛与草稿续接，`createNovelFromWorkbench` 只提交基础字段和模板 ID；阶段 4 的「大纲策略」「大纲补充要求」与写作视角 `perspective` 也未提交到后端。实测创建《归墟夜航》后 `creation_plan.world_seed=null`、`draft` 已删除，只有 `template_refs` 有值；角色阶段选了「双主角对照」，项目 `protagonist_mode` 仍按受众保存为 `single_male` | `frontend/workbench.js:10291`（`createNovelFromWorkbench`）、`:9930`（`newNovelStageSummaries`）；`api/novel_assistant_api.py:146`/`:166`（`stage-chat`/`stage-summary`） | 阶段对话聊出的设定不影响后续生成；阶段 4 选项改了不生效；后续需把构造写入项目/创作计划或接入种子向导 |
+| 9 | **新建小说模板加载没有 loading 态**：`newNovelLoading` 只在 `openNewNovelWorkbench` 赋值，从未参与渲染；实测打开后快速进入阶段 2 显示「共 0 个」，此时点「选择世界观模板」会被 `items.length === 0` 拦截并提示「暂无可用模板」；通过草稿续接（内部先 await `loadNewNovelTemplates`）后恢复 13 个 | `frontend/workbench.js:9698`、`:9742`、`:9751`、`:9810`、`:10120` | 用户会误以为没有模板或无法选择；需要加载中/失败重试状态并禁用选择按钮 |
+| 10 | **新建小说阶段提示条常驻并挤压三栏工作区**：`草稿已保存`、`已继续草稿`、`本阶段构造已生成` 都走不自动消失的 `notify` 横幅；实测跨阶段持续占用顶部，把工作区压矮 | `frontend/workbench.js:10033`、`:10449`、`:10468`；截图 `.tmp-pw/novel-12-stage5-summary.png` | 违反「清理不重要提示」约定；工作区变窄，卡片有被裁风险 |
+| 11 | **新建小说阶段确认缺少快捷选项**：助手每轮给 3 个选项，但用户必须手动打字；发第一轮消息前「确认并生成构造」按钮禁用，界面只有一行说明，没有 1/2/3 快捷按钮或自动回填 | `frontend/workbench.js:10058`、`:10060`；截图 `.tmp-pw/novel-04b-stage2-templates.png` | 五阶段流程重复操作多，体验割裂 |
+| 12 | **模板选择弹窗与阶段对话仍有可见滚动条**：`.template-picker-list`、`.template-picker-detail` 与 `.new-novel-chat-messages` 均为 `overflow-y:auto` 且未隐藏滚动条；实测弹窗右侧详情和对话区有可见滚动条 | `frontend/workbench.css:1477`、`:1482`、`:1495`；截图 `.tmp-pw/novel-05-world-picker.png`、`.tmp-pw/novel-12-stage5-summary.png` | 违反 AGENTS.md §8.2（禁止可见滚动条） |
+| 13 | **创建后交接进入第二个设置向导，且存在空入口与滚动条**：五阶段创建后直接进入创作工作台的世界观种子 9 张卡片，后面还有势力/角色/多轮打磨/剧情分配/前10章校准；`workshopView` 在大纲未生成时仍显示「返回大纲」；该页工作区没有固定一屏处理，实测出现页面级滚动条 | `frontend/workbench.js:6939`（`workshopView`）、`:6956`（返回大纲）；截图 `.tmp-pw/novel-13-workshop.png` | 用户重复设置世界观/角色/剧情，入口预期不清；违反 §8.2 无滚动条 |
+| 14 | **新建小说草稿仅手动保存**：只有点「保存草稿」才写草稿/更新 stage；阶段切换、对话与构造生成后不会自动保存；实测需手动保存后才能从草稿箱恢复 | `frontend/workbench.js:10432`（`saveNewNovelDraft`）、`:9904`（`newNovelGoStage`） | 用户忘存会丢失模板、对话和阶段构造 |
+| 15 | **模板引用保存失败仍创建项目并删除草稿**：`createNovelFromWorkbench` 中保存 `template-refs` 失败只弹提示，随后继续创建项目、删除新建小说草稿并进入工作台 | `frontend/workbench.js:10320-10337` | 网络抖动时模板选择丢失且草稿被清理；应先保存成功再清理或失败中止 |
 
 ---
 
