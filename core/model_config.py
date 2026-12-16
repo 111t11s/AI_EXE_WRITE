@@ -39,14 +39,14 @@ class ModelConfig:
                 "base_url": base_url,
                 "model_name": "deepseek-flash",
                 "api_key": api_key,
-                "main_model": False,
+                "main_model": True,
             },
             "DEEPSEEK_PRO": {
                 "label": "DeepSeek Pro",
                 "base_url": base_url,
                 "model_name": "deepseek-v4-pro",
                 "api_key": api_key,
-                "main_model": True,
+                "main_model": False,
             },
         }
 
