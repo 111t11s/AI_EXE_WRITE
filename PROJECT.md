@@ -741,6 +741,7 @@ description: <中文一句话>
 | 6 | **更新代码后不重启会踩的坑**：MCP 子进程每次按磁盘代码启动，API 进程是旧的时，`read_*` 工具会报「数据格式与工具定义不符」（典型场景：给 CRUD 模型加字段后只重启了一部分，或根本没重启） | `agents/mcp/server.py`；本次分卷新增 `planned_chapter_start/end` 即诱发过一次 | 表现为任务莫名失败、错误码 503；改表或改 schema 后**必须先加列再重启 API** |
 | 7 | `api/novel_crud_api.py` 与 `api/novel_writing_api.py` 均为超大单文件（13 KB / 133 KB），前端 `workbench.js` 5734 行无拆分 | — | 改动易冲突、review 困难；新增功能优先放进新文件 |
 | 8 | **新建小说五阶段与创作工作台世界观种子向导仍有操作重复**：阶段构造现已写入 `app_creation_plan.stage_constructs`，会预填种子规则/总览并被世界观/势力/角色生成 prompt 读取；但创建后仍需逐张确认 9 张世界观种子卡片，其中时代/力量体系/禁区/禁忌/钩子等字段没有结构化映射，可能需要手填 | `frontend/workbench.js`（`openWorkshop` 预填与 `creationSeedSteps`）；`agents/writing_agents.py`（`CREATION_WORLD_SEED` 等） | 用户仍需在种子向导确认一轮；后续可考虑更完整映射，或把五阶段与种子向导合并 |
+| 9 | **新建小说阶段确认同步调用失败时无自动重试**：线上复验时第 5 阶段一次 `stage-summary` 请求超过 4 分钟未返回，前端没有自动重试入口，需退出后从草稿续接再点一次确认；第二次请求正常返回 200 | `api/novel_assistant_api.py:160`/`:179`（`stage-chat`/`stage-summary` 直接调 `generate`，未接入后台任务的 `retry_operation`）；`frontend/workbench.js` 的 `sendNewNovelStageChat`/`confirmNewNovelStage` | 模型网关抖动时阶段构造可能失败或长时间等待；建议对同步阶段对话/总结加失败重试与「正在重试」提示 |
 
 ---
 
