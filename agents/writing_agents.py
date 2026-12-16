@@ -329,6 +329,8 @@ CREATION_WORLD_SEED = WritingRole(
     "创作工作台·世界观种子",
     "根据 context.project 的类型、基调、背景、核心概念、预期字数、主角模式与写作要求，"
     "先建立一个最小可用的世界观种子，不写势力、人物、剧情或章节。"
+    "如果 context.creation_plan.stage_constructs 存在，必须以其中 world 构造的 summary/key_points 为已确认设定，"
+    "沿用其中的力量规则、代价与禁忌，不要推翻或另起炉灶；character/plot 构造留给后续阶段使用。"
     "era 写时代与地理范围；tone 写故事基调；rules 写 3—6 条会约束人物选择与冲突的硬规则，"
     "必须具体、可执行、能被后续剧情利用，不要写成空泛的世界观介绍；"
     "power_system 写超凡力量/核心资源及其代价与限制；constraints 写世界层面的禁区或稀缺条件；"
@@ -342,6 +344,8 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
     "根据 context.project、context.world_templates、context.plot_templates、context.seed_draft 和 instruction，"
     "生成 3 个差异明显、完整可用的世界观种子。每个种子必须包含 core_concept、era、tone、rules、power_system、"
     "constraints、taboo、hook、summary；rules 3—6 条。"
+    "如果 context.creation_plan.stage_constructs.world 存在，候选必须沿用其中已确认的力量规则、代价与禁忌，"
+    "只在世界结构或冲突呈现方式上做差异。"
     "世界观的规则、力量代价、禁区要能互相咬合；三个候选必须在核心冲突来源、力量代价或世界结构上有明显区别。"
     "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文。"
     "只输出 CreationWorldSeedList 的三个候选，不解释。",
@@ -351,6 +355,8 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
 CREATION_FACTIONS = WritingRole(
     "创作工作台·势力设计",
     "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场与资源。"
+    "如果 context.creation_plan.stage_constructs 存在，势力必须落实其中 world/character 构造已确认的势力生态与冲突，"
+    "不要引入与已确认设定矛盾的阵营。"
     "每个势力写：当前目标（具体、可被剧情推进）、history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
     "resources、internal_conflicts、current_pressure、与其他势力的 relations、2—3 个可直接使用的剧情钩子。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
@@ -360,7 +366,9 @@ CREATION_FACTIONS = WritingRole(
 CREATION_CHARACTERS = WritingRole(
     "创作工作台·角色自传",
     "根据 context.world_seed、context.factions 和 context.project 设计 4—7 个核心角色，至少一位主角，"
-    "并包含关键对手或盟友。每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
+    "并包含关键对手或盟友。若 context.creation_plan.stage_constructs 中存在 character 构造，必须沿用其中已确认的"
+    "主角结构、关系与出场顺序，并与 world 构造的代价规则保持一致，不要改成另一套主角结构。"
+    "主角数量与结构以 context.project.protagonist_mode 为准。每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
     "2—3 个剧情钩子；autobiography 写 800—1500 字，只写会进剧情的部分：出身、关键事件、第一次重要选择、"
     "付出的代价、当前状态。不要写全书大纲或章节结构；姓名不得重复。"
     "另外为每个角色规划 debut_volume（首次出场卷）、setup_volume（从第几卷开始铺垫，0=不提前铺垫）、"
@@ -445,7 +453,9 @@ CREATION_CALIBRATION = WritingRole(
 CREATION_SEED_OPTIONS = WritingRole(
     "创作工作台·种子选项",
     "根据 context.project、context.seed 和 context.field，为用户正在填写的世界观字段生成 "
-    "context.count 个差异明显、具体可用的候选。field 的含义：core_concept=核心概念，era=时代与地理，"
+    "context.count 个差异明显、具体可用的候选。"
+    "如果 context.creation_plan.stage_constructs.world 存在，必须把它当作已确认的世界构造，"
+    "候选只能是该构造下的不同落地方式，不能推翻力量规则、代价或禁忌。field 的含义：core_concept=核心概念，era=时代与地理，"
     "tone=故事基调，rules=硬规则，power_system=力量体系与代价，constraints=世界禁区/稀缺条件，"
     "taboo=最不能触碰的禁忌，hook=开篇钩子，summary=一句话总览。"
     "rules 和 constraints 的每个候选写 3—5 条，用换行分隔；其余字段每个候选写成 1—2 句完整文本。"

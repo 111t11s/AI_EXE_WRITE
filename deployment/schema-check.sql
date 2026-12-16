@@ -191,6 +191,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
     SELECT 'app_creation_plan' AS t, 'seed_draft' AS c
     UNION ALL
+    SELECT 'app_creation_plan' AS t, 'stage_constructs' AS c
+    UNION ALL
     SELECT 'app_creation_plan' AS t, 'template_refs' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'is_shared' AS c
@@ -233,4 +235,3 @@ LEFT JOIN information_schema.columns AS col
        ON col.table_schema = DATABASE() AND col.table_name = n.t AND col.column_name = n.c
 WHERE col.column_name IS NULL
 ORDER BY missing;
-

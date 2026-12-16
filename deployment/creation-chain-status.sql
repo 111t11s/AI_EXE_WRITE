@@ -31,6 +31,10 @@ SELECT '创作计划·模板引用', 'app_creation_plan', 'template_refs',
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
         AND table_name='app_creation_plan' AND column_name='template_refs')
 UNION ALL
+SELECT '创作计划·新建阶段构造', 'app_creation_plan', 'stage_constructs',
+       (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+        AND table_name='app_creation_plan' AND column_name='stage_constructs')
+UNION ALL
 SELECT '剧情节点·阶段/字数/下一卷伏笔', 'novel_plot_beat', 'phase',
        (SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
         AND table_name='novel_plot_beat' AND column_name='phase')

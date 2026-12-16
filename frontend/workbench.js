@@ -6100,16 +6100,24 @@ async function openWorkshop() {
     state.creationContinuationSelected = -1;
     const draft = plan.seed_draft || {};
     const seed = draft.seed || plan.world_seed || {};
+    const constructs = plan.stage_constructs || {};
+    const worldConstruct = constructs.world || {};
+    const stageRules = Array.isArray(worldConstruct.key_points)
+      ? worldConstruct.key_points.filter(point => typeof point === 'string' && point.trim()).slice(0, 6)
+      : [];
     state.creationSeedDraft = {
-      core_concept: seed.core_concept || state.project?.premise || '',
-      era: seed.era || state.project?.setting || '',
+      core_concept: seed.core_concept || state.project?.premise
+        || (typeof worldConstruct.summary === 'string' ? worldConstruct.summary.slice(0, 400) : ''),
+      era: seed.era || (constructs.world ? '' : (state.project?.setting === '待在世界观向导中确认'
+        ? '' : state.project?.setting)) || '',
       tone: seed.tone || state.project?.tone || '',
-      rules: Array.isArray(seed.rules) ? [...seed.rules] : [],
+      rules: Array.isArray(seed.rules) ? [...seed.rules] : stageRules,
       power_system: seed.power_system || '',
       constraints: Array.isArray(seed.constraints) ? [...seed.constraints] : [],
       taboo: seed.taboo || '',
       hook: seed.hook || '',
-      summary: seed.summary || '',
+      summary: seed.summary
+        || (typeof worldConstruct.summary === 'string' ? worldConstruct.summary.slice(0, 1000) : ''),
     };
     state.creationSeedStep = Math.max(0, Math.min(Number(draft.step) || 0, creationSeedSteps.length - 1));
     state.creationSeedOptions = [];
@@ -6953,7 +6961,7 @@ function workshopView() {
     muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
     stageBar,
     actions(button('＋ 新建小说', openWizard, 'secondary'),
-      button('返回大纲', () => activate('outline'), 'secondary'),
+      state.creationMode === 'continuation' ? button('返回大纲', () => activate('outline'), 'secondary') : null,
       button('重新读取', () => void openWorkshop(), 'secondary'))));
   if (!plan.world_seed || state.creationSeedEditing) {
     return element('div', {class: 'workshop seed-workshop'}, stack(header, creationSeedPanel()));
@@ -9691,21 +9699,40 @@ function preferencesDialog() {
 const newNovelDraft = {
   title: '', genre: '', styles: '', tags: [], audience: 'neutral', perspective: 'third',
   words: '1000000', ratio: '343', requirements: '', worldNotes: '', characterNotes: '',
-  outlineNotes: '', plotNotes: '', outlineMode: 'guided',
+  outlineNotes: '', plotNotes: '', outlineMode: 'guided', characterMode: 'auto',
 };
 const newNovelSelected = {world: new Set(), character: new Set(), plot: new Set()};
 let newNovelTemplates = {world: [], character: [], plot: []};
 let newNovelLoading = false;
+let newNovelTemplateError = '';
 let newNovelDraftId = null;
 let newNovelSaveBusy = false;
+let newNovelAutoSaveTimer = null;
 
 async function loadNewNovelTemplates() {
-  const [world, character, plot] = await Promise.all([
-    api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
-    api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
-    api('/plot-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
+  newNovelTemplateError = '';
+  const [world, character, plot] = await Promise.allSettled([
+    api('/world-templates', {filters: {limit: 200}}),
+    api('/character-templates', {filters: {limit: 200}}),
+    api('/plot-templates', {filters: {limit: 200}}),
   ]);
-  newNovelTemplates = {world, character, plot};
+  const pick = result => result.status === 'fulfilled' ? (result.value.items || []) : [];
+  newNovelTemplates = {world: pick(world), character: pick(character), plot: pick(plot)};
+  const failed = [world, character, plot].filter(result => result.status === 'rejected').length;
+  if (failed) newNovelTemplateError = `有 ${failed} 类模板加载失败`;
+}
+
+async function reloadNewNovelTemplates() {
+  if (newNovelLoading) return;
+  newNovelLoading = true;
+  newNovelTemplateError = '';
+  render();
+  try {
+    await loadNewNovelTemplates();
+  } finally {
+    newNovelLoading = false;
+    if (state.screen === 'new-novel') render();
+  }
 }
 
 async function openNewNovelWorkbench() {
@@ -9725,10 +9752,13 @@ async function openNewNovelWorkbench() {
   newNovelDraft.outlineNotes = '';
   newNovelDraft.plotNotes = '';
   newNovelDraft.outlineMode = 'guided';
+  newNovelDraft.characterMode = 'auto';
+  if (newNovelAutoSaveTimer) { clearTimeout(newNovelAutoSaveTimer); newNovelAutoSaveTimer = null; }
   newNovelStage = 1;
   newNovelCompleted.clear();
   newNovelDraftId = null;
   newNovelSaveBusy = false;
+  newNovelTemplateError = '';
   for (const kind of ['world', 'character', 'plot']) newNovelSelected[kind].clear();
   for (const key of ['world', 'character', 'plot']) {
     newNovelChat[key] = [];
@@ -9784,19 +9814,28 @@ function newNovelTemplatePicker(kind, title) {
   const items = newNovelTemplates[kind] || [];
   const selected = newNovelSelected[kind];
   const names = items.filter(item => selected.has(String(item.id))).map(item => item.name);
+  const loading = newNovelLoading;
+  const failed = Boolean(newNovelTemplateError);
+  const status = loading ? '正在加载模板…' : failed ? `模板加载失败：${newNovelTemplateError}`
+    : names.length ? `已选：${names.join('、')}` : (items.length ? `共 ${items.length} 个，可多选；不选则按问询生成` : '暂无模板');
+  const action = failed
+    ? button('重新加载模板', () => void reloadNewNovelTemplates(), 'secondary', loading)
+    : button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary', loading);
   return element('div', {class: 'new-novel-picker-row'},
-    element('div', {class: 'new-novel-picker-copy'},
-      element('strong', {}, title),
-      muted(names.length ? `已选：${names.join('、')}` : (items.length ? `共 ${items.length} 个，可多选；不选则按问询生成` : '暂无模板'))),
-    button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary'));
+    element('div', {class: 'new-novel-picker-copy'}, element('strong', {}, title), muted(status)), action);
 }
 
 function newNovelTemplateButton(kind, title) {
   const items = newNovelTemplates[kind] || [];
   const names = items.filter(item => newNovelSelected[kind].has(String(item.id))).map(item => item.name);
-  return element('div', {class: 'new-novel-stage-pick'},
-    muted(names.length ? `已选：${names.join('、')}` : `共 ${items.length} 个 · 可多选 · 不选按问询生成`),
-    button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary'));
+  const loading = newNovelLoading;
+  const failed = Boolean(newNovelTemplateError);
+  const status = loading ? '正在加载模板…' : failed ? `模板加载失败：${newNovelTemplateError}`
+    : names.length ? `已选：${names.join('、')}` : `共 ${items.length} 个 · 可多选 · 不选按问询生成`;
+  const action = failed
+    ? button('重新加载模板', () => void reloadNewNovelTemplates(), 'secondary', loading)
+    : button(`选择${title}`, () => openNewNovelTemplatePicker(kind), 'secondary', loading);
+  return element('div', {class: 'new-novel-stage-pick'}, muted(status), action);
 }
 
 function newNovelStageBar(number, title, picker) {
@@ -9808,6 +9847,8 @@ function newNovelStageBar(number, title, picker) {
 }
 
 function openNewNovelTemplatePicker(kind) {
+  if (newNovelLoading) { notify('模板仍在加载，请稍候。', 'error'); return; }
+  if (newNovelTemplateError) { notify('模板加载失败，请先重新加载模板。', 'error'); return; }
   const items = newNovelTemplates[kind] || [];
   if (!items.length) { notify('暂无可用模板。', 'error'); return; }
   const title = {world: '世界观模板', character: '角色模板', plot: '剧情模板'}[kind] || '模板';
@@ -9896,7 +9937,7 @@ function openNewNovelTemplatePicker(kind) {
       newNovelSelected[kind] = selected;
       return {count: selected.size};
     },
-    success: receipt => { render(); return `已选 ${receipt.count} 个${title}。`; },
+    success: receipt => { render(); scheduleNewNovelAutoSave(); return ''; },
   });
   $('action-dialog').classList.add('template-picker-dialog');
 }
@@ -9924,6 +9965,15 @@ function newNovelGoStage(next) {
   }
   newNovelStage = Math.max(1, Math.min(5, next));
   render();
+  scheduleNewNovelAutoSave();
+}
+
+function newNovelProtagonistMode() {
+  const mode = newNovelDraft.characterMode || 'auto';
+  if (mode === 'dual' || mode === 'ensemble') return mode;
+  if (mode === 'single') return newNovelDraft.audience === 'female' ? 'single_female' : 'single_male';
+  return newNovelDraft.audience === 'female' ? 'single_female'
+    : newNovelDraft.audience === 'male' ? 'single_male' : 'dual';
 }
 
 const newNovelChat = {world: [], character: [], plot: []};
@@ -9955,20 +10005,16 @@ function ensureNewNovelStageChat(key) {
   });
 }
 
-function scrollNewNovelChatToBottom(pageScroll = 0) {
+function scrollNewNovelChatToBottom() {
   requestAnimationFrame(() => {
-    const workspace = document.querySelector('.workspace');
-    if (workspace) workspace.scrollTop = pageScroll;
-    const scrollers = document.querySelectorAll('.new-novel-grid .new-novel-scroll');
-    if (scrollers[1]) scrollers[1].scrollTop = scrollers[1].scrollHeight;
     const messages = document.querySelector('.new-novel-chat-messages');
     if (messages) messages.scrollTop = messages.scrollHeight;
   });
 }
 
-async function sendNewNovelStageChat() {
+async function sendNewNovelStageChat(preset = '') {
   const key = newNovelChatStageKey();
-  const content = newNovelChatDraft.trim();
+  const content = (typeof preset === 'string' ? preset : '').trim() || newNovelChatDraft.trim();
   if (!key || !content || newNovelChatBusy) return;
   ensureNewNovelStageChat(key);
   const pageScroll = document.querySelector('.workspace')?.scrollTop || 0;
@@ -10001,6 +10047,7 @@ async function sendNewNovelStageChat() {
       newNovelChatBusy = false;
       render();
       scrollNewNovelChatToBottom(pageScroll);
+      scheduleNewNovelAutoSave();
     }
   }
 }
@@ -10030,7 +10077,7 @@ async function confirmNewNovelStage() {
     if (requestToken !== newNovelChatToken) return;
     newNovelStageSummaries[key] = data;
     newNovelCompleted.add(newNovelStage);
-    notify('本阶段构造已生成。');
+    notify('本阶段构造已生成。', '', 3000);
   } catch (error) {
     if (requestToken !== newNovelChatToken) return;
     notify(`构造生成失败：${error.message}`, 'error');
@@ -10039,8 +10086,19 @@ async function confirmNewNovelStage() {
       newNovelSummaryBusy = false;
       render();
       scrollNewNovelChatToBottom(document.querySelector('.workspace')?.scrollTop || 0);
+      scheduleNewNovelAutoSave();
     }
   }
+}
+
+function newNovelChatOptions(key) {
+  const messages = newNovelChat[key] || [];
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== 'assistant') return [];
+  return last.content.split(/(?=选项\s*[1-9]\s*[：:])/).map(part => {
+    const match = part.match(/^选项\s*([1-9])\s*[：:]\s*([\s\S]*)$/);
+    return match ? {number: match[1], text: match[2].trim()} : null;
+  }).filter(Boolean);
 }
 
 function newNovelChatBlock(key, label) {
@@ -10052,6 +10110,7 @@ function newNovelChatBlock(key, label) {
     placeholder: '继续补充或追问；确认一轮后生成构造'});
   input.addEventListener('input', () => { newNovelChatDraft = input.value; });
   const send = button(newNovelChatBusy ? '正在回复…' : '发送', sendNewNovelStageChat, 'primary', newNovelChatBusy);
+  const options = newNovelChatBusy ? [] : newNovelChatOptions(key);
   return element('div', {class: 'new-novel-chat'},
     element('div', {class: 'new-novel-chat-head'},
       element('div', {}, element('strong', {}, `${label} · 确认对话`),
@@ -10065,6 +10124,9 @@ function newNovelChatBlock(key, label) {
     element('div', {class: 'new-novel-chat-messages'},
       ...messages.map(message => element('div', {class: `new-novel-chat-message ${message.role}`},
         element('span', {}, message.role === 'user' ? '你' : '创作助手'), prose(message.content)))),
+    options.length ? element('div', {class: 'new-novel-chat-options'},
+      ...options.map(option => button(`选项 ${option.number}`,
+        () => void sendNewNovelStageChat(`选项${option.number}`), 'secondary', newNovelChatBusy))) : null,
     element('div', {class: 'new-novel-chat-compose'}, input, send));
 }
 
@@ -10090,6 +10152,7 @@ function openNewNovelStageDetail(id) {
       ['关键点', (newNovelStageSummaries.world?.key_points || []).join('；') || '未生成']);
   } else if (id === 3) {
     rows.push(['角色模板', selectedNames('character').join('、') || '未选择'],
+      ['主角结构', {auto: '自动（按受众）', single: '单主角核心', dual: '双主角对照', ensemble: '群像推进'}[newNovelDraft.characterMode] || '自动（按受众）'],
       ['构造总结', newNovelStageSummaries.character?.summary || '未生成'],
       ['关键点', (newNovelStageSummaries.character?.key_points || []).join('；') || '未生成']);
   } else if (id === 4) {
@@ -10173,6 +10236,13 @@ function newNovelView() {
     ...[['guided', '按模板与问询引导'], ['free', '尽量自由生成'], ['strict', '严格按模板结构']].map(([value, label]) =>
       element('option', {value, selected: newNovelDraft.outlineMode === value}, label)));
   outlineMode.addEventListener('change', () => { newNovelDraft.outlineMode = outlineMode.value; });
+  const characterMode = element('select', {},
+    ...[['auto', '自动（按受众）'], ['single', '单主角核心'], ['dual', '双主角对照'], ['ensemble', '群像推进']].map(([value, label]) =>
+      element('option', {value, selected: newNovelDraft.characterMode === value}, label)));
+  characterMode.addEventListener('change', () => {
+    newNovelDraft.characterMode = characterMode.value;
+    scheduleNewNovelAutoSave();
+  });
 
   const basicDone = Boolean(newNovelDraft.title.trim() && newNovelDraft.genre.trim() && newNovelDraft.styles.trim());
   const weights = [...newNovelDraft.ratio].map(Number);
@@ -10214,6 +10284,7 @@ function newNovelView() {
     if (newNovelStage === 3) {
       return stack(
         newNovelStageBar(3, '角色构造', newNovelTemplateButton('character', '角色模板')),
+        newNovelField('主角结构', characterMode),
         newNovelChatBlock('character', '角色构造'),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
@@ -10280,7 +10351,8 @@ function newNovelView() {
   return element('div', {class: 'new-novel-page'},
     element('div', {class: 'new-novel-page-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '新建小说'), element('h2', {}, '先定基础，再进工作台'),
-        muted(newNovelDraftId ? `草稿已保存（#${newNovelDraftId}）` : '尚未保存草稿，可在任意阶段点「保存草稿」')),
+        element('p', {class: 'muted', id: 'new-novel-draft-state'},
+          newNovelDraftId ? `草稿已保存（#${newNovelDraftId}）` : '尚未保存草稿，可在任意阶段点「保存草稿」')),
       actions(
         button(newNovelSaveBusy ? '正在保存…' : '保存草稿', () => void saveNewNovelDraft(), 'primary', newNovelSaveBusy || state.busy),
         button('草稿箱', openNovelDraftBox, 'secondary'),
@@ -10297,43 +10369,55 @@ async function createNovelFromWorkbench() {
   if (!styles) { notify('请填写文风。', 'error'); return; }
   if (state.busy) return;
   state.busy = true;
+  if (newNovelAutoSaveTimer) { clearTimeout(newNovelAutoSaveTimer); newNovelAutoSaveTimer = null; }
   render();
   try {
     const words = Number(newNovelDraft.words) || 0;
     const targetLength = words <= 80000 ? '短篇' : words <= 300000 ? '中篇' : words <= 600000 ? '中长篇' : '长篇';
-    const project = await api('/projects', {method: 'POST', data: {
-      title,
-      genre: genre.slice(0, 80),
-      setting: '待在世界观向导中确认',
-      tone: styles.slice(0, 200),
-      target_length: targetLength,
-      target_word_count: words,
-      volume_ratio: newNovelDraft.ratio,
-      premise: [newNovelDraft.requirements.trim(), newNovelDraft.tags.length ? `标签：${newNovelDraft.tags.join('、')}` : '']
-        .filter(Boolean).join('\n').slice(0, 5000),
-      protagonist_goal: '待在世界观向导中确定',
-      protagonist_mode: newNovelDraft.audience === 'female' ? 'single_female'
-        : newNovelDraft.audience === 'male' ? 'single_male' : 'dual',
-    }});
-    state.projects = [project, ...(state.projects || []).filter(item => item.id !== project.id)];
-    try {
-      const plan = await api(`/creation-plans/projects/${project.id}`);
-      await api(`/creation-plans/${plan.id}/template-refs`, {method: 'PUT', data: {
+    const stageSummary = kind => {
+      const summary = newNovelStageSummaries[kind];
+      if (!summary) return null;
+      return {
+        summary: summary.summary || '',
+        key_points: Array.isArray(summary.key_points)
+          ? summary.key_points.filter(point => typeof point === 'string') : [],
+      };
+    };
+    const response = await api('/novel-assistant/new-novel/projects', {method: 'POST', data: {
+      project: {
+        title,
+        genre: genre.slice(0, 80),
+        setting: (newNovelStageSummaries.world?.summary || '待在世界观向导中确认').slice(0, 500),
+        tone: styles.slice(0, 200),
+        target_length: targetLength,
+        target_word_count: words,
+        volume_ratio: newNovelDraft.ratio,
+        premise: [newNovelDraft.requirements.trim(), newNovelDraft.tags.length ? `标签：${newNovelDraft.tags.join('、')}` : '']
+          .filter(Boolean).join('\n').slice(0, 5000),
+        protagonist_goal: (newNovelStageSummaries.character?.summary || '待在世界观向导中确定').slice(0, 500),
+        protagonist_mode: newNovelProtagonistMode(),
+      },
+      template_refs: {
         world_ids: [...newNovelSelected.world].map(Number).filter(Number.isFinite),
         character_ids: [...newNovelSelected.character].map(Number).filter(Number.isFinite),
         plot_ids: [...newNovelSelected.plot].map(Number).filter(Number.isFinite),
-      }});
-    } catch (error) {
-      notify(`模板选择未保存：${error.message}`, 'error');
-    }
-    if (newNovelDraftId) {
-      const draftId = newNovelDraftId;
-      newNovelDraftId = null;
-      try {
-        await api(`/novel-assistant/drafts/${draftId}`, {method: 'DELETE'});
-      } catch { /* 作品已创建，草稿清理失败不阻断后续流程。 */ }
-    }
-    notify('作品已创建，先完成世界观种子向导。');
+      },
+      stage_constructs: {
+        world: stageSummary('world'),
+        character: stageSummary('character'),
+        plot: stageSummary('plot'),
+        outline_mode: newNovelDraft.outlineMode,
+        outline_notes: newNovelDraft.outlineNotes,
+        perspective: newNovelDraft.perspective,
+        audience: newNovelDraft.audience,
+        character_mode: newNovelDraft.characterMode || 'auto',
+      },
+      draft_id: newNovelDraftId || null,
+    }});
+    const project = response.project;
+    state.projects = [project, ...(state.projects || []).filter(item => item.id !== project.id)];
+    newNovelDraftId = null;
+    notify('作品已创建，已带入新建阶段构造，继续完成世界观种子。', '', 3000);
     await openProject(project.id);
     await openWorkshop();
   } catch (error) {
@@ -10368,6 +10452,7 @@ function newNovelDraftPayload() {
       requirements: newNovelDraft.requirements,
       outline_notes: newNovelDraft.outlineNotes,
       outline_mode: newNovelDraft.outlineMode,
+      character_mode: newNovelDraft.characterMode || 'auto',
     },
     stage: newNovelStage,
     completed_stages: [...newNovelCompleted].filter(id => id >= 1 && id <= 5).sort((a, b) => a - b),
@@ -10399,6 +10484,7 @@ function applyNewNovelDraftPayload(payload = {}) {
     outlineNotes: fields.outline_notes || '',
     plotNotes: '',
     outlineMode: ['guided', 'free', 'strict'].includes(fields.outline_mode) ? fields.outline_mode : 'guided',
+    characterMode: ['auto', 'single', 'dual', 'ensemble'].includes(fields.character_mode) ? fields.character_mode : 'auto',
   });
   newNovelStage = Math.max(1, Math.min(5, Number(payload.stage) || 1));
   newNovelCompleted.clear();
@@ -10429,10 +10515,21 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelSaveBusy = false;
 }
 
-async function saveNewNovelDraft() {
+function scheduleNewNovelAutoSave() {
+  if (newNovelAutoSaveTimer) clearTimeout(newNovelAutoSaveTimer);
+  newNovelAutoSaveTimer = setTimeout(() => {
+    newNovelAutoSaveTimer = null;
+    if (state.screen === 'new-novel' && !newNovelSaveBusy && !state.busy) {
+      void saveNewNovelDraft(true);
+    }
+  }, 1200);
+}
+
+async function saveNewNovelDraft(silent = false) {
+  const manual = !silent;
   if (newNovelSaveBusy || state.busy) return;
   newNovelSaveBusy = true;
-  render();
+  if (manual) render();
   try {
     const payload = newNovelDraftPayload();
     let result;
@@ -10446,12 +10543,14 @@ async function saveNewNovelDraft() {
       result = await api('/novel-assistant/drafts', {method: 'POST', data: payload});
     }
     newNovelDraftId = result.item.id;
-    notify(`草稿已保存（阶段 ${newNovelStage} / 5），可在「草稿箱」续接。`);
+    const stateLabel = $('new-novel-draft-state');
+    if (stateLabel) stateLabel.textContent = `草稿已保存（#${newNovelDraftId}）`;
+    if (manual) notify(`草稿已保存（阶段 ${newNovelStage} / 5），可在「草稿箱」续接。`, '', 3000);
   } catch (error) {
     notify(`草稿保存失败：${error.message}`, 'error');
   } finally {
     newNovelSaveBusy = false;
-    if (state.screen === 'new-novel') render();
+    if (manual && state.screen === 'new-novel') render();
   }
 }
 
@@ -10465,7 +10564,7 @@ async function resumeNewNovelDraft(draftId) {
     applyNewNovelDraftPayload(result.item.payload || {});
     newNovelDraftId = result.item.id;
     state.screen = 'new-novel';
-    notify(`已继续草稿：${result.item.title || '未命名草稿'}`);
+    notify(`已继续草稿：${result.item.title || '未命名草稿'}`, '', 3000);
   } catch (error) {
     notify(`草稿读取失败：${error.message}`, 'error');
   } finally {

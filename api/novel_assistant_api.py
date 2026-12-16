@@ -1,21 +1,25 @@
 """小说设定助手 API。"""
 
+import json
 from uuid import uuid4
 
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from sqlalchemy import delete, insert, select
 from starlette.concurrency import run_in_threadpool
 
 from db.models import WorldTemplate
 
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
-from api.database import Database
+from api.database import Database, transaction
 from api.generation_stream import generation_response
 from api import generation_jobs
 from api.account_api import CurrentAccount
-from api.writing_schemas import OutlineTheme
+from api.novel_schemas import ProjectCreate
+from api.writing_schemas import (CreationPlanReceipt, CreationStageConstructs, CreationTemplateRefs,
+                                 OutlineTheme)
 from agents.outline_skills import OutlineSkillError, outline_skill_selection
 from db import novel_creation_drafts as draft_db
 
@@ -57,6 +61,14 @@ class NovelFromTemplateRequest(BaseModel):
     model: str | None = Field(default=None, max_length=40)
 
 
+class NovelWizardCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    project: ProjectCreate
+    template_refs: CreationTemplateRefs = Field(default_factory=CreationTemplateRefs)
+    stage_constructs: CreationStageConstructs = Field(default_factory=CreationStageConstructs)
+    draft_id: int | None = Field(default=None, ge=1)
+
+
 class CreationSuggestRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     field: Literal["worldview", "cheat", "main_plot", "characters", "synopsis", "title"]
@@ -95,6 +107,7 @@ class NovelDraftFields(BaseModel):
     requirements: str = Field(default="", max_length=5000)
     outline_notes: str = Field(default="", max_length=5000)
     outline_mode: Literal["guided", "free", "strict"] = "guided"
+    character_mode: Literal["auto", "single", "dual", "ensemble"] = "auto"
 
 
 class NovelDraftSelection(BaseModel):
@@ -222,6 +235,47 @@ async def delete_novel_draft(draft_id: int, user: CurrentAccount, engine: Databa
     if not removed:
         raise HTTPException(404, "草稿不存在")
     return None
+
+
+@router.post("/new-novel/projects", status_code=201,
+             summary="新建小说：原子保存作品、模板引用与五阶段构造")
+async def create_novel_from_wizard(payload: NovelWizardCreateRequest,
+                                   user: CurrentAccount, engine: Database) -> dict:
+    """新建小说一次性落库：项目、创作计划、模板引用、阶段构造、删草稿在同一事务内完成。"""
+    from api import novel_crud_api
+    from api.novel_tables import tables
+    from db import creation_plans as creation_db
+    from db.connection import legacy_json_columns
+    from db.creation_plans import creation_plan
+    from db.novel_creation_drafts import novel_creation_draft
+
+    project_table = tables["novel_project"]
+    values = payload.project.model_dump()
+    values["account_id"] = user.id
+    with transaction(engine) as connection:
+        json_columns = legacy_json_columns(connection, "novel_project")
+        result = connection.execute(project_table.insert().values(
+            **novel_crud_api.storage_values(values, json_columns)))
+        project_id = int(result.lastrowid)
+        plan_result = connection.execute(creation_plan.insert().values(
+            account_id=user.id, project_id=project_id, stage="world_seed",
+            total_word_count=int(values.get("target_word_count") or 0),
+            volume_ratio=values.get("volume_ratio") or "",
+            template_refs=json.dumps(payload.template_refs.model_dump(mode="json"), ensure_ascii=False),
+            stage_constructs=json.dumps(payload.stage_constructs.model_dump(mode="json"),
+                                        ensure_ascii=False)))
+        plan_id = int(plan_result.lastrowid)
+        if payload.draft_id:
+            connection.execute(delete(novel_creation_draft).where(
+                novel_creation_draft.c.id == payload.draft_id,
+                novel_creation_draft.c.account_id == user.id))
+        row = connection.execute(select(project_table).where(
+            project_table.c.id == project_id)).mappings().one()
+        project_read = novel_crud_api.response_row(row, json_columns)
+    plan = await run_in_threadpool(creation_db.get_plan, engine, user.id, plan_id)
+    if not plan:
+        raise HTTPException(404, "创作计划不存在")
+    return {"project": project_read, "plan": CreationPlanReceipt(**plan).model_dump(mode="json")}
 
 
 @router.post("/creation-suggest", summary="为新作品表单字段提供 AI 帮写内容")

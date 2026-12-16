@@ -1389,8 +1389,10 @@ hr,.details details{border-color:var(--line)}
 .template-thinking-step p{margin:0;font-size:.78rem;line-height:1.6;color:#4f4a43}
 @keyframes thinking-in{to{opacity:1;transform:none}}
 
-.workspace:has(.new-novel-page){overflow:hidden;padding-bottom:20px}
-.new-novel-page{display:flex;flex-direction:column;gap:12px;height:calc(100dvh - 160px);min-height:0}
+.workspace:has(.new-novel-page){display:flex;flex-direction:column;overflow:hidden;padding-bottom:20px}
+.workspace:has(.new-novel-page)>:not(#view){flex:none}
+.workspace:has(.new-novel-page)>#view{flex:1;min-height:0;display:flex;flex-direction:column}
+.new-novel-page{display:flex;flex-direction:column;gap:12px;height:calc(100dvh - 160px);min-height:0;flex:1}
 .new-novel-page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px}
 .new-novel-page-head h2{margin:2px 0 0;font-family:var(--serif);font-size:1.55rem}
 .new-novel-grid{display:grid;grid-template-columns:minmax(238px,.68fr) minmax(0,1.85fr) minmax(232px,.58fr);gap:10px;flex:1;min-height:0}
@@ -1474,12 +1476,14 @@ hr,.details details{border-color:var(--line)}
 .template-picker-filters{display:flex;flex-wrap:wrap;gap:5px}
 .template-picker-chip{border:1px solid #e2d9c8;border-radius:999px;background:#fdfaf3;color:#756b5e;padding:3px 9px;font-size:.68rem;font-weight:650}
 .template-picker-chip.active{background:#3d5a73;border-color:#3d5a73;color:#fff}
-.template-picker-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:0;padding:1px 4px 1px 1px}
+.template-picker-list{display:flex;flex-direction:column;gap:6px;overflow-y:auto;min-height:0;padding:1px 4px 1px 1px;scrollbar-width:none}
+.template-picker-list::-webkit-scrollbar{display:none}
 .template-picker-item{display:grid;grid-template-columns:18px minmax(0,1fr);gap:2px 8px;align-items:center;padding:9px 10px;border:1px solid #e2d9c8;border-radius:9px;background:#fdfaf3;cursor:pointer}
 .template-picker-item:hover{border-color:#c9b99f;background:#fbf4e7}
 .template-picker-name{font-size:.85rem;font-weight:650}
 .template-picker-item .muted{grid-column:2;margin:0;font-size:.68rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.template-picker-detail{border:1px solid #e2d9c8;border-radius:11px;background:#fbf7ee;padding:15px;overflow-y:auto}
+.template-picker-detail{border:1px solid #e2d9c8;border-radius:11px;background:#fbf7ee;padding:15px;overflow-y:auto;scrollbar-width:none}
+.template-picker-detail::-webkit-scrollbar{display:none}
 .template-picker-detail-head{display:flex;flex-direction:column;gap:6px;border-bottom:1px solid #e5dccb;padding-bottom:10px}
 .template-picker-detail-head strong{font-family:var(--serif);font-size:1.3rem}
 .template-picker-analysis{border-top:1px solid #e5dccb;padding-top:8px;margin-top:4px}
@@ -1492,7 +1496,10 @@ hr,.details details{border-color:var(--line)}
 .new-novel-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .new-novel-chat-head strong{font-size:.8rem}
 .new-novel-chat-head .muted{margin:0;font-size:.68rem}
-.new-novel-chat-messages{display:flex;flex:1;flex-direction:column;gap:5px;min-height:100px;max-height:none;overflow-y:auto;padding-right:3px}
+.new-novel-chat-messages{display:flex;flex:1;flex-direction:column;gap:5px;min-height:100px;max-height:none;overflow-y:auto;padding-right:3px;scrollbar-width:none}
+.new-novel-chat-messages::-webkit-scrollbar{display:none}
+.new-novel-chat-options{display:flex;flex-wrap:wrap;gap:6px;padding-top:2px}
+.new-novel-chat-options .button{min-height:30px;padding:4px 11px;font-size:.72rem}
 .new-novel-chat-message{max-width:88%;padding:7px 9px;border-radius:9px;background:#fffdf8;border:1px solid #e5dccb}
 .new-novel-chat-message.user{align-self:flex-end;background:#eef3e8;border-color:#d4dfc8}
 .new-novel-chat-message span{display:block;font-size:.62rem;color:#8a8378;margin-bottom:2px}
@@ -1701,4 +1708,9 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
   .workspace:has(.character-kit) .template-workshop,
   .workspace:has(.character-kit) .template-workshop>.stack{flex:1;min-height:0;display:flex;flex-direction:column;width:100%}
   .workspace:has(.character-kit) .character-kit{flex:1;min-height:0;height:auto}
+  .workspace:has(.workshop){display:flex;flex-direction:column;overflow:hidden;padding-bottom:12px}
+  .workspace:has(.workshop)>:not(#view){flex:none}
+  .workspace:has(.workshop)>#view{flex:1;min-height:0;display:flex;flex-direction:column}
+  .workspace:has(.workshop) .workshop{flex:1;min-height:0;width:100%;overflow-y:auto;scrollbar-width:none}
+  .workspace:has(.workshop) .workshop::-webkit-scrollbar{display:none}
 }

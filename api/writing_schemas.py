@@ -1128,6 +1128,26 @@ class CreationWorldSeedList(Generated):
     seeds: list[CreationWorldSeed] = Field(min_length=3, max_length=3)
 
 
+class CreationStageSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    summary: str = Field(default="", max_length=4000)
+    key_points: list[str] = Field(default_factory=list, max_length=20)
+
+
+class CreationStageConstructs(BaseModel):
+    """新建小说五阶段确认后带进创作工作台的构造与设置。"""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    world: CreationStageSummary | None = None
+    character: CreationStageSummary | None = None
+    plot: CreationStageSummary | None = None
+    outline_mode: Literal["guided", "free", "strict"] = "guided"
+    outline_notes: str = Field(default="", max_length=5000)
+    perspective: Literal["first", "third"] = "third"
+    audience: Literal["male", "female", "neutral"] = "neutral"
+    character_mode: Literal["auto", "single", "dual", "ensemble"] = "auto"
+
+
 class CreationPlanReceipt(BaseModel):
     id: int
     project_id: int
@@ -1136,6 +1156,7 @@ class CreationPlanReceipt(BaseModel):
     volume_ratio: str = ""
     world_seed: CreationWorldSeed | None = None
     seed_draft: dict[str, object] | None = None
+    stage_constructs: CreationStageConstructs | None = None
     template_refs: dict[str, object] | None = None
     allocation: dict[str, object] | None = None
     created_at: str

@@ -600,6 +600,7 @@ CREATE TABLE IF NOT EXISTS app_creation_plan (
     world_seed LONGTEXT NULL COMMENT '世界观种子 JSON',
     allocation LONGTEXT NULL COMMENT '剧情分配方案 JSON',
     seed_draft LONGTEXT NULL COMMENT '世界观种子逐题草稿 JSON',
+    stage_constructs LONGTEXT NULL COMMENT '新建小说五阶段构造与设置 JSON',
     template_refs LONGTEXT NULL COMMENT '选中的角色/剧情模板 ID JSON',
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
