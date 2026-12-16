@@ -11,7 +11,7 @@ from agents import writing_agents as agents
 from agents.llm_streaming import emit_generation_event
 from api import generation_jobs
 from api.account_api import CurrentAccount
-from api.batch_jobs import start_child
+from api.batch_jobs import retry_operation, start_child
 from api.database import Database
 from api.novel_writing_api import generate
 from api.template_links import (remove_character_links, start_missing_faction_tasks,
@@ -221,8 +221,8 @@ async def start_character_template_analysis(payload: CharacterTemplateAnalyzeReq
         account_id=account.id, key=f"character-template:{uuid4().hex}",
         kind="character_template", title=f"角色模板分析 · {character}",
         request=payload.model_dump(mode="json"),
-        operation=lambda: _analyze_and_save_character(
-            engine, account.id, character, work, genre, payload),
+        operation=retry_operation(lambda: _analyze_and_save_character(
+            engine, account.id, character, work, genre, payload)),
     ).summary()
 
 
@@ -273,7 +273,7 @@ async def start_character_template_extension(template_id: int,
         account_id=account.id, key=f"character-template-extend:{template_id}:{uuid4().hex}",
         kind="character_template_extend", title=f"扩展角色模板 · {existing['name']}",
         request={**payload.model_dump(mode="json"), "template_id": template_id},
-        operation=lambda: _extend_character(engine, account.id, template_id, payload),
+        operation=retry_operation(lambda: _extend_character(engine, account.id, template_id, payload)),
     ).summary()
 
 

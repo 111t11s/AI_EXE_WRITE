@@ -355,3 +355,78 @@ def test_character_template_batch_launches_children_concurrently(novel, monkeypa
     names = {row["name"] for row in novel["client"].get(
         "/api/v1/character-templates", headers=headers).json()["items"]}
     assert {"并发一", "并发二", "并发三"} <= names
+
+
+def test_batch_child_retries_then_succeeds(novel, monkeypatch):
+    from api import batch_jobs
+
+    monkeypatch.setattr(batch_jobs, "RETRY_DELAY_SECONDS", 0)
+    headers = novel["headers"]["writer"]
+    calls = []
+
+    def fake(role, context, profile=None):
+        calls.append(context["character"])
+        if len(calls) < 3:
+            raise RuntimeError("模拟网络失败")
+        return CharacterTemplateList(templates=[CharacterTemplateDraft(
+            name="重试角色", source="重试书", summary="第三次尝试成功。")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/character-templates/analyze/batch/tasks",
+        json={"items": [{"character": "重试角色", "work": "重试书"}]}, headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["status"] == "completed"
+    assert job["result"]["completed_count"] == 1 and job["result"]["failed_count"] == 0
+    assert len(calls) == 3
+
+
+def test_batch_child_fails_only_after_three_attempts(novel, monkeypatch):
+    from api import batch_jobs
+
+    monkeypatch.setattr(batch_jobs, "RETRY_DELAY_SECONDS", 0)
+    headers = novel["headers"]["writer"]
+    calls = []
+
+    def fake(role, context, profile=None):
+        calls.append(context["character"])
+        raise RuntimeError("持续网络失败")
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/character-templates/analyze/batch/tasks",
+        json={"items": [{"character": "失败角色", "work": "失败书"}]}, headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["status"] == "completed"
+    assert job["result"]["completed_count"] == 0 and job["result"]["failed_count"] == 1
+    assert len(calls) == 3
+    children = novel["client"].get(
+        f"/api/v1/generation-jobs/{job['id']}/children", headers=headers).json()["items"]
+    assert children and children[0]["status"] == "failed"
+
+
+def test_single_character_template_task_retries_then_succeeds(novel, monkeypatch):
+    from api import batch_jobs
+
+    monkeypatch.setattr(batch_jobs, "RETRY_DELAY_SECONDS", 0)
+    headers = novel["headers"]["writer"]
+    calls = []
+
+    def fake(role, context, profile=None):
+        calls.append(context["character"])
+        if len(calls) < 3:
+            raise RuntimeError("模拟单任务失败")
+        return CharacterTemplateList(templates=[CharacterTemplateDraft(
+            name=context["character"], source="单任务书", summary="第三次尝试成功。")])
+
+    monkeypatch.setattr(agents, "generate", fake)
+    response = novel["client"].post(
+        "/api/v1/character-templates/analyze/tasks",
+        json={"character": "单任务角色", "work": "单任务书"}, headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_template_job(novel["client"], headers, response.json()["id"])
+    assert job["status"] == "completed"
+    assert job["result"]["created"] == 1
+    assert len(calls) == 3

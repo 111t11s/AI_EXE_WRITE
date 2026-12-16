@@ -10,6 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from agents import writing_agents as agents
 from agents.llm_streaming import emit_generation_event
 from api import generation_jobs
+from api.batch_jobs import retry_operation
 from api.novel_writing_api import generate
 from api.writing_schemas import WritingInput
 from db import character_templates as character_db
@@ -245,8 +246,9 @@ def start_missing_faction_tasks(engine, account_id: int, missing: list[dict],
                    "genre": spec.get("genre") or "", "model": model, "thinking": thinking}
         job = generation_jobs.store.start(
             account_id=account_id, key=key, kind="faction_template", title=title, request=request,
-            operation=lambda n=name, s=source, g=spec.get("genre") or "": create_faction_template(
-                engine, account_id, n, s, g, WritingInput(model=model, thinking=thinking),
-                auto_created=True))
+            operation=retry_operation(
+                lambda n=name, s=source, g=spec.get("genre") or "": create_faction_template(
+                    engine, account_id, n, s, g, WritingInput(model=model, thinking=thinking),
+                    auto_created=True)))
         started.append(job.id)
     return started

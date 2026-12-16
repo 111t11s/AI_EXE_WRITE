@@ -11,7 +11,7 @@ from agents import writing_agents as agents
 from agents.llm_streaming import emit_generation_event
 from api import generation_jobs
 from api.account_api import CurrentAccount
-from api.batch_jobs import start_child
+from api.batch_jobs import retry_operation, start_child
 from api.database import Database
 from api.novel_writing_api import generate
 from api.writing_schemas import PlotTemplateAnalyzeRequest, PlotTemplateDraft, WritingInput
@@ -159,8 +159,8 @@ async def start_plot_template_analysis(payload: PlotTemplateAnalyzeRequest,
         account_id=account.id, key=f"plot-template:{uuid4().hex}",
         kind="plot_template", title=f"剧情模板分析 · {novel}",
         request=payload.model_dump(mode="json"),
-        operation=lambda: _analyze_and_save_plot(
-            engine, account.id, novel, plot_info, genre, source, payload),
+        operation=retry_operation(lambda: _analyze_and_save_plot(
+            engine, account.id, novel, plot_info, genre, source, payload)),
     ).summary()
 
 
