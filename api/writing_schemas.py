@@ -1436,6 +1436,18 @@ class WorldTemplateChatRequest(WritingInput):
     template: WorldTemplateDraft | None = None
 
 
+class WorldTemplateBatchItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    analysis_mode: str = Field(default="", max_length=200)
+    world_info: str = Field(default="", max_length=2000)
+
+
+class WorldTemplateBatchAnalyzeRequest(WritingInput):
+    items: list[WorldTemplateBatchItem] = Field(min_length=1, max_length=30)
+
+
 class WorldTemplateChatReply(Generated):
     reply: str = Field(min_length=1, max_length=1500)
     template: WorldTemplateDraft | None = None
