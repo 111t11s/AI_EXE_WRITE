@@ -1675,7 +1675,7 @@ function renderTaskResult(job, result) {
       message = `已按顺序保存 ${result.completed_count} 章正文。`;
       if (result.failed_count) message += ` 有 ${result.failed_count} 章生成失败已跳过：${result.warning || ''}`;
       else if (result.warning) message += '部分章节的人物进展未保存，详见下方提示。';
-      else message += '全部正文生成后已统一分析人物进展。';
+      else message += '全部正文生成后已逐章分析人物进展。';
     }
     if (job.kind === 'character_progress') {
       message = `已分析并保存本章 ${result.updated_count} 位角色的人物正文进展。`;
@@ -5810,7 +5810,7 @@ function characterView() {
       mutationButton('新建势力', createFactionDialog, 'secondary', state.busy || state.worlds.length !== 1),
       button('角色模板库', openCharacterTemplateLibrary, 'secondary', state.busy),
       button('刷新角色', loadCharacters, 'secondary', state.characterLoading)),
-    muted('正文生成和重写只保存正文；批量生成会在全部章节完成后统一分析人物进展。也可打开已保存章节单独分析；手动修改正文会清除该章旧进展，需重新分析。'),
+    muted('正文生成和重写只保存正文；批量生成会在每章正文保存后立即分析该章人物进展。也可打开已保存章节单独分析；手动修改正文会清除该章旧进展，需重新分析。'),
     state.worlds.length !== 1 ? muted('请先设置唯一的当前世界观。') : null,
     !state.outlines.length ? muted('生成大纲后即可补充剧情配角。') : null));
   if (state.characterError) return stack(controls, empty('角色读取失败', state.characterError, button('重试', loadCharacters)));
@@ -8884,9 +8884,14 @@ async function draftDialog(chapter, mode = 'draft') {
           taskPath: `/writing/chapters/${chapter.id}/polish/tasks`});
     return;
   }
-  openAction({title: '生成正文', description: `角色信息已就绪，为第 ${chapter.chapter_number} 章生成初稿。正文保存后，可单独分析本章人物进展。`,
-    submit: '写作并保存', fields: [numberField('target_characters', '目标篇幅（字符）', 2000, 300, 6000), noteField,
-      ],
+  const volume = chapterVolume(chapter);
+  const budgeted = Number(volume?.target_word_min || volume?.target_word_max || 0) > 0;
+  const lengthNote = budgeted
+    ? '所属分卷已设置字数预算，本章篇幅按分卷预算和章节数自动折算；'
+    : '未设置分卷字数预算，本章篇幅按目标篇幅控制（允许约 ±10% 浮动）；';
+  openAction({title: '生成正文', description: `角色信息已就绪，为第 ${chapter.chapter_number} 章生成初稿。${lengthNote}正文保存后，可单独分析本章人物进展。`,
+    submit: '写作并保存', fields: [...(budgeted ? [] : [numberField('target_characters', '目标篇幅（字符）',
+      2000, 300, 6000)]), noteField],
     useModel: true,
     taskPath: `/writing/chapters/${chapter.id}/draft/tasks`,
   });
@@ -8994,9 +8999,9 @@ async function batchDraftDialog() {
     element('legend', {}, `选择待写章节（每行 ${BATCH_COLUMNS} 个，每页 ${BATCH_PAGE_SIZE} 个）`),
     count, grid, pager);
   openAction({title: '批量生成正文',
-    description: `从已有章节规划中选择多章，系统会先按章号生成并保存全部正文，再统一分析和更新各章人物进展。`,
+    description: `从已有章节规划中选择多章，按章号逐章生成并保存正文，每章保存后立即分析人物进展。所属分卷设了字数预算的章节按预算折算篇幅，未设预算的章节按下方每章目标篇幅控制。`,
     submit: '后台开始批量写作', wide: true,
-    fields: [numberField('target_characters', '每章目标篇幅（字符）', 2000, 300, 6000), noteField,
+    fields: [numberField('target_characters', '每章目标篇幅（未设分卷预算时）', 2000, 300, 6000), noteField,
       ],
     extra: element('div', {}, choices),
     useModel: true,

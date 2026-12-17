@@ -19,6 +19,11 @@ def cjk_count(text: str) -> int:
     return len(CJK.findall(text or ""))
 
 
+def visible_length(text: str) -> int:
+    """全站统一的『字数』口径：去掉空白后的字符数（含标点）。"""
+    return sum(not char.isspace() for char in (text or ""))
+
+
 def quote_balance(text: str) -> dict:
     """中文引号是否配对；不配对通常是对话排版写坏了。"""
     text = text or ""
@@ -44,7 +49,7 @@ def chapter_checks(content: str, *, word_count: int | None = None,
     if not text:
         return []
     findings = []
-    count = cjk_count(text) if word_count is None else int(word_count)
+    count = visible_length(text) if word_count is None else int(word_count)
     if count < min_chars:
         findings.append({"code": "too_short", "level": "fix",
                          "message": f"正文仅 {count} 字，低于单章最低 {min_chars} 字，基本无法成立。"})

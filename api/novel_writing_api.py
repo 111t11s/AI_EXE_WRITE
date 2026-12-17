@@ -35,7 +35,8 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
                                      save_outline, save_planned_chapter, save_style_baseline, set_planned_range,
                                      save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
-                                     save_continued_draft)
+                                     save_continued_draft, load_chapter_check_state,
+                                     merge_chapter_check_state)
 from api.novel_tables import tables
 from api.outline_plan import (attach_cast_to_volume, brief_plot_progression, brief_violation_hint,
                               expand_cast_slots, load_plan_brief, update_plan_brief,
@@ -63,7 +64,7 @@ from api.writing_schemas import (
     CharacterFactionDraft, CharacterRelationshipDraft,
     HumanizeRequest, BatchHumanizeRequest,
 )
-from api.chapter_health import chapter_checks
+from api.chapter_health import chapter_checks, visible_length
 from api.novel_health import build_health_report
 from api.character_profiles import validate_profiles
 from api.chapter_contract import build_chapter_contract
@@ -570,6 +571,7 @@ def plan_summaries_problem(chapters, limits: dict | None) -> str | None:
 LENGTH_FIX_ATTEMPTS = 2
 CHAPTER_MIN_CHARS = 100
 CHAPTER_MAX_CHARS = 30000
+TARGET_LENGTH_TOLERANCE = 0.10
 
 
 def chapter_word_range(engine, chapter):
@@ -596,6 +598,19 @@ def chapter_word_range(engine, chapter):
     return {"min": low, "max": high, "chapter_count": count}
 
 
+def draft_word_range(engine, chapter, target_characters):
+    """初稿的权威长度区间：分卷预算优先；没有预算时按本次目标篇幅 ±10%。"""
+    volume_range = chapter_word_range(engine, chapter)
+    if volume_range:
+        return volume_range
+    target = int(target_characters or 0)
+    if target <= 0:
+        return None
+    low = max(CHAPTER_MIN_CHARS, ceil(target * (1 - TARGET_LENGTH_TOLERANCE)))
+    high = min(CHAPTER_MAX_CHARS, max(low, ceil(target * (1 + TARGET_LENGTH_TOLERANCE))))
+    return {"min": low, "max": high}
+
+
 async def fit_chapter_length(context, content, word_range, payload):
     """字数不在区间内时按章节规划扩写/压缩；修复失败保留上一版，绝不丢正文。"""
     notes = []
@@ -603,7 +618,7 @@ async def fit_chapter_length(context, content, word_range, payload):
         return content, notes
     low, high = word_range["min"], word_range["max"]
     for attempt in range(1, LENGTH_FIX_ATTEMPTS + 1):
-        chars = len(content)
+        chars = visible_length(content)
         if low <= chars <= high:
             break
         action = "扩写" if chars < low else "压缩"
@@ -617,8 +632,8 @@ async def fit_chapter_length(context, content, word_range, payload):
             notes.append(f"第 {attempt} 次{action}失败（{exc.detail}），保留上一版正文")
             break
         content = artifact.content
-        notes.append(f"第 {attempt} 次{action}后 {len(content)} 字")
-    chars = len(content)
+        notes.append(f"第 {attempt} 次{action}后 {visible_length(content)} 字")
+    chars = visible_length(content)
     if not low <= chars <= high:
         notes.append(f"正文 {chars} 字仍不在 {low}—{high} 字区间，已按实际字数保存")
     return content, notes
@@ -750,6 +765,9 @@ async def generate(role, context, payload):
         request.pop("model", None)
         # 「深度思考」开关通过 ContextVar 传给智能体，也不进资料。
         thinking = request.pop("thinking", None)
+        # 初稿的字数权威是 word_range，不再把旧的 target_characters 一起塞给模型。
+        if role in (agents.DRAFT, agents.DRAFT_LENGTH_FIX):
+            request.pop("target_characters", None)
         # Keep omitted theme fields out of the context for older callers while
         # agents.generate supplies the backwards-compatible default guidance.
         if isinstance(payload, OutlineRequest) and "outline_theme" not in payload.model_fields_set:
@@ -1140,7 +1158,7 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
     # 先算出本章允许的字数区间：生成时作为目标，生成后再校验并按需修复。
-    word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
+    word_range = await run_in_threadpool(draft_word_range, engine, context["chapter"], payload.target_characters)
     if word_range:
         context = {**context, "word_range": {"min": word_range["min"], "max": word_range["max"]}}
     artifact = await generate(agents.DRAFT, context, payload)
@@ -1151,10 +1169,11 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     # Legacy combined artifacts may still be returned by an older caller. New
     # body agents use ChapterContentDraft and never produce these updates.
     receipt = await run_in_threadpool(save_draft, engine, chapter_id, content, context["chapter"],
-                                      getattr(artifact, "character_updates", ()))
-    if word_range and not word_range["min"] <= len(content) <= word_range["max"]:
+                                      getattr(artifact, "character_updates", ()), word_range=word_range)
+    if word_range and not word_range["min"] <= visible_length(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
-            f"正文字数 {len(content)} 不在 {word_range['min']}—{word_range['max']} 区间，可重写或手动调整篇幅。"})
+            f"正文字数 {visible_length(content)} 不在 {word_range['min']}—{word_range['max']} 区间，"
+            "可重写或手动调整篇幅。"})
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
     receipt = await with_chapter_self_check(receipt, chapter_id, content, context, payload, user, engine)
     chapter = context["chapter"]
@@ -1173,9 +1192,13 @@ async def with_chapter_self_check(receipt, chapter_id, content, context, payload
             "world": context.get("world"),
             "characters": context.get("characters"),
             "character_progress": context.get("character_progress") or [],
+            "previous_chapter": context.get("previous_chapter"),
+            "outline": context.get("outline"),
+            "volume": context.get("volume"),
+            "facts": context.get("facts") or [],
             "chapter": {key: value for key, value in context["chapter"].items()
                         if key in ("id", "chapter_number", "title", "summary", "volume_id")},
-            "content": str(content or "")[:14000],
+            "content": str(content or ""),
             "existing_misc": existing[-80:],
         }
         emit_generation_event("status", message="正文已保存，正在自校验并写入杂记…")
@@ -1185,6 +1208,8 @@ async def with_chapter_self_check(receipt, chapter_id, content, context, payload
             misc_db.save_analysis_candidates, engine, project_id,
             {"id": chapter_id}, candidates) if candidates else 0
         notes = [str(item).strip() for item in artifact.consistency_notes if str(item).strip()]
+        await run_in_threadpool(merge_chapter_check_state, engine, chapter_id,
+                                self_check={"notes": notes})
         warning_parts = []
         if notes:
             warning_parts.append("自校验差异：" + "；".join(notes[:4]))
@@ -1287,12 +1312,13 @@ async def draft_chapter_operation(chapter, payload, user, engine):
     """单章批量写作子任务：生成正文 → 分析人物进展，失败只返回说明。"""
     draft = await write_draft(chapter["id"], DraftRequest(
         target_characters=payload.target_characters, instruction=payload.instruction,
-        model=payload.model), user, engine)
+        model=payload.model, thinking=payload.thinking), user, engine)
     warning = draft.warning
     progress_count = 0
     try:
         progress = await analyze_character_progress(
-            chapter["id"], WritingInput(instruction=payload.instruction, model=payload.model), user, engine)
+            chapter["id"], WritingInput(instruction=payload.instruction, model=payload.model,
+                                        thinking=payload.thinking), user, engine)
     except HTTPException as exc:
         # 正文已保存，人物进展失败不应让整章作废。
         warning = "；".join(filter(None, [warning, f"人物进展未保存：{exc.detail}"]))
@@ -1459,7 +1485,8 @@ async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentA
     emit_generation_event("status", message="重写正文生成完成，正在替换正文；人物进展请另行启动分析任务…")
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
                                       context["chapter"], getattr(artifact, "character_updates", ()))
-    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    return await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
 
 
 @router.post("/chapters/{chapter_id}/polish", response_model=DraftReceipt, summary="润色章节正文并保存为草稿")
@@ -1481,7 +1508,8 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
     emit_generation_event("status", message="正文润色完成，正在核对原文并保存…")
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
                                       context["chapter"], getattr(artifact, "character_updates", ()))
-    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    return await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
 
 
 async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
@@ -1493,7 +1521,11 @@ async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: Current
     emit_generation_event("status", message="续写完成，正在核对章节原文并追加保存…")
     receipt = await run_in_threadpool(save_continued_draft, engine, chapter_id, artifact.content,
                                       context["chapter"])
-    return await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
+    original_content = context["chapter"].get("content") or ""
+    separator = "" if original_content.endswith(("\n", "\r", " ", "\t")) else "\n\n"
+    saved_content = original_content + separator + artifact.content.strip()
+    return await with_chapter_self_check(receipt, chapter_id, saved_content, context, payload, user, engine)
 
 
 @router.post("/chapters/{chapter_id}/character-progress", response_model=CharacterProgressReceipt,
@@ -1542,21 +1574,48 @@ async def review_chapter(chapter_id: RowId, payload: WritingInput, user: Current
             "verdict": "revise",
             "summary": f"自评总分 {report.scores.total}/80，低于 60 分，建议大改后再交付。{report.summary}"})
     # 模型意见之外，再补一层确定性检查（引号/字数/章末钩子），结论可复现。
+    stored_state = await run_in_threadpool(load_chapter_check_state, engine, chapter_id)
+    stored_range = stored_state.get("word_range") if isinstance(stored_state, dict) else None
     word_range = await run_in_threadpool(chapter_word_range, engine, context["chapter"])
+    if not word_range and isinstance(stored_range, dict) and stored_range.get("min") and stored_range.get("max"):
+        word_range = {"min": int(stored_range["min"]), "max": int(stored_range["max"])}
     checks = chapter_checks(context["chapter"].get("content") or "",
-                            word_count=len((context["chapter"].get("content") or "").strip()),
+                            word_count=visible_length(context["chapter"].get("content")),
                             word_range=word_range)
-    return ReviewReceipt(**report.model_dump(), checks=checks)
+    receipt = ReviewReceipt(**report.model_dump(), checks=checks)
+    await run_in_threadpool(merge_chapter_check_state, engine, chapter_id,
+                            review={"report": receipt.model_dump(mode="json")})
+    return receipt
 
 
 def load_health_chapters(engine, project_id):
     chapter = tables["novel_chapter"]
     with engine.connect() as connection:
         rows = connection.execute(select(
-            chapter.c.id, chapter.c.chapter_number, chapter.c.title, chapter.c.content,
+            chapter.c.id, chapter.c.volume_id, chapter.c.chapter_number, chapter.c.title, chapter.c.content,
             chapter.c.word_count, chapter.c.actual_summary, chapter.c.status, chapter.c.fact_conflicts,
+            chapter.c.opening_type, chapter.c.hook_type, chapter.c.check_state,
         ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
     return [dict(row) for row in rows]
+
+
+def attach_health_word_ranges(engine, chapters):
+    """体检使用的每章有效区间：当前分卷预算优先，否则用生成时保存的目标区间。"""
+    cache = {}
+    for row in chapters:
+        state = row.get("check_state") if isinstance(row.get("check_state"), dict) else {}
+        stored = state.get("word_range") if isinstance(state, dict) else None
+        volume_id = row.get("volume_id")
+        budget = None
+        if volume_id is not None:
+            if volume_id not in cache:
+                cache[volume_id] = chapter_word_range(engine, {"volume_id": volume_id})
+            budget = cache[volume_id]
+        if budget:
+            row["word_range"] = {"min": int(budget["min"]), "max": int(budget["max"])}
+        elif isinstance(stored, dict) and stored.get("min") and stored.get("max"):
+            row["word_range"] = {"min": int(stored["min"]), "max": int(stored["max"])}
+    return chapters
 
 
 def load_health_characters(engine, project_id):
@@ -1586,8 +1645,12 @@ def project_chapter_minimum(engine, project_id):
 
 async def compute_health(engine, project_id):
     chapters = await run_in_threadpool(load_health_chapters, engine, project_id)
+    chapters = await run_in_threadpool(attach_health_word_ranges, engine, chapters)
     characters = await run_in_threadpool(load_health_characters, engine, project_id)
-    minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
+    minimum = min((int(row["word_range"]["min"]) for row in chapters
+                   if isinstance(row.get("word_range"), dict) and row["word_range"].get("min")), default=None)
+    if minimum is None:
+        minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
     # 把最近一次一致性核对的问题并进体检，体检就是全书健康总览。
     latest = await run_in_threadpool(job_db.latest_result, engine, project_id, "consistency")
     consistency = None
@@ -1872,7 +1935,10 @@ async def check_chapter_conformance(chapter_id: RowId, payload: WritingInput, us
     async with novel_session() as session:
         context = await chapter_conformance_context(session, chapter_id, contract)
     report = await generate(agents.CHAPTER_CONFORMANCE, context, payload)
-    return validate_conformance(report, context["chapter"]["content"])
+    report = validate_conformance(report, context["chapter"]["content"])
+    await run_in_threadpool(merge_chapter_check_state, engine, chapter_id,
+                            conformance={"report": report.model_dump(mode="json")})
+    return report
 
 
 @router.post("/chapters/{chapter_id}/conformance/tasks", status_code=202,

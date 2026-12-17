@@ -92,3 +92,22 @@ def test_findings_carry_chapter_id_for_jump():
     with_chapter = [row for row in report["findings"] if row.get("chapter")]
     assert with_chapter and all(row.get("chapter_id") in {7, 8} for row in with_chapter)
     assert {row["chapter_id"] for row in with_chapter} == {7, 8}
+
+
+def test_saved_word_range_and_post_checks_are_reported():
+    row = chapter(1)
+    row["word_range"] = {"min": 1, "max": 2}
+    row["check_state"] = {
+        "self_check": {"notes": ["主角年龄与前文不一致"]},
+        "review": {"report": {"verdict": "revise", "summary": "需要修改", "issues": [
+            {"severity": "major", "evidence": "他把信折好。", "suggestion": "补足动机"}]}},
+        "conformance": {"report": {"verdict": "partial", "summary": "部分符合", "issues": [
+            {"severity": "minor", "category": "state", "title": "状态不符",
+             "evidence": "他把信折好。", "suggestion": "补充伤势"}]}},
+    }
+    report = build_health_report([row], [])
+    kinds = {item["kind"] for item in report["findings"]}
+    assert {"words", "self_check", "review", "conformance"} <= kinds
+    levels = {item["kind"]: item["level"] for item in report["findings"]}
+    assert levels["review"] == "fix" and levels["conformance"] == "advise"
+    assert {"self_check", "review", "conformance"} <= {item["key"] for item in report["checks"]}

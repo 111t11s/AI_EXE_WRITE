@@ -10,7 +10,8 @@
 import re
 from collections import Counter
 
-from api.chapter_health import HOOK_MAX_CHARS, HOOK_MAX_SENTENCES, cjk_count, ending_shape, quote_balance
+from api.chapter_health import (HOOK_MAX_CHARS, HOOK_MAX_SENTENCES, cjk_count, ending_shape,
+                                quote_balance, visible_length)
 
 RHYTHM_HIGH = 1.45
 RHYTHM_LOW = 0.62
@@ -26,7 +27,8 @@ CHECK_NAMES = [
     ("rhythm", "节奏突变"), ("dialogue", "对话占比"), ("presence", "人物断档"),
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
     ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"), ("voice", "人物声音"),
-    ("consistency", "一致性核对"),
+    ("consistency", "一致性核对"), ("self_check", "正文自校验"), ("review", "审读建议"),
+    ("conformance", "章节符合度"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -318,6 +320,80 @@ def consistency_findings(consistency) -> list[dict]:
         })
     return findings
 
+def _clip(text, limit=200) -> str:
+    return str(text or "").strip()[:limit]
+
+
+def self_check_flags(chapters) -> list[dict]:
+    """把正文保存后自校验的差异并入体检，避免只留在任务 warning 里。"""
+    findings = []
+    for row in chapters:
+        state = row.get("check_state") if isinstance(row.get("check_state"), dict) else {}
+        notes = (state.get("self_check") or {}).get("notes") or []
+        if not isinstance(notes, list):
+            continue
+        number = row["chapter_number"]
+        title = f"第 {number} 章 {row.get('title') or ''}".strip()
+        for note in notes:
+            text = _clip(note)
+            if text:
+                findings.append({"level": "advise", "kind": "self_check", "chapter": number,
+                                 "title": title, "detail": f"自校验差异：{text}"})
+    return findings
+
+
+def review_flags(chapters) -> list[dict]:
+    """把已保存的审读报告建议并入体检。"""
+    findings = []
+    for row in chapters:
+        state = row.get("check_state") if isinstance(row.get("check_state"), dict) else {}
+        report = (state.get("review") or {}).get("report")
+        if not isinstance(report, dict):
+            continue
+        number = row["chapter_number"]
+        title = f"第 {number} 章 {row.get('title') or ''}".strip()
+        issues = report.get("issues") if isinstance(report.get("issues"), list) else []
+        for issue in issues[:12]:
+            if not isinstance(issue, dict):
+                continue
+            level = "fix" if issue.get("severity") == "major" else "advise"
+            detail = (f"依据：{_clip(issue.get('evidence'), 90)}；"
+                      f"建议：{_clip(issue.get('suggestion'), 110)}")
+            findings.append({"level": level, "kind": "review", "chapter": number,
+                             "title": f"{title} 审读建议", "detail": detail})
+        if not issues and report.get("verdict") == "revise":
+            findings.append({"level": "advise", "kind": "review", "chapter": number,
+                             "title": f"{title} 审读建议",
+                             "detail": f"审读判定建议修改：{_clip(report.get('summary'))}"})
+    return findings
+
+
+def conformance_flags(chapters) -> list[dict]:
+    """把已保存的章节符合度报告并入体检。"""
+    findings = []
+    for row in chapters:
+        state = row.get("check_state") if isinstance(row.get("check_state"), dict) else {}
+        report = (state.get("conformance") or {}).get("report")
+        if not isinstance(report, dict):
+            continue
+        number = row["chapter_number"]
+        title = f"第 {number} 章 {row.get('title') or ''}".strip()
+        issues = report.get("issues") if isinstance(report.get("issues"), list) else []
+        for issue in issues[:12]:
+            if not isinstance(issue, dict):
+                continue
+            level = "fix" if issue.get("severity") == "major" else "advise"
+            detail = (f"[{issue.get('category') or 'other'}] {_clip(issue.get('title'), 60)}："
+                      f"{_clip(issue.get('evidence'), 90)}；建议：{_clip(issue.get('suggestion'), 110)}")
+            findings.append({"level": level, "kind": "conformance", "chapter": number,
+                             "title": f"{title} 符合度", "detail": detail})
+        if not issues and report.get("verdict") in {"partial", "off_track"}:
+            findings.append({"level": "advise", "kind": "conformance", "chapter": number,
+                             "title": f"{title} 符合度",
+                             "detail": f"符合度判定：{report.get('verdict')}；{_clip(report.get('summary'))}"})
+    return findings
+
+
 def build_health_report(chapters, characters, minimum: int | None = None, consistency=None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
@@ -335,15 +411,24 @@ def build_health_report(chapters, characters, minimum: int | None = None, consis
         if not balance["balanced"]:
             findings.append({"level": "fix", "kind": "quote", "chapter": number, "title": title,
                              "detail": f"引号不配对（{('、'.join(balance['broken']))} 数量不等），对话排版需要修。"})
-        count = cjk_count(content)
+        count = visible_length(content)
         if count < MIN_CHAPTER_CHARS:
             findings.append({"level": "fix", "kind": "words", "chapter": number, "title": title,
                              "detail": f"本章 {count} 字，低于单章最低 {MIN_CHAPTER_CHARS} 字。"})
+        word_range = row.get("word_range")
+        if isinstance(word_range, dict) and word_range.get("min") and word_range.get("max"):
+            low, high = int(word_range["min"]), int(word_range["max"])
+            if not low <= count <= high:
+                findings.append({"level": "advise", "kind": "words", "chapter": number, "title": title,
+                                 "detail": f"本章 {count} 字，不在生成时使用的 {low}—{high} 字区间内。"})
         if not (row.get("actual_summary") or "").strip():
             findings.append({"level": "note", "kind": "summary", "chapter": number, "title": title,
                              "detail": "本章已有正文但没有事后摘要，下一章只能沿用计划摘要；可点「生成事后摘要」补上。"})
 
     findings.extend(fact_conflict_flags(chapters))
+    findings.extend(self_check_flags(chapters))
+    findings.extend(review_flags(chapters))
+    findings.extend(conformance_flags(chapters))
     findings.extend(voice_flags(chapters, characters))
     findings.extend(consistency_findings(consistency))
     findings.extend(shape_flags(chapters))
@@ -382,7 +467,7 @@ def build_health_report(chapters, characters, minimum: int | None = None, consis
         level = min((row["level"] for row in hits), key=LEVEL_ORDER.get) if hits else "pass"
         checks.append({"key": key, "name": name, "level": level, "count": len(hits)})
 
-    words = [cjk_count(row["content"]) for row in written]
+    words = [visible_length(row["content"]) for row in written]
     return {
         "stats": {"chapters": len(chapters), "written": len(written), "words": sum(words),
                   "median": median_of(words) or 0, "dialogue": round((median_ratio or 0) * 100),

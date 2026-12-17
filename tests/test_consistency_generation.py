@@ -16,6 +16,7 @@ from agents.llm_streaming import emit_generation_event
 from agents.mcp.server import create_server
 from agents.mcp.worldbuilding import NovelToolError
 from api import novel_writing_api as writing
+from api.novel_writing_store import load_chapter_check_state
 from api.writing_schemas import (ChapterContentDraft, ChapterConformanceIssue, ChapterConformanceReport,
                                  ConsistencyChunkFact, ConsistencyChunkReport,
                                  ConsistencyReport, EntityDiscoveryReport)
@@ -842,6 +843,7 @@ def test_chapter_contract_and_conformance_task(selection, monkeypatch):
     assert detail["kind"] == "chapter_conformance"
     assert detail["result"]["verdict"] == "partial"
     assert detail["result"]["issues"][0]["category"] == "missing_event"
+    assert load_chapter_check_state(data["engine"], chapter_id)["conformance"]["report"]["verdict"] == "partial"
 
 
 

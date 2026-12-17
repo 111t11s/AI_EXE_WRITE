@@ -566,7 +566,8 @@ AI_TELL_RULES = (
 CHAPTER_SELF_CHECK = WritingRole(
     "章节自校验智能体",
     "你在每章正文生成后做一次自校验。阅读 context.chapter、context.content、context.world、"
-    "context.characters、context.existing_misc 和 context.character_progress，检查本章与已确认设定、"
+    "context.characters、context.existing_misc、context.character_progress、context.previous_chapter、"
+    "context.volume 与 context.facts，检查本章与已确认设定、"
     "人物档案、前文事实是否冲突。"
     "输出 summary 概括本章实际发生的事实；consistency_notes 列出发现的差异点（没有则空数组），"
     "每条要具体指出正文与哪条设定/档案冲突。"
@@ -579,7 +580,7 @@ CHAPTER_SELF_CHECK = WritingRole(
 
 DRAFT = WritingRole(
     "小说正文作者",
-    "按已保存的章节标题和摘要写一章中文正文，贴近指定篇幅。"
+    "按已保存的章节标题和摘要写一章中文正文。"
     "如果资料里有 word_range，它是本章允许的字数区间（按字符计），整章正文必须落在该区间内。"
     "保持视角一致，用场景和对话推进故事；"
     "chapter_characters 是章节规划二次分配的本章实际出场角色，优先围绕这些角色写行动与对话；"

@@ -459,3 +459,9 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 项目页改为一屏分页而非隐藏滚动条：撤销工作区滚动条隐藏方案，项目页内容放到一屏内，超出的按模块分页——作品概览 3 页（概览 / 参数与偏好 / 创作路线）、全书体检每页 2 条、AI 消痕每页 2 章、伏笔档案（伏笔/事实词典两个页签，5/3 条每页）、杂记 5 条、角色 3 位、正文页左栏 3 章且正文按约 270 字分页；筛选与分页按钮保留工作区/章节列表滚动位置。`notify` 默认 3 秒 toast，活动状态条固定浮层，避免状态条挤压页面造成按钮点击后跳顶或出现滚动条；作品概览无大纲时的「开始规划大纲」改为直接进入创作工作台。版本串 `one-screen-20261217`。
 
 修复顶部模型选择器消失：`core/model_config.py` 中模型清单仍调用已改名的 `set_gemini_model()`，导致 `ModelConfig().get_model()` 抛 AttributeError、`GET /api/v1/models` 500，前端 `loadModels()` 捕获异常后清空选项并隐藏 #current-model-control。改回调用 `set_loonlink_model()`，本地验证 `/models` 返回 11 个模型、左上角下拉恢复并显示 deepseek-flash；新增 `test_loonlink_models_are_registered` 回归测试。后端改动，无需改版本串。
+
+正文生成策略文档整理：在 PROJECT.md 新增 §8.4「正文生成策略总览」，按当前实现梳理资料优先级、提示词层次、模型/工具、篇幅控制、落库后摘要/事实/自校验闭环与后续独立任务，并清理 §8.1 中已移除的写作技法/technique_ids 过期描述；记录两个待决问题：正文目标篇幅（target_characters）与分卷预算折算 word_range 双轨，以及批量正文未透传 thinking 开关。
+
+修复正文生成的两个策略问题：初稿长度统一为单一权威目标——有分卷预算时按分卷预算折算 word_range（前端生成弹窗隐藏目标篇幅输入并提示按预算），没有分卷预算时用 target_characters 生成 ±10% 区间；DRAFT 请求不再携带 target_characters，只接收 word_range，单章与批量一致。批量生成现在把 thinking 透传给正文请求与人物进展分析请求。版本串 `body-strategy-20261217`。
+
+正文生成后校验链修复：全书体检现在读取 `opening_type`/`hook_type`，不再误报缺少开篇/钩子标注；全站统一用 `visible_length`（去空白字符数，含标点）统计字数；初稿有效 `word_range`、保存后自校验差异、审读报告、符合度报告统一保存到新列 `novel_chapter.check_state`，审读和体检复用同一字数区间，体检新增「正文自校验」「审读建议」「章节符合度」结论；自校验读取完整正文并补充事实/前章/卷资料，重写/润色/续写也执行自校验；正文改动会清除旧检查状态（保留字数区间）。新增 `db/migrate_chapter_check_state.py` 与 `deployment/chapter-check-state.sql`。批量生成结果提示改为逐章分析人物进展。版本串 `post-check-20261217`。

@@ -34,10 +34,12 @@ def test_thinking_flag_reaches_agents_without_entering_request(monkeypatch):
 
     monkeypatch.setattr(agents, "generate", fake_generate)
     result = asyncio.run(writing.generate(agents.DRAFT, {"chapter": {"id": 1}},
-                                          DraftRequest(thinking=False, instruction="写慢一点")))
+                                          DraftRequest(thinking=False, instruction="写慢一点",
+                                                       target_characters=1500)))
     assert result == "ok"
     assert captured["mode"] is False
     assert "thinking" not in captured["request"]
+    assert "target_characters" not in captured["request"]
     assert captured["request"]["instruction"] == "写慢一点"
 
 

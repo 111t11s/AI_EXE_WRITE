@@ -1,6 +1,6 @@
-﻿"""章节机械检查：引号配对、章末钩子形态、字数区间。"""
+"""章节机械检查：引号配对、章末钩子形态、字数区间。"""
 
-from api.chapter_health import chapter_checks, cjk_count, ending_shape, quote_balance
+from api.chapter_health import chapter_checks, cjk_count, ending_shape, quote_balance, visible_length
 
 BODY = (
     "他把信折好，塞进内袋。\n\n"
@@ -13,6 +13,11 @@ BODY = (
 def test_cjk_count_ignores_punctuation():
     assert cjk_count("他说：「走。」") == 3
     assert cjk_count("abc 123 ，。！") == 0
+
+
+def test_visible_length_counts_non_whitespace_characters():
+    assert visible_length("他说：「走。」\n下一段") == 10
+    assert visible_length("  a \n\t b  ") == 2
 
 
 def test_quote_balance_detects_missing_closer():

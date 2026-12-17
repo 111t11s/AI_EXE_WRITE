@@ -153,10 +153,12 @@ def test_batch_draft_uses_the_same_profile_for_body_and_progress(monkeypatch):
 
     async def fake_draft(chapter_id, payload, user, engine):
         seen["draft"] = payload.model
+        seen["draft_thinking"] = payload.thinking
         return DraftReceipt(chapter_id=chapter_id, word_count=10)
 
     async def fake_progress(chapter_id, payload, user, engine):
         seen["progress"] = payload.model
+        seen["progress_thinking"] = payload.thinking
         return CharacterProgressReceipt(chapter_id=chapter_id, updated_count=2)
 
     monkeypatch.setattr(novel_writing_api, "validate_batch_chapters",
@@ -164,6 +166,8 @@ def test_batch_draft_uses_the_same_profile_for_body_and_progress(monkeypatch):
     monkeypatch.setattr(novel_writing_api, "write_draft", fake_draft)
     monkeypatch.setattr(novel_writing_api, "analyze_character_progress", fake_progress)
     receipt = asyncio.run(novel_writing_api.write_batch_drafts(
-        1, BatchDraftRequest(chapter_ids=[7], model="deepseek"), SimpleNamespace(id=1), object()))
-    assert seen == {"draft": "deepseek", "progress": "deepseek"}
+        1, BatchDraftRequest(chapter_ids=[7], model="deepseek", thinking=False),
+        SimpleNamespace(id=1), object()))
+    assert seen == {"draft": "deepseek", "draft_thinking": False,
+                    "progress": "deepseek", "progress_thinking": False}
     assert receipt.completed_count == 1

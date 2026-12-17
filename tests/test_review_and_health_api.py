@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from api import generation_jobs
 from api import novel_writing_api as writing
+from api.novel_writing_store import load_chapter_check_state, merge_chapter_check_state
 from api.database import get_database
 from api.writing_schemas import ReviewIssue, ReviewReport, ReviewScores, WritingInput
 from main import app
@@ -71,6 +72,7 @@ def test_review_scores_are_exposed(novel, monkeypatch):
     assert report.verdict == "ready"
     assert report.scores.total == 64
     assert isinstance(report.checks, list)
+    assert load_chapter_check_state(novel.engine, novel.first)["review"]["report"]["verdict"] == "ready"
 
 
 def test_low_score_forces_revise(novel, monkeypatch):
@@ -104,3 +106,36 @@ def test_health_endpoint_reports_findings(novel):
     checks = {row["key"]: row["level"] for row in report["checks"]}
     assert checks["numbering"] == "fix" and checks["quote"] == "fix"
     assert checks["words"] in {"pass", "advise", "fix"}
+
+
+def test_health_reads_opening_and_hook_shape_fields(novel):
+    patched = novel.client.patch(f"/api/v1/chapters/{novel.first}", headers=novel.headers,
+                                 json={"opening_type": "scene", "hook_type": "twist"})
+    assert patched.status_code == 200, patched.text
+    report = novel.client.get(f"/api/v1/writing/projects/{novel.project}/health",
+                              headers=novel.headers).json()
+    shape_first = [row for row in report["findings"]
+                   if row["kind"] == "shape" and row.get("chapter") == 1]
+    assert shape_first == []
+
+
+def test_review_uses_saved_target_range_when_volume_has_no_budget(novel, monkeypatch):
+    merge_chapter_check_state(novel.engine, novel.first, word_range={"min": 1, "max": 2})
+    monkeypatch.setattr(writing, "chapter_word_range", lambda *args: None)
+
+    async def loader(_loader, _chapter_id, *_rest):
+        return {"project": {"id": novel.project}, "world": {"id": 1}, "characters": [],
+                "previous_chapter": None,
+                "chapter": {"id": novel.first, "project_id": novel.project, "volume_id": novel.volume,
+                            "chapter_number": 1, "title": "第 1 章", "summary": "计划摘要",
+                            "content": BODY, "status": "draft"}}
+
+    async def fake_generate(role, context, payload):
+        return ReviewReport(verdict="ready", summary="整体可用。", issues=[], scores=None)
+
+    monkeypatch.setattr(writing, "load_context", loader)
+    monkeypatch.setattr(writing, "generate", fake_generate)
+    user = SimpleNamespace(id=novel.account_id)
+    report = __import__("asyncio").run(writing.review_chapter(
+        novel.first, WritingInput(), user, novel.engine))
+    assert any(check.code == "word_range" for check in report.checks)

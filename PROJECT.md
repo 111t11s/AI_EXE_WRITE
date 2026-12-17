@@ -291,7 +291,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 世界观 | `novel_world`（`template` JSON、`is_current`）、`novel_region`、`novel_power_system`、`novel_power_rank`、`novel_cheat_system`、`novel_faction` |
 | 角色 | `novel_character`（含 `gender/age/appearance/speech_style/arc_stage`、`profile_stale`）、`novel_character_relationship`（关系边，`status` active/ended）、`app_character_alias`（别名/称谓）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
 | 项目 | `novel_project`（含 `author` 作者署名、`imported_from` 导入来源、`style_baseline` 全书文风基准、`protagonist_mode` 主角配置、`target_word_count`、`volume_ratio`、`is_public`） |
-| 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`plan_brief` 规划简报 JSON、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要、`opening_type/hook_type/hook_strength` 开篇钩子形态） |
+| 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`plan_brief` 规划简报 JSON、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要、`opening_type/hook_type/hook_strength` 开篇钩子形态、`check_state` 保存初稿字数区间/自校验/审读/符合度状态） |
 | 设定/事实词典 | `novel_fact`（年龄、时间线、金额、物品归属、承诺；`project_id` 级，正文生成时注入，自报数字核对） |
 | 伏笔/杂记 | `novel_foreshadow`、`novel_foreshadow_chapter`（跨章链路）、`novel_misc_note` |
 | 体检 | `app_health_snapshot`（报告 JSON + 章节/字数/结论计数，用于历史与对比） |
@@ -334,7 +334,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-57 个迁移脚本、55 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+58 个迁移脚本、57 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -403,35 +403,43 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 3 | 生成一卷大纲（由创作工作台发起；旧大纲页入口已移除） | `POST /writing/projects/{id}/outline/tasks` | `novel_outline` + `volume` + `plot_beat` + 伏笔 | **每次只准 1 卷**，支持 `total_word_count + volume_ratio`（343/352/3223）自动折算本卷预算，多卷返回 502 不保存；`target_word_max < min` 直接报错；带 `brief` 时按阶段覆盖/必含事件/违禁项做确定性对照，不合规带提示重试一次，结果写入回执 `brief_check` 并合并回分卷 `plan_brief.brief_check`；简报里的开篇策略会注入大纲与章节规划（仅第一卷）；有预生成角色时自动提交该卷阶段档案任务（简报 `auto_profiles` 可关）；旧规划向导的方向/骨架/需求单/简报走后台任务（`.../outline-plan/*/tasks`，无新建 UI 入口），结果页可保存草稿到 `app_outline_plan_draft` 或下载 JSON |
 | 4 | 本卷配角 | `POST /writing/outlines/{id}/characters/supporting/tasks`；按简报补全走 `POST /writing/volumes/{id}/cast/{factions,characters}/tasks` | `novel_faction`、`novel_character`、`novel_volume_character` | 数量由 AI 定（按简报补全时由需求单定额）；同名/人数/复用 ID/势力归属校验失败整批不保存；规划向导可勾选"先生成角色"，大纲保存后自动接入分卷戏份；之前残留的未接入配角会按槽位职能优先复用（部分命中则其余重新生成），也可在需求单里清理完全未使用的残留 |
 | 5 | 章节规划 | `POST /writing/volumes/{id}/chapter-plan/tasks` | `novel_chapter`（只有规划，无正文） | 章数由分卷字数预算预规划（`chapter_plan_range.target`），**逐章生成 → 校验 → 保存**，每章一个 `plan_chapter` 子任务（任务中心单独一行、独立进度）；单章失败重试 2 次后跳过，不影响整卷；`fill_gaps=true` 时只补本卷缺号（已有章节保留，区间取自 `planned_chapter_start/end`，含末尾没规划成功的章）；每章同时产出 `opening_type`（七式）/`hook_type`（十三式）/`hook_strength`（1–5），写作与核对按它执行；无预算的分卷仍整卷一次生成；章号全书唯一，默认取 `max+1`；分卷 `plan_brief.foreshadow_intent` 里的回收伏笔（ID+标题）与新埋伏笔（标题+简介）都会注入 PLAN/PLAN_CHAPTER 的 prompt；章节规划摘要字数必须落在本章正文目标字数的 1/5—2/5（`chapter_plan_summary_range`），不合规逐章重试，整卷生成时直接拒绝 |
-| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成每章一个 `draft_chapter` 子任务（任务中心单独一行、独立进度），**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；正文 100–30000 字符；参考技法按题材/信心/落地率排序取前 2 条注入（`rank_prose_techniques`，不再调用模型选择，可用 `use_techniques` 关闭，回执记 `technique_count`）；注入的技法 ID 存 `novel_chapter.technique_ids`，审读逐条判断落地（`technique_usage`）并累加 `app_analysis_technique.injected_count/adopted_count`，长期 0 落地的技法在排序里降权；大纲仍用模型选技法；生成后按分卷预算校验字数，超出区间自动修复（§8.2） |
+| 6 | 正文初稿 | `POST /writing/chapters/{id}/draft/tasks`、批量 `.../batch-draft/tasks` | `novel_chapter.content` + `actual_summary` + `check_state`（状态 draft） | 正文落库后自动补 300–500 字**事后摘要**并登记新硬事实到 `novel_fact`（`CHAPTER_SUMMARY` 角色），失败只加提示；批量生成每章一个 `draft_chapter` 子任务（任务中心单独一行、独立进度），**单章失败只跳过该章**（记 `failed_count`/`warning`），全部失败才 502；单章初稿保存后不自动分析人物进展，批量生成时每个子任务在正文保存后立即分析该章人物进展（失败只记 warning）；正文 100–30000 字符；生成后按有效字数区间校验并自动修复（§8.2），区间与自校验结果写入 `check_state` |
 | 7 | 人物进展 | `POST /writing/chapters/{id}/character-progress/tasks` | `novel_character_progress` | 引文必须逐字命中正文且含角色姓名，否则 502 不保存 |
-| 8 | 审读 | `POST /writing/chapters/{id}/review/tasks`；事后摘要 `POST /writing/chapters/{id}/summary/tasks` | 报告（不落库，随任务保留） | 只给建议，不改正文；报告含模型 `issues`、八维 `scores`（总分 <60 自动改判「建议修改」）+ **确定性 `checks`**（引号配对/字数区间/章末钩子形态，`api/chapter_health.py`）；全书体检 `GET /writing/projects/{id}/health` 只做统计不调模型（`api/novel_health.py`） |
+| 8 | 审读 | `POST /writing/chapters/{id}/review/tasks`；事后摘要 `POST /writing/chapters/{id}/summary/tasks` | 报告写入 `novel_chapter.check_state.review`，并从任务结果返回 | 只给建议，不改正文；报告含模型 `issues`、八维 `scores`（总分 <60 自动改判「建议修改」）+ **确定性 `checks`**（引号配对/字数区间/章末钩子形态，`api/chapter_health.py`）；全书体检 `GET /writing/projects/{id}/health` 只做统计不调模型（`api/novel_health.py`） |
 | 9 | 一致性核对 | `POST /writing/projects/{id}/consistency/tasks` | 报告在 `app_generation_job.result` | 不用选大纲，按章节所属分卷自动匹配（§9.0）；其余见 §9 |
 | 10 | 修复 | `POST .../consistency/{job_id}/repairs/tasks` | 替换章节正文（状态回 draft） | 默认指纹校验：核对后被手工改过的章节拒绝覆盖（409）；请求带 `allow_stale=true` 时改为按当前正文修复，回执 `warning` 标出被改过的章号并提醒复核 |
 | 11 | 章节契约 / 符合度 | `GET .../chapters/{id}/contract`、`POST .../conformance/tasks` | 契约即时派生；报告随任务 | 只查"本章是否完成契约"，不改正文 |
 | 14 | 体检 AI 修复 | `POST /writing/projects/{id}/health/fixes/tasks` | `novel_chapter.content`（状态回 draft） | 把体检结论按章交给 `HEALTH_FIX` 角色修：引号、字数、摘要、事实矛盾、人物声音、钩子、节奏、对话占比、重复短语、形态标注可自动修；章号连续性等跨章结构问题只提示不自动改；缺摘要的章直接补摘要不重写正文 |
 | 13 | 减弱 AI 痕迹（去 AI 味） | `GET /writing/chapters/{id}/ai-tells`、`POST .../humanize`、`POST .../humanize/tasks` | `novel_chapter.content`（状态回 draft） | 沿用 `agents/skills/humanizer/SKILL.md`（改编自 humanizer v4，中文版）：只改表达不改事实；回执给改写前后 AI 痕迹数量与逐条改动；`api/ai_tells.py` 确定性扫描（对比句/总结腔/套路神态/惯性副词/泛化比喻/破折号/单句成段），审读的机器检查也会报 `ai_tells`；正文初稿与润色的提示词已内置精简版规则 |
 
-**贯穿项**：全书文风基准（`POST /writing/projects/{id}/style-baseline[/tasks]`）存在 `novel_project.style_baseline`，正文类 prompt 末尾按「文风基准 → 语态锚」顺序注入；第 1 章正文保存后自动回填校准段落（失败只记日志）。全书体检（`GET /writing/projects/{id}/health`）是只读统计接口，不写库、不调模型（一致性核对会先读它，见下）；`POST .../health/snapshots` 保存快照并与上次对比（新出现/已解决/字数变化），`GET .../health/snapshots` 列历史，`GET .../health/export?format=md|json` 导出报告（`app_health_snapshot`）。体检与一致性核对互相注入：核对前先把体检的 fix/advise 结论作为 `known_health_issues` 传入（scope_notes 声明「不要重复上报」）；体检则读取最近一次一致性核对的任务结果，把 `issues` 并成第 14 项「一致性核对」（major→必须处理）。设定与事实词典（`novel_fact`，CRUD `/api/v1/facts`）由事后摘要自动登记，正文生成前注入 `context.facts`；事后摘要还会对照已登记事实检查矛盾（`fact_conflicts` 列），体检以「事实矛盾」项报出；「自报数字」检查会实地数一遍引文字数。
+**贯穿项**：全书文风基准（`POST /writing/projects/{id}/style-baseline[/tasks]`）存在 `novel_project.style_baseline`，正文类 prompt 末尾按「文风基准 → 语态锚」顺序注入；第 1 章正文保存后自动回填校准段落（失败只记日志）。`novel_chapter.check_state` 以 JSON 保存生成时有效 `word_range`、保存后自校验、审读报告与符合度报告；正文改动会清掉旧的自校验/审读/符合度记录。全站统一字数口径为 `visible_length`（去空白后字符数，含标点）。全书体检（`GET /writing/projects/{id}/health`）是只读统计接口，不写库、不调模型（一致性核对会先读它，见下），但会读取 `check_state`，把自校验差异、审读建议、符合度报告和每章有效字数区间并入结论；`POST .../health/snapshots` 保存快照并与上次对比（新出现/已解决/字数变化），`GET .../health/snapshots` 列历史，`GET .../health/export?format=md|json` 导出报告（`app_health_snapshot`）。体检与一致性核对互相注入：核对前先把体检的 fix/advise 结论作为 `known_health_issues` 传入（scope_notes 声明「不要重复上报」）；体检则读取最近一次一致性核对的任务结果，把 `issues` 并成第 14 项「一致性核对」（major→必须处理）。设定与事实词典（`novel_fact`，CRUD `/api/v1/facts`）由事后摘要自动登记，正文生成前注入 `context.facts`；事后摘要还会对照已登记事实检查矛盾（`fact_conflicts` 列），体检以「事实矛盾」项报出；「自报数字」检查会实地数一遍引文字数。
 
 ### 8.2 正文字数校验与修复
 
 初稿生成（单章 `draft` 与批量 `batch-draft`，两者走同一 `write_draft`）在保存前做字数校验：
 
-- **区间来源**：所属分卷的 `target_word_min/target_word_max` ÷ 该卷已规划章节数（`chapter_word_range()`）。只有一边预算时，另一边取 100 / 30000；**分卷没设预算（都为 0）时不校验**——所以老数据与测试夹具不受影响。区间会被夹在 100–30000。
+- **区间来源**：有分卷预算时，区间为 `target_word_min/target_word_max` ÷ 该卷已规划章节数（`chapter_word_range()`），只有一边预算时另一边取 100 / 30000；分卷没有预算时，用本次 `target_characters` 生成 ±10% 的区间（`TARGET_LENGTH_TOLERANCE`）；最终都夹在 100–30000。有分卷预算时 `target_characters` 不再进入 DRAFT 请求，`word_range` 是唯一权威目标。
 - **生成时**：区间以 `word_range` 注入上下文，`DRAFT` 角色被要求整章落在区间内。
+- **字数口径**：全站用 `visible_length(content)`（去掉空白后的字符数，含标点）统计正文长度；`word_count`、`DraftReceipt.word_count`、审读/体检的字数判断与体检总字数都使用这一口径。
 - **生成后**：不在区间就调 `DRAFT_LENGTH_FIX` 角色按章节规划**扩写/压缩**，最多 2 次（`LENGTH_FIX_ATTEMPTS`）；每次修复失败（模型报错、输出不合规）都保留上一版正文，绝不丢稿。
 - **仍不达标**：按实际字数保存，`DraftReceipt.warning` 带上「不在 X—Y 区间，可重写或手动调整篇幅」，任务结果与前端提示都会显示。
 - 重写/润色/续写不走这套逻辑，它们本来就有 `target_characters` 自己控制篇幅。
 
 ### 8.3 重写/润色/续写
 
-`/outlines/{id}/rewrite`、`/chapters/{id}/rewrite|polish|continue`（及其 `/tasks`、`/stream`）。共同点：基于原文，保留旧版本或旧正文，失败不覆盖；成功后清空该章旧的人物进展。续写是把新文本**追加**到原正文，追加后总长超过 30000 → 502 且原文不动。
+`/outlines/{id}/rewrite`、`/chapters/{id}/rewrite|polish|continue`（及其 `/tasks`、`/stream`）。共同点：基于原文，保留旧版本或旧正文，失败不覆盖；成功后清空该章旧的人物进展，正文保存后同样生成事后摘要并运行自校验（差异写入 `check_state.self_check`）。续写是把新文本**追加**到原正文，追加后总长超过 30000 → 502 且原文不动。
 
 
-- **技能（skills）**：写作方法论文本，按题材/任务/**章序**自动注入，用户无法手动开关，页面上只是展示"本次加载了哪些"。
-- 
+### 8.4 正文生成策略总览
 
+正文初稿的目标是“把章节规划摘要落实成可读场景”，不是让模型自由创作。主链路以 `write_draft()` 为准：
+
+- **资料与事实优先级**：用户本次要求与已确认项目设定 → 唯一当前世界观、角色档案与阶段计划 → 分卷/章节计划（标题、规划摘要、`opening_type`/`hook_type`/`hook_strength`）→ 本卷前 12 个剧情节点 → 第 N−1 章摘要（优先 `actual_summary`，没有时回退计划摘要）及结尾原文最后 1200 字 → 本章出场角色与人物最新正文进展 → 已登记事实（最多 60 条）→ 文风基准。
+- **提示词顺序**：角色任务 → 输出格式（正文纯文本；其余严格 JSON）→ 网文基础技能（按初稿/重写/续写/润色取文件）→ `prose-writing` 技能（重写/润色/字数修复追加 `revision.md`）→ 黄金三章技能（仅全书第 1–3 章）→ 资料 JSON → 文风基准 → **语态锚**（初稿用上一章结尾最后 800 字，续写用本章末尾 800 字，放在 prompt 最后）。初稿角色还内置去 AI 腔规则。
+- **模型与工具**：请求可选模型 ID 和 `thinking`；正文智能体可经 MCP 工具读取章节/分卷/剧情节点，最多 3 轮；正文允许旧版 `{"content": ...}` JSON 兼容解析。
+- **篇幅控制**：分卷有预算时按 `target_word_min/max ÷ 分卷章节数` 折算 `word_range`；没有分卷预算时用 `target_characters` 生成 ±10% 的区间。DRAFT 只接收 `word_range`，必须落在区间内，生成后最多 2 次 `DRAFT_LENGTH_FIX`。
+- **落库后闭环**：`save_draft()` 先校验章节计划未变；`CHAPTER_SUMMARY` 生成 300–500 字事后摘要、登记最多 8 条硬事实、对照已登记事实写 `fact_conflicts`；`CHAPTER_SELF_CHECK` 读取完整正文及事实、前章、卷资料，再查设定/人物/前文冲突，将重要事件写入杂记并把差异保存到 `check_state.self_check`；第 1 章在存在文风基准时回填校准段落。这些步骤失败只加 warning，不丢正文。
+- **后续独立任务**：人物进展（批量时每章正文保存后自动分析，单章需另启动）、审读、去 AI 味、全书体检、体检修复、一致性修复均独立于初稿保存；重写/润色/续写用 `target_characters` 控制篇幅，健康修复/去 AI 味/一致性修复以保留原情节与篇幅为原则。
 
 ---
 

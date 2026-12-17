@@ -8,6 +8,7 @@ from collections import Counter
 from unicodedata import normalize
 
 from api import import_guard
+from api.chapter_health import visible_length
 from api.novel_crud_api import get_row, response_row, storage_values, tables, transaction
 from api.writing_schemas import (ChapterPlanDraft, DraftReceipt, OutlineDraft, OutlineReceipt, ChapterPlanReceipt,
                                  WorldDraft, CharacterProgressReceipt)
@@ -413,10 +414,11 @@ def require_empty_plan(chapter):
         raise HTTPException(409, "只能给尚无正文的计划章节生成初稿")
 
 
-def save_draft(engine, chapter_id: int, content: str, original: dict, character_updates=()) -> DraftReceipt:
+def save_draft(engine, chapter_id: int, content: str, original: dict, character_updates=(),
+               word_range: dict | None = None) -> DraftReceipt:
     """Save正文; ``character_updates`` is accepted only for legacy callers."""
     chapter = tables["novel_chapter"]
-    count = sum(not character.isspace() for character in content)
+    count = visible_length(content)
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
@@ -426,6 +428,9 @@ def save_draft(engine, chapter_id: int, content: str, original: dict, character_
             raise HTTPException(409, "生成期间章节计划发生变化，请重新生成")
         # 正文落库与人物档案解耦；人物档案由后续分析/一致性核对处理。
         values = {"content": content, "word_count": count, "status": "draft"}
+        if "check_state" in chapter.c:
+            values["check_state"] = ({"word_range": {"min": int(word_range["min"]), "max": int(word_range["max"])}}
+                                     if word_range else None)
         connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
             **storage_values(values, json_columns)))
         return DraftReceipt(chapter_id=chapter_id, word_count=count)
@@ -464,7 +469,7 @@ def save_chapter_summary(engine, chapter_id: int, summary: str) -> None:
 def save_rewritten_draft(engine, chapter_id: int, content: str, original: dict, character_updates=()) -> DraftReceipt:
     """Replace正文; progress is normally populated by save_character_progress."""
     chapter = tables["novel_chapter"]
-    count = sum(not character.isspace() for character in content)
+    count = visible_length(content)
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
@@ -472,7 +477,10 @@ def save_rewritten_draft(engine, chapter_id: int, content: str, original: dict, 
         if any(current[key] != original[key] for key in (
                 "project_id", "volume_id", "chapter_number", "title", "summary", "content", "status")):
             raise HTTPException(409, "重写期间章节发生变化，未覆盖原文，请刷新后重新重写")
-        values = storage_values({"content": content, "word_count": count, "status": "draft"}, json_columns)
+        old_state = current.get("check_state") if isinstance(current.get("check_state"), dict) else {}
+        kept = {"word_range": old_state.get("word_range")} if old_state.get("word_range") else None
+        values = storage_values({"content": content, "word_count": count, "status": "draft",
+                                 "check_state": kept}, json_columns)
         # Rewritten text may invalidate old progress evidence; the body hash
         # makes stale facts unreadable until the next analysis refreshes them.
         connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(**values))
@@ -489,7 +497,7 @@ def save_continued_draft(engine, chapter_id: int, continuation: str, original: d
     content = original["content"] + separator + addition
     if len(content) > 30000:
         raise HTTPException(502, "续写后正文超过 30000 字符上限，原文未修改")
-    count = sum(not character.isspace() for character in content)
+    count = visible_length(content)
     with transaction(engine) as connection:
         json_columns = legacy_json_columns(connection, chapter.name)
         current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
@@ -497,9 +505,52 @@ def save_continued_draft(engine, chapter_id: int, continuation: str, original: d
         if any(current[key] != original[key] for key in (
                 "project_id", "volume_id", "chapter_number", "title", "summary", "content", "status")):
             raise HTTPException(409, "续写期间章节发生变化，未追加正文，请刷新后重新续写")
-        values = storage_values({"content": content, "word_count": count, "status": "draft"}, json_columns)
+        old_state = current.get("check_state") if isinstance(current.get("check_state"), dict) else {}
+        kept = {"word_range": old_state.get("word_range")} if old_state.get("word_range") else None
+        values = storage_values({"content": content, "word_count": count, "status": "draft",
+                                 "check_state": kept}, json_columns)
         connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(**values))
         return DraftReceipt(chapter_id=chapter_id, word_count=count)
+
+
+def load_chapter_check_state(engine, chapter_id: int) -> dict:
+    """读取章节的正文检查状态（word_range / self_check / review / conformance）。"""
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        raw = connection.execute(select(chapter.c.check_state).where(
+            chapter.c.id == chapter_id)).scalar()
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, (str, bytes, bytearray)) and raw:
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def merge_chapter_check_state(engine, chapter_id: int, **parts) -> dict:
+    """合并章节检查状态；正文变化时调用方负责先清空旧状态。"""
+    chapter = tables["novel_chapter"]
+    with transaction(engine) as connection:
+        row = connection.execute(select(chapter.c.check_state).where(
+            chapter.c.id == chapter_id).with_for_update()).scalar()
+        if isinstance(row, dict):
+            state = dict(row)
+        elif isinstance(row, (str, bytes, bytearray)) and row:
+            try:
+                parsed = json.loads(row)
+            except (TypeError, ValueError):
+                parsed = {}
+            state = parsed if isinstance(parsed, dict) else {}
+        else:
+            state = {}
+        state.update(parts)
+        json_columns = legacy_json_columns(connection, chapter.name)
+        connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
+            **storage_values({"check_state": state}, json_columns)))
+    return state
 
 
 def save_character_progress(engine, chapter_id: int, original: dict, updates=()) -> CharacterProgressReceipt:

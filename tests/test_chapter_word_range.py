@@ -65,6 +65,27 @@ def test_unplanned_volume_skips_the_check(novel):
     assert writing.chapter_word_range(novel.engine, {"volume_id": None}) is None
 
 
+def test_draft_without_volume_budget_uses_target_characters(novel):
+    volume = volume_with_chapters(novel, 2, 0, 0)
+    assert writing.draft_word_range(novel.engine, {"volume_id": volume}, 2000) == {
+        "min": 1800, "max": 2200}
+    assert writing.draft_word_range(novel.engine, {"volume_id": volume}, 300) == {
+        "min": 270, "max": 330}
+
+
+def test_draft_volume_budget_takes_priority_over_target_characters(novel):
+    volume = volume_with_chapters(novel, 8, 20000, 30000)
+    assert writing.draft_word_range(novel.engine, {"volume_id": volume}, 1000) == {
+        "min": 2500, "max": 3750, "chapter_count": 8}
+
+
+def test_health_uses_stored_target_range_when_volume_has_no_budget(novel):
+    volume = volume_with_chapters(novel, 2, 0, 0)
+    chapters = [{"volume_id": volume, "check_state": {"word_range": {"min": 1800, "max": 2200}}}]
+    writing.attach_health_word_ranges(novel.engine, chapters)
+    assert chapters[0]["word_range"] == {"min": 1800, "max": 2200}
+
+
 def test_content_inside_the_range_is_kept():
     calls = []
 

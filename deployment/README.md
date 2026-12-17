@@ -239,3 +239,5 @@ sudo systemctl start aitxt
 表已存在时 SQL 不会重复创建；应用数据库账号具备 CREATE 权限的部署也可执行 `sudo .venv/bin/python -m db.migrate_character_progress`。更新包保留服务器 `.env`，不含本机密码。刷新网页，手机安装本次 APK。该包也包含 30 天登录保持和每章单文件的 ZIP 批量导出。
 
 已有正文不会自动补抽取，需重新生成或重写后同步。重写替换本章旧人物进展；手动修改正文、章号或所属分卷会清除本章旧进展，删除章节同时删除其记录。基础人物身份与大纲阶段计划保留。正文和进展在同一事务保存，人物 ID 或原句依据校验失败时，本章不保存。
+
+章节正文检查状态（`deployment/chapter-check-state.sql`）为 `novel_chapter.check_state` JSON 列；先执行 SQL 再部署新代码。该列保存生成时有效字数区间、生成后自校验差异、审读报告与符合度报告，供审读/体检汇总。

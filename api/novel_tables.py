@@ -21,3 +21,5 @@ tables = {
 
 # 分卷的规划简报不在 CRUD create schema 里，单独补进轻量表定义（P1/P2 规划流程写入）。
 tables["novel_outline_volume"].append_column(column("plan_brief", JSON()))
+# 章节的检查状态不在 CRUD create schema 里，由正文生成/审读/体检直接读写。
+tables["novel_chapter"].append_column(column("check_state", JSON()))

@@ -1,4 +1,4 @@
-﻿"""章节事后摘要：正文写完后生成、落库，并作为下一章的承接摘要。"""
+"""章节事后摘要：正文写完后生成、落库，并作为下一章的承接摘要。"""
 
 import asyncio
 from types import SimpleNamespace
@@ -13,7 +13,8 @@ from api import novel_writing_api as writing
 from api import novel_writing_store as store
 from api.database import get_database
 from api.novel_tables import tables
-from api.writing_schemas import ChapterContentDraft, ChapterSummaryDraft, DraftRequest
+from api.writing_schemas import (ChapterContentDraft, ChapterSelfCheck, ChapterSummaryDraft,
+                                  DraftReceipt, DraftRequest, WritingInput)
 from main import app
 
 from test_writing_workflow import create_test_db
@@ -130,3 +131,38 @@ def test_summary_failure_keeps_draft_and_warns(novel, monkeypatch):
     assert row["content"].strip()                     # 正文仍然保存
     assert not row["actual_summary"]
     assert "事后摘要未生成" in receipt.warning
+
+
+def test_self_check_reads_full_content_and_saves_notes(novel, monkeypatch):
+    captured = {}
+
+    async def fake_generate(role, context, payload):
+        assert role is writing.agents.CHAPTER_SELF_CHECK
+        captured["content"] = context["content"]
+        captured["facts"] = context.get("facts")
+        return ChapterSelfCheck(consistency_notes=["主角年龄与前文不一致。"], misc_notes=[])
+
+    monkeypatch.setattr(writing, "generate", fake_generate)
+    content = "他" * 20000
+    context = {"chapter": {"project_id": novel.project, "chapter_number": 1,
+                           "title": "第 1 章", "summary": PLAN_SUMMARY},
+               "facts": [{"name": "主角年龄", "value": "二十岁"}]}
+    receipt = DraftReceipt(chapter_id=novel.chapter, word_count=len(content))
+    user = SimpleNamespace(id=novel.account_id)
+    result = asyncio.run(writing.with_chapter_self_check(
+        receipt, novel.chapter, content, context, WritingInput(), user, novel.engine))
+    assert len(captured["content"]) == 20000
+    assert captured["facts"] == [{"name": "主角年龄", "value": "二十岁"}]
+    assert "主角年龄与前文不一致" in result.warning
+    state = store.load_chapter_check_state(novel.engine, novel.chapter)
+    assert state["self_check"]["notes"] == ["主角年龄与前文不一致。"]
+
+
+def test_draft_saves_effective_word_range_for_later_checks(novel):
+    row = chapter_row(novel)
+    original = {key: row[key] for key in ("project_id", "volume_id", "chapter_number", "title", "summary")}
+    receipt = store.save_draft(novel.engine, novel.chapter, "字" * 2000, original,
+                               word_range={"min": 1800, "max": 2200})
+    assert receipt.word_count == 2000
+    assert store.load_chapter_check_state(novel.engine, novel.chapter)["word_range"] == {
+        "min": 1800, "max": 2200}

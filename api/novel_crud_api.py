@@ -193,6 +193,12 @@ def add_resource(resource: CrudResource):
                     key in changes and changes[key] != response_row(row, json_columns)[key]
                     for key in ("content", "chapter_number", "volume_id")):
                 connection.execute(delete(character_progress).where(character_progress.c.chapter_id == record_id))
+            if table_name == "novel_chapter" and any(
+                    key in changes and changes[key] != response_row(row, json_columns)[key]
+                    for key in ("content", "chapter_number", "volume_id", "title", "summary")):
+                old_state = response_row(row, json_columns).get("check_state") or {}
+                kept_range = old_state.get("word_range") if isinstance(old_state, dict) else None
+                changes["check_state"] = {"word_range": kept_range} if kept_range else None
             statement = update(relation).where(relation.c.id == record_id)
             connection.execute(statement.values(**storage_values(changes, json_columns)))
             return read_response(connection, get_row(connection, relation, record_id, lock=True), json_columns)

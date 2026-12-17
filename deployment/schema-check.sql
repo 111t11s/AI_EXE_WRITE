@@ -35,6 +35,7 @@
 --   novel_chapter.actual_summary              python -m db.migrate_chapter_actual_summary / deployment/chapter-actual-summary.sql
 --   novel_chapter 形态三列                     python -m db.migrate_chapter_plan_shape / deployment/chapter-plan-shape.sql
 --   novel_chapter.fact_conflicts               python -m db.migrate_chapter_fact_conflicts / deployment/chapter-fact-conflicts.sql
+--   novel_chapter.check_state                  python -m db.migrate_chapter_check_state / deployment/chapter-check-state.sql
 --   角色策略（主角模式/人物声音/关系状态/别名表）  python -m db.migrate_character_strategy / deployment/character-strategy.sql
 --   novel_project.author（TXT 导入的作者署名）       python -m db.migrate_project_author / deployment/project-author.sql
 --   novel_project.imported_from（导入来源标记）     python -m db.migrate_project_imported / deployment/project-imported.sql
@@ -182,6 +183,8 @@ SELECT 'app_account' AS t, 'is_admin' AS c
     SELECT 'novel_chapter' AS t, 'hook_strength' AS c
     UNION ALL
     SELECT 'novel_chapter' AS t, 'fact_conflicts' AS c
+    UNION ALL
+    SELECT 'novel_chapter' AS t, 'check_state' AS c
     UNION ALL
     SELECT 'app_creation_plan' AS t, 'stage' AS c
     UNION ALL
