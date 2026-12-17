@@ -49,6 +49,7 @@ from db import character_aliases as alias_db
 from db import character_templates as character_template_db
 from db import facts as facts_db
 from db import health_reports
+from db import misc_notes as misc_db
 from agents.writing_agents import compact_style_baseline
 from api.volume_budget import VolumeBudgetError, volume_budget as split_volume_budget
 from api.writing_schemas import (
