@@ -516,6 +516,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .chapter-paging .button{min-height:30px;padding:3px 9px;font-size:.76rem}
 @media(max-width:900px){.chapter-side{position:static;max-height:none}.chapter-main-head{position:static;top:auto}.chapter-main-body{overflow:visible}}
 
+/* 大纲页固定一屏：左栏分卷目录与右栏详情各自内部滚动，隐藏滚动条；阶段头不再覆盖正文 */
+.workspace:has(.outline-layout){display:flex;flex-direction:column;overflow:hidden;padding-bottom:14px;scrollbar-gutter:auto}
+.workspace:has(.outline-layout)>:not(#view){flex:none}
+.workspace:has(.outline-layout)>#view{flex:1;min-height:0;display:flex;flex-direction:column}
+.outline-layout{flex:1;min-height:0;align-items:stretch;overflow:hidden}
+.outline-layout>.chapter-side{position:static;max-height:none;min-height:0;overflow:hidden}
+.outline-layout>.chapter-side .chapter-list{overflow-y:auto;scrollbar-width:none}
+.outline-layout>.chapter-side .chapter-list::-webkit-scrollbar{display:none}
+.outline-layout>.chapter-main{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.outline-layout .chapter-main-head{position:static;top:auto;flex:none}
+.outline-layout .chapter-main-body{flex:1;min-height:0;overflow-y:auto;scrollbar-width:none}
+.outline-layout .chapter-main-body::-webkit-scrollbar{display:none}
+
 /* 章节所属分卷的跳转标签（2026-12-03） */
 .pill-button{border:1px solid var(--line);background:var(--soft);color:var(--green);cursor:pointer;font-weight:700;padding:3px 10px}
 .pill-button:hover{border-color:#c3d0da;background:#fff}
@@ -1441,8 +1454,8 @@ hr,.details details{border-color:var(--line)}
 .new-novel-detail-row{display:grid;gap:2px;padding:8px 0;border-bottom:1px solid #eee6d8}
 .new-novel-detail-row span{font-size:.7rem;color:#8a8378}
 .new-novel-detail-row strong{font-size:.85rem;font-weight:600;overflow-wrap:anywhere}
-.new-novel-budget{display:flex;flex-wrap:wrap;gap:6px;padding:10px;border:1px dashed #d8c9b3;border-radius:9px;background:#fbf7ee}
-.new-novel-budget .eyebrow{width:100%;margin:0}
+.new-novel-budget{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 9px;border:1px dashed #d8c9b3;border-radius:9px;background:#fbf7ee}
+.new-novel-budget .eyebrow{width:auto;margin:0;font-size:.68rem}
 
 .new-novel-done-card{display:grid;grid-template-columns:20px minmax(0,1fr);align-items:center;gap:7px;width:100%;text-align:left;border:1px solid #e2d9c8;border-radius:8px;background:#fdfaf3;padding:7px 8px;color:var(--ink);cursor:pointer}
 .new-novel-done-card:hover{border-color:#c9b99f;background:#fbf4e7}
@@ -1492,20 +1505,21 @@ hr,.details details{border-color:var(--line)}
 .template-picker-nodes .muted{margin:0;font-size:.72rem;line-height:1.45}
 @media(max-width:760px){.dialog.template-picker-dialog{width:calc(100% - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:16px}.template-picker-layout{grid-template-columns:1fr;overflow-y:auto}.template-picker-left,.template-picker-detail{min-height:240px}}
 
-.new-novel-chat{display:flex;flex:1;flex-direction:column;gap:6px;border:1px solid #e2d9c8;border-radius:10px;background:#fbf7ee;padding:8px;min-height:220px}
-.new-novel-chat-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.new-novel-chat{display:flex;flex:1;flex-direction:column;gap:4px;border:1px solid #e2d9c8;border-radius:10px;background:#fbf7ee;padding:8px;min-height:0;overflow:hidden}
+.new-novel-chat-head{display:flex;flex:none;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.new-novel-chat-title{display:flex;align-items:center;gap:6px;min-width:0}
 .new-novel-chat-head strong{font-size:.8rem}
 .new-novel-chat-head .muted{margin:0;font-size:.68rem}
-.new-novel-chat-messages{display:flex;flex:1;flex-direction:column;gap:5px;min-height:100px;max-height:none;overflow-y:auto;padding-right:3px;scrollbar-width:none}
+.new-novel-chat-messages{display:flex;flex:1;flex-direction:column;gap:5px;min-height:24px;max-height:none;overflow-y:auto;padding-right:3px;scrollbar-width:none}
 .new-novel-chat-messages::-webkit-scrollbar{display:none}
-.new-novel-chat-options{display:flex;flex-wrap:wrap;gap:6px;padding-top:2px}
+.new-novel-chat-options{flex:none;display:flex;flex-wrap:wrap;gap:6px;padding-top:2px}
 .new-novel-chat-options .button{min-height:30px;padding:4px 11px;font-size:.72rem}
 .new-novel-chat-message{max-width:88%;padding:7px 9px;border-radius:9px;background:#fffdf8;border:1px solid #e5dccb}
 .new-novel-chat-message.user{align-self:flex-end;background:#eef3e8;border-color:#d4dfc8}
 .new-novel-chat-message span{display:block;font-size:.62rem;color:#8a8378;margin-bottom:2px}
 .new-novel-chat-message .prose{margin:0;font-size:.76rem;line-height:1.55}
-.new-novel-chat-compose{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end}
-.new-novel-chat-compose textarea{width:100%;min-height:38px;max-height:120px;resize:vertical}
+.new-novel-chat-compose{flex:none;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;align-items:end}
+.new-novel-chat-compose textarea{width:100%;height:38px;min-height:38px;max-height:120px;resize:vertical}
 .new-novel-chat-compose .button{height:34px;min-height:34px;padding:5px 14px;font-size:.76rem}
 
 .character-kit-head{flex:none;display:flex;flex-direction:column;gap:9px;padding-bottom:11px;border-bottom:1px solid var(--line);margin-bottom:10px}
@@ -1553,18 +1567,19 @@ hr,.details details{border-color:var(--line)}
 .new-novel-stage-pick .muted{margin:0;font-size:.68rem;max-width:280px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:760px){.new-novel-stage-bar{align-items:flex-start;flex-direction:column}.new-novel-stage-pick{width:100%;justify-content:space-between}}
 
-.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack{display:flex;height:100%;flex:none;flex-direction:column;min-height:0}
-.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.new-novel-chat{flex:1;min-height:220px}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack{display:flex;height:100%;flex:none;flex-direction:column;min-height:0;gap:10px}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.new-novel-chat{flex:1;min-height:0}
 
-.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack{display:flex;flex:1;flex-direction:column;min-height:0}
-.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack>.new-novel-chat{flex:1;min-height:220px}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack{display:flex;flex:1;flex-direction:column;min-height:0;gap:10px}
+.new-novel-grid > .panel:nth-child(2) .new-novel-scroll>.stack>.stack>.new-novel-chat{flex:1;min-height:0}
 
-.new-novel-chat-summary{display:grid;gap:4px;border:1px solid #cfdcc7;border-left:3px solid #4f7a5b;border-radius:8px;background:#f1f6ec;padding:8px 10px;max-height:150px;overflow-y:auto}
-.new-novel-chat-summary strong{font-size:.72rem;color:#31513a}
-.new-novel-chat-summary .prose{margin:0;font-size:.72rem;line-height:1.5}
-.new-novel-chat-summary .muted{margin:0;font-size:.68rem}
 .new-novel-chat-head .actions{flex:none}
 .new-novel-chat-head .button{min-height:30px;padding:4px 10px;font-size:.7rem}
+
+.new-novel-done-list{display:grid;gap:6px;min-width:0}
+.new-novel-inline-control{display:flex;flex:none;align-items:center;gap:10px;min-width:0}
+.new-novel-inline-control .new-novel-label{flex:none}
+.new-novel-inline-control select{flex:0 1 240px;min-width:170px;height:34px;padding:4px 10px}
 
 .novel-draft-list{display:grid;gap:8px;max-height:56vh;overflow-y:auto;padding:2px}
 .novel-draft-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid #e2d9c8;border-radius:10px;background:#fdfaf3}

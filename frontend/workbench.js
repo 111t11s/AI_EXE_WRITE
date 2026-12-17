@@ -1644,7 +1644,7 @@ function renderTaskResult(job, result) {
     let message = '生成结果已保存，可打开小说查看。';
     if (job.kind === 'worldbuilding') message = result.persistence?.error ? `生成完成但保存未完整：${result.persistence.error}` :
       result.persistence?.character_ids?.length >= 2 ?
-        '世界观、势力与男女主已保存。下一步：生成第一卷大纲。' : '生成已完成，请核对项目与角色的保存状态。';
+        '世界观、势力与男女主已保存。下一步：到创作工作台生成大纲。' : '生成已完成，请核对项目与角色的保存状态。';
     if (job.kind === 'outline') {
       message = `大纲 v${result.version_no} 已保存，共 ${result.volume_ids.length} 卷。`;
       if (result.brief_check?.failed) message += ' 有未满足规划简报的项，见下方对照。';
@@ -1694,7 +1694,6 @@ function renderTaskResult(job, result) {
   if (job.kind === 'consistency_stage') {
     content.push(muted('这是父任务的分阶段子任务，不单独生成最终报告；请返回父任务查看汇总结果。'));
   } else if (projectId) {
-    const worldReady = job.kind === 'worldbuilding' && result.persistence?.character_ids?.length >= 2;
     content.push(actions(button('打开小说查看结果', async () => {
     const requestingAccount = account;
     stopProgress();
@@ -1733,14 +1732,7 @@ function renderTaskResult(job, result) {
       await loadChapters(0, result.chapters?.[0]?.chapter_id || job.resource_id);
     }
     render();
-  }, 'primary'),
-  worldReady ? button('生成第一卷大纲', () => {
-    stopProgress();
-    void openProject(projectId, {preserveView: true, tab: 'outline'}).then(() => {
-      if (state.project?.id === projectId && !state.projectError) return outlineDialog();
-      return null;
-    });
-  }, 'secondary') : null));
+  }, 'primary')));
   }
   // 结构化任务正文不展示，但思考过程值得回看：有就折叠展示，没有就说明原因并给重试入口。
   const thinkingText = String(job?.thinking || '').trim();
@@ -6979,15 +6971,13 @@ function workshopView() {
 }
 
 function outlineView() {
-  const create = mutationButton('生成新一卷大纲', outlineDialog, 'primary', state.busy || state.worlds.length !== 1);
-  const plan = mutationButton(state.outlines.length ? '规划下一卷' : '规划第一卷', outlinePlanDialog, 'secondary',
-    state.busy || state.worlds.length !== 1);
   if (!state.outlines.length) return empty('还没有大纲', state.worlds.length === 1 ?
-    '可以直接生成第一卷大纲，也可以先走「规划第一卷」（方向/骨架/简报）。' : '需要先为项目设置唯一的当前世界观。',
-  actions(plan, button('创作工作台', openWorkshop, 'secondary', state.busy), create));
+    '大纲统一在创作工作台生成，请完成设定与剧情分配后继续。' : '需要先为项目设置唯一的当前世界观。',
+  actions(button('去创作工作台', openWorkshop, 'primary', state.busy)));
   if (state.outlineError) return empty('分卷读取失败', state.outlineError, button('重试', () => loadOutline(state.outline?.id)));
   if (!state.volumes) return empty('正在读取分卷', '请稍候。');
-  if (!state.volumes.length) return empty('还没有分卷', '可生成新一卷大纲。', create);
+  if (!state.volumes.length) return empty('还没有分卷', '请到创作工作台生成大纲。',
+    actions(button('去创作工作台', openWorkshop, 'primary', state.busy)));
   const list = element('div', {class: 'chapter-list'}, ...state.volumes.map(volume =>
     element('button', {type: 'button', class: 'chapter-list-item',
       'aria-current': String(volume.id === state.volume?.id),
@@ -6999,9 +6989,9 @@ function outlineView() {
   const side = element('section', {class: 'panel chapter-side'},
     element('header', {class: 'panel-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '分卷目录'), element('h2', {}, `${state.volumes.length} 卷`)),
-      actions(plan, button('创作工作台', openWorkshop, 'secondary', state.busy), button('规划质量', openOutlineMetrics, 'secondary'), create)),
+      actions(button('创作工作台', openWorkshop, 'secondary', state.busy), button('规划质量', openOutlineMetrics, 'secondary'))),
     list);
-  return element('div', {class: 'chapter-layout'}, side, outlineVolumePane());
+  return element('div', {class: 'chapter-layout outline-layout'}, side, outlineVolumePane());
 }
 
 async function loadChapters(offset = 0, selectedId = state.chapterId) {
@@ -10106,21 +10096,21 @@ function newNovelChatBlock(key, label) {
   const messages = newNovelChat[key];
   const hasUser = messages.some(message => message.role === 'user');
   const summary = newNovelStageSummaries[key];
-  const input = element('textarea', {rows: 2, maxlength: 2000, value: newNovelChatDraft,
+  const input = element('textarea', {rows: 1, maxlength: 2000, value: newNovelChatDraft,
     placeholder: '继续补充或追问；确认一轮后生成构造'});
   input.addEventListener('input', () => { newNovelChatDraft = input.value; });
   const send = button(newNovelChatBusy ? '正在回复…' : '发送', sendNewNovelStageChat, 'primary', newNovelChatBusy);
-  const options = newNovelChatBusy ? [] : newNovelChatOptions(key);
+  const options = newNovelChatBusy || summary ? [] : newNovelChatOptions(key);
   return element('div', {class: 'new-novel-chat'},
     element('div', {class: 'new-novel-chat-head'},
-      element('div', {}, element('strong', {}, `${label} · 确认对话`),
-        muted(hasUser ? '可以继续追问，或确认生成构造。' : '先和助手确认一轮，再生成构造。')),
-      actions(button(summary ? '重新生成构造' : '确认并生成构造',
-        () => void confirmNewNovelStage(), 'primary', !hasUser || newNovelChatBusy || newNovelSummaryBusy))),
-    summary ? element('div', {class: 'new-novel-chat-summary'},
-      element('strong', {}, '已生成阶段构造'),
-      prose(summary.summary),
-      ...(summary.key_points || []).map(point => muted(`· ${point}`))) : null,
+      element('div', {},
+        element('div', {class: 'new-novel-chat-title'},
+          element('strong', {}, `${label} · 确认对话`),
+          summary ? element('span', {class: 'pill'}, '已生成') : null),
+        summary ? null : muted(hasUser ? '可以继续追问，或确认生成构造。' : '先和助手确认一轮，再生成构造。')),
+      actions(summary ? button('查看详情', () => openNewNovelStageDetail(newNovelStage), 'secondary') : null,
+        button(summary ? '重新生成构造' : '确认并生成构造',
+          () => void confirmNewNovelStage(), 'primary', !hasUser || newNovelChatBusy || newNovelSummaryBusy))),
     element('div', {class: 'new-novel-chat-messages'},
       ...messages.map(message => element('div', {class: `new-novel-chat-message ${message.role}`},
         element('span', {}, message.role === 'user' ? '你' : '创作助手'), prose(message.content)))),
@@ -10284,7 +10274,8 @@ function newNovelView() {
     if (newNovelStage === 3) {
       return stack(
         newNovelStageBar(3, '角色构造', newNovelTemplateButton('character', '角色模板')),
-        newNovelField('主角结构', characterMode),
+        element('div', {class: 'new-novel-inline-control'},
+          element('span', {class: 'new-novel-label'}, '主角结构'), characterMode),
         newNovelChatBlock('character', '角色构造'),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
@@ -10294,14 +10285,13 @@ function newNovelView() {
     }
     if (newNovelStage === 4) {
       return stack(
-        muted('大纲在创建后按世界观、角色与剧情分配生成；这里先确认分卷预算和策略。'),
         element('div', {class: 'new-novel-two'},
           newNovelField('大纲策略', outlineMode),
           newNovelField('分卷比例', ratio)),
         element('div', {class: 'new-novel-budget'},
-          element('p', {class: 'eyebrow'}, '按当前比例预估'),
+          element('p', {class: 'eyebrow'}, '分卷预算'),
           ...budgets.map(item => pill(`第 ${item.number} 卷 ${item.words.toLocaleString()} 字`))),
-        newNovelField('大纲补充要求', areaInput('outlineNotes', '例如：第一卷必须在 30 万字内完成第一次大转折', 4)),
+        newNovelField('大纲补充要求', areaInput('outlineNotes', '例如：第一卷必须在 30 万字内完成第一次大转折', 2)),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(3), 'secondary')),
           button('下一步：剧情拆分', () => newNovelGoStage(5), 'primary')));
@@ -10332,7 +10322,7 @@ function newNovelView() {
   )));
 
   const center = panel('工作空间', element('div', {class: 'new-novel-scroll'}, stack(
-    [2, 3, 5].includes(newNovelStage) ? null : element('div', {class: 'new-novel-stage-title'},
+    newNovelStage !== 1 ? null : element('div', {class: 'new-novel-stage-title'},
       element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 5`),
       element('h3', {}, NEW_NOVEL_STAGES.find(([id]) => id === newNovelStage)?.[1])),
     stageWorkspace()
@@ -10340,12 +10330,13 @@ function newNovelView() {
 
   const completedStages = NEW_NOVEL_STAGES.filter(([id]) => stageDone(id));
   const right = panel('已完成阶段', element('div', {class: 'new-novel-scroll'}, stack(
-    muted(completedStages.length ? '点击阶段卡片，用弹窗查看该阶段确认的详情。' : '还没有已完成的阶段。完成当前阶段后，这里会出现阶段卡片。'),
-    ...completedStages.map(([id, title, desc]) => element('button', {type: 'button', class: 'new-novel-done-card',
-      click: () => openNewNovelStageDetail(id)},
-      element('span', {class: 'new-novel-done-check'}, '✓'),
-      element('span', {class: 'new-novel-done-copy'}, element('strong', {}, title), muted(desc)),
-      element('span', {class: 'new-novel-done-arrow'}, '›')))
+    muted(completedStages.length ? '点击卡片查看阶段详情。' : '还没有已完成的阶段。完成当前阶段后，这里会出现阶段卡片。'),
+    element('div', {class: 'new-novel-done-list'},
+      ...completedStages.map(([id, title, desc]) => element('button', {type: 'button', class: 'new-novel-done-card',
+        click: () => openNewNovelStageDetail(id)},
+        element('span', {class: 'new-novel-done-check'}, '✓'),
+        element('span', {class: 'new-novel-done-copy'}, element('strong', {}, title), muted(desc)),
+        element('span', {class: 'new-novel-done-arrow'}, '›'))))
   )));
 
   return element('div', {class: 'new-novel-page'},
