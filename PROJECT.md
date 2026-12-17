@@ -592,7 +592,7 @@ description: <中文一句话>
   - 任务中心 → 全部任务 + 各分类，计数来自 `state.taskMeta.counts.category`；顶部的种类/生成状态/日期三项筛选在同一行，条件收进下拉浮层，种类与状态可多选（`state.taskCategoryFilter` / `state.taskStatusFilter` 两个 Set，空集 = 全部），日期为预设单选（`state.taskDatePreset`：今天/昨天/近 7 天/近 30 天/全部/自定义）。
   - 审批中心 → 待审批（带总数）。
   - 项目书架 → 子菜单区隐藏，改用左栏的 `#library-block`（书架标题 + 回收站 + 刷新 + 小说列表）；打开作品时 `#library-block` 也隐藏，只显示 `#project-navigation`，两块的显示由 `renderSectionMenu()` 切换（项目页以 `state.project` 为判断，不能用 `state.screen === 'project'`，书架页也复用该 screen 值）。
-- **作品页左侧导航**（`renderProjectNavigation`）：左栏固定 216px，项目切换器直接显示当前作品（去掉重复的「当前作品 / 切换作品」两行固定文案）；8 个页面入口只保留图标 + 标题（说明保留在 `title` 悬浮提示，不再渲染 `small` 文案），全书体检/AI 消痕补齐图标；「公共书架」与「＋ 创作工作台」合并为一行紧凑按钮。1528×694 视口下左栏全部内容一屏显示（实测 rail scrollHeight/clientHeight=694，8 个入口完整可见，无可见滚动条），主工作区宽度由 256px 左栏时的 1272px 增加到 1312px。
+- **作品页左侧导航**（`renderProjectNavigation`）：左栏固定 216px，项目切换器直接显示当前作品（去掉重复的「当前作品 / 切换作品」两行固定文案）；8 个页面入口只保留图标 + 标题（说明保留在 `title` 悬浮提示，不再渲染 `small` 文案），全书体检/AI 消痕补齐图标；「公共书架」与「＋ 创作工作台」合并为一行紧凑按钮。1528×694 视口下左栏全部内容一屏显示（实测 rail scrollHeight/clientHeight=694，8 个入口完整可见，无可见滚动条），主工作区宽度由 256px 左栏时的 1272px 增加到 1312px。8 个入口均可正常切换；伏笔档案/杂记的下拉兜底常量 `foreshadowStatusFallback`、`foreshadowCategoryFallback`、`miscTypeFallback` 已在 `workbench.js` 补齐，首帧不再因 ReferenceError 停在上一页；全书体检/AI 消痕的顶栏标题补齐为对应页面名。
 - **书架页**：`state.project` 为空时主区渲染 `libraryView()`（书名卡片网格 + 创作工作台/回收站/刷新），点顶部「项目书架」调用 `openLibrary()` 清空当前作品回到该页；打开作品后主区换成 `hero + xxxView()`。
 - 新增栏目要同时改三处：`topNavSections`、`activeSection()`、`renderSectionMenu()`；菜单渲染挂在 `renderJobSummary()` 里，因此 `render()` 一定会刷新它。
 - **顶栏吸顶**：`.topnav{position:sticky;top:0}` + 不透明背景，内容滚动时从其下方穿过（移动端 620px 以下改回 static）。

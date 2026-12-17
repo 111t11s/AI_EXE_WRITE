@@ -2710,6 +2710,20 @@ async function loadMisc(page = 1) {
   }
 }
 
+// 故事档案首次加载前的下拉选项兜底，与 api/story_notes_api.py 保持一致。
+const foreshadowStatusFallback = {
+  planned: '待预埋', planted: '已预埋', consumed: '已消费', abandoned: '已废弃',
+};
+const foreshadowCategoryFallback = {
+  identity: '身份秘密', treasure: '秘宝奇物', event: '事件真相', relationship: '关系伏笔',
+  ability: '能力来历', world: '世界规则', prophecy: '预言征兆', debt: '人情仇恨',
+  location: '地点秘密', other: '其他',
+};
+const miscTypeFallback = {
+  event: '关键事件', item: '独特物品', beast: '灵兽', passerby: '路人角色',
+  technique: '功法技能', location: '地点场所', custom: '其他',
+};
+
 function storyDetail(title, body) {
   openAction({
     title, description: '', submit: '关闭', fields: [],
@@ -3264,7 +3278,7 @@ function render() {
   $('workspace').classList.toggle('task-workspace', taskScreen);
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
-  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', foreshadows: '伏笔档案', misc: '杂记'};
+  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'new-novel' ? '新建小说' : state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
