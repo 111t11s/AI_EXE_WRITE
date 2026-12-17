@@ -3272,7 +3272,44 @@ function styleBaselineDialog() {
   });
 }
 
+let renderedWorkspaceKey = '';
+let pendingWorkspaceScroll = null;
+
 function render() {
+  const workspace = $('workspace');
+  const scrollKey = state.screen === 'project' && state.project
+    ? `${state.project.id}:${state.tab || ''}` : '';
+  const currentTop = workspace ? workspace.scrollTop : 0;
+  const samePage = scrollKey && scrollKey === renderedWorkspaceKey;
+  const restoreTarget = samePage ? (pendingWorkspaceScroll ?? currentTop) : null;
+  const chapterListTop = samePage
+    ? (document.querySelector('.chapter-list')?.scrollTop ?? null) : null;
+  renderView();
+  if (!workspace || !scrollKey) {
+    renderedWorkspaceKey = '';
+    pendingWorkspaceScroll = null;
+    return;
+  }
+  const nextKey = `${state.project?.id || ''}:${state.tab || ''}`;
+  if (nextKey === scrollKey) {
+    const max = Math.max(0, workspace.scrollHeight - workspace.clientHeight);
+    const wanted = restoreTarget ?? 0;
+    workspace.scrollTop = Math.min(wanted, max);
+    pendingWorkspaceScroll = wanted > max ? wanted : null;
+    if (chapterListTop != null) {
+      const list = document.querySelector('.chapter-list');
+      if (list) {
+        const listMax = Math.max(0, list.scrollHeight - list.clientHeight);
+        list.scrollTop = Math.min(chapterListTop, listMax);
+      }
+    }
+  } else {
+    pendingWorkspaceScroll = null;
+  }
+  renderedWorkspaceKey = nextKey;
+}
+
+function renderView() {
   const taskScreen = ['tasks', 'approvals'].includes(state.screen);
   renderProjectNavigation();
   $('workspace').classList.toggle('task-workspace', taskScreen);

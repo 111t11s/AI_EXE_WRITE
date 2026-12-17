@@ -1732,3 +1732,11 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
   .workspace:has(.workshop) .workshop{flex:1;min-height:0;width:100%;overflow-y:auto;scrollbar-width:none}
   .workspace:has(.workshop) .workshop::-webkit-scrollbar{display:none}
 }
+
+/* 工作区滚动保持可用但隐藏滚动条；页面固定一屏，不再出现浏览器滚动条 */
+.workspace{scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto}
+.workspace::-webkit-scrollbar{display:none;width:0;height:0}
+
+/* 正文章节侧栏也隐藏滚动条，避免项目页出现浏览器滚动条 */
+.chapter-list{scrollbar-width:none;-ms-overflow-style:none}
+.chapter-list::-webkit-scrollbar{display:none}
