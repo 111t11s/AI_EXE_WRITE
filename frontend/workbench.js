@@ -488,8 +488,9 @@ function renderSectionMenu() {
   const section = activeSection();
   const onShelf = section === 'library';
   // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
+  // 项目打开时左栏只显示作品菜单，不再把书架块挤在底部。
   nav.hidden = onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section);
-  $('library-block').hidden = !onShelf;
+  $('library-block').hidden = !onShelf || Boolean(state.project);
   if (onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section)) {
     nav.replaceChildren();
     return;
@@ -3036,30 +3037,33 @@ const projectPages = [
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
 ];
+const projectPageIcons = {
+  overview: '⌂', characters: '◉', workshop: '◇', chapters: '✎', health: '✚',
+  humanize: '✦', foreshadows: '⚑', misc: '✧', outline: '▤', consistency: '✓',
+};
 
 function renderProjectNavigation() {
   const nav = $('project-navigation');
   const visible = Boolean(state.project && state.screen === 'project');
   nav.hidden = !visible;
   if (!visible) return;
-  const switcher = element('label', {class: 'project-switcher-label'}, '切换作品',
-    element('select', {class: 'project-switcher', 'aria-label': '切换当前作品',
-      disabled: state.busy || state.projectLoading || state.projects.length < 2,
-      change: event => {
-        const project = state.projects.find(item => String(item.id) === event.target.value);
-        if (project && project.id !== state.project?.id) void openProject(project.id);
-      }},
+  const switcher = element('select', {class: 'project-switcher', 'aria-label': '切换当前作品',
+    title: '切换作品',
+    disabled: state.busy || state.projectLoading || state.projects.length < 2,
+    change: event => {
+      const project = state.projects.find(item => String(item.id) === event.target.value);
+      if (project && project.id !== state.project?.id) void openProject(project.id);
+    }},
     ...state.projects.map(project => element('option', {value: project.id,
       selected: String(project.id) === String(state.project.id)},
-    `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`))));
-  nav.replaceChildren(element('p', {class: 'project-navigation-label'}, '当前作品'),
-    switcher,
+    `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`)));
+  nav.replaceChildren(switcher,
     ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'health', 'humanize'].includes(page))).map(([page, title, description]) =>
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
-        ({overview: '⌂', workshop: '◇', characters: '◉', outline: '▤', chapters: '✎', consistency: '✓', foreshadows: '⚑', misc: '✧'})[page]),
-      element('span', {class: 'project-page-copy'}, element('strong', {}, title), element('small', {}, description)))));
+        projectPageIcons[page] || '·'),
+      element('span', {class: 'project-page-copy'}, element('strong', {}, title)))));
 }
 
 async function togglePublication() {

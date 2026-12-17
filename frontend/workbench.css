@@ -84,9 +84,12 @@ body{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset
   --studio-shadow:0 8px 28px #2820440a;
 }
 body{background:var(--paper);color:var(--ink)}
-.shell{grid-template-columns:256px minmax(0,1fr)}
-.rail{padding:24px 16px 18px;gap:16px;border-right:1px solid #ffffff0c;box-shadow:8px 0 30px #20282e0a}
-.brand{padding:0 8px 5px}
+.shell{grid-template-columns:216px minmax(0,1fr)}
+.rail{padding:16px 12px 12px;gap:8px;border-right:1px solid #ffffff0c;box-shadow:8px 0 30px #20282e0a}
+.brand{padding:0 6px 2px}
+.rail-actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:6px}
+.rail-actions .button{min-height:34px;padding:4px 7px;font-size:.7rem;white-space:nowrap}
+.rail-actions .button.secondary{justify-content:center}
 .brand-mark{border-color:#6e8799;background:linear-gradient(145deg,#7652e8,#2f4a62);color:white;box-shadow:0 5px 16px #3d5a7340}
 .brand strong{letter-spacing:.12em}
 .rail .button.secondary{background:#ffffff08;border-color:#ffffff14;color:#e7e4ef;justify-content:flex-start}
@@ -156,20 +159,20 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(prefers-reduced-motion:reduce){.button{transition:none}.button:hover:enabled{transform:none}}
 
 /* 项目功能进入独立工作页，侧栏保留固定入口。 */
-.project-navigation{display:grid;gap:4px;padding:12px 0;border-top:1px solid #ffffff1b;border-bottom:1px solid #ffffff1b}
+.project-navigation{display:grid;gap:2px;padding:8px 0;border-top:1px solid #ffffff1b;border-bottom:1px solid #ffffff1b}
 .project-navigation-label{padding:0 9px 5px;color:#aaa6b9;font-size:.7rem;font-weight:700;letter-spacing:.1em}
 .project-switcher-label{display:grid;gap:6px;padding:0 8px 6px;color:#b8b3c5;font-size:.7rem;font-weight:650}
-.project-switcher{width:100%;min-height:38px;padding:7px 30px 7px 10px;border:1px solid #ffffff20;border-radius:8px;background:#ffffff0b;color:#f3f6f8;font-size:.79rem;line-height:1.35;text-overflow:ellipsis}
+.project-switcher{width:100%;min-height:32px;padding:5px 26px 5px 8px;border:1px solid #ffffff20;border-radius:8px;background:#ffffff0b;color:#f3f6f8;font-size:.74rem;line-height:1.3;text-overflow:ellipsis}
 .project-switcher:disabled{cursor:not-allowed;opacity:.7}
 .project-switcher option{background:#22212b;color:#f3f6f8}
 @media(max-width:620px){.project-switcher-label{grid-column:1/-1}}
-.project-page-link{display:flex;align-items:center;gap:10px;width:100%;min-height:46px;padding:7px 9px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--rail-text);text-align:left}
+.project-page-link{display:flex;align-items:center;gap:8px;width:100%;min-height:38px;padding:5px 8px;border:1px solid transparent;border-radius:9px;background:transparent;color:var(--rail-text);text-align:left}
 .project-page-link:hover:enabled{background:#ffffff0c}
 .project-page-link[aria-current=page]{background:#3d5a7320;border-color:#8064df54;color:#fff}
-.project-page-icon{display:grid;place-items:center;flex:none;width:30px;height:30px;border-radius:8px;background:#ffffff0d;color:#c9b9ff;font-size:1rem}
+.project-page-icon{display:grid;place-items:center;flex:none;width:28px;height:28px;border-radius:7px;background:#ffffff0d;color:#c9b9ff;font-size:.95rem}
 .project-page-link[aria-current=page] .project-page-icon{background:#3d5a73;color:white}
 .project-page-copy{display:grid;gap:2px;min-width:0}
-.project-page-copy strong{font-size:.81rem;font-weight:650}
+.project-page-copy strong{font-size:.8rem;font-weight:650}
 .project-page-copy small{overflow:hidden;color:#b2afbf;font-size:.66rem;text-overflow:ellipsis;white-space:nowrap}
 .projects{flex:1 1 auto}
 .project-hero.compact{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 18px;min-height:0;padding:17px 22px;border-radius:14px}
@@ -575,7 +578,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:900px){.batch-chapter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
 /* 深度思考开关（侧栏模型下拉下方） */
-.rail-thinking{display:flex;align-items:center;gap:7px;margin:2px 0 6px;padding:6px 9px;border:1px solid #ffffff22;border-radius:8px;background:#ffffff0d;color:#d6e0d3;font-size:.76rem;cursor:pointer;user-select:none}
+.rail-thinking{display:flex;align-items:center;gap:7px;margin:0;padding:3px 8px;min-height:30px;border:1px solid #ffffff22;border-radius:8px;background:#ffffff0d;color:#d6e0d3;font-size:.72rem;cursor:pointer;user-select:none}
 .rail-thinking input{width:15px;height:15px;margin:0;accent-color:#7aa06f;cursor:pointer}
 .rail-thinking:hover{background:#ffffff14}
 
