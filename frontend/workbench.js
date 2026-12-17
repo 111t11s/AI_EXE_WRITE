@@ -22,7 +22,7 @@ const savedHumanizeThreshold = () => {
 };
 const pageSize = 15;
 // 正文创作的章节栏每页条数；比通用列表更小，便于配合“第 N / M 页”跳转。
-const chapterPageSize = 10;
+const chapterPageSize = 3;
 // 任务中心默认按「当天」筛选；用本地日期算 UTC 区间，后端按创建时间过滤。
 function localDateString(date) {
   const pad = value => String(value).padStart(2, '0');
@@ -54,8 +54,9 @@ function taskDateWindow() {
 }
 const initialState = () => ({projects: [], project: null, libraryOwner: 'all', worlds: [], outlines: [], tab: 'overview',
   outline: null, volumes: null, volume: null, volumeChapters: null, beats: null, page: null, chapter: null, chapterId: null,
+  overviewPage: 1, chapterReadPage: 1,
   characters: null, characterProfiles: null, characterProgress: null, factions: null, characterRelationships: null,
-  characterError: null, characterLoading: false, characterOutlineId: null,
+  characterError: null, characterLoading: false, characterOutlineId: null, characterPage: 1,
   consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
   volumeIndex: null, consistencyReport: null,
   entityReviews: null, entityReviewsLoading: false, entityCharacters: [], entityFactions: [],
@@ -74,7 +75,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   workshopTemplateSaving: false,
   creationFactions: [], creationCharacters: [],
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
-  facts: [], factsError: '',
+  foreshadowPane: 'foreshadows', factsPage: 1, facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
   trash: null, trashLoading: false, trashError: null,
@@ -89,10 +90,10 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   taskDatePreset: 'today', taskDate: localDateString(new Date()), openTaskFilter: null,
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
-  healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(),
+  healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(), healthPage: 1,
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
-  humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true,
+  humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true, humanizePage: 1,
   lastTask: null,
   preferences: null, healthSnapshots: [], healthDiff: null,
   busy: false, screen: 'project', reviews: new Map()});
@@ -2124,7 +2125,7 @@ async function allRows(path, filters = {}) {
   return items;
 }
 
-function notify(text = '', kind = '', duration = 0) {
+function notify(text = '', kind = '', duration = 3000) {
   if (text && kind === 'error') duration = 3000;
   const node = $('notice');
   if (noticeTimer) { clearTimeout(noticeTimer); noticeTimer = null; }
@@ -2686,7 +2687,7 @@ async function loadForeshadows(page = 1) {
   render();
   try {
     state.foreshadowPage = await api(`/writing/projects/${state.project.id}/foreshadows`, {filters: {
-      page, page_size: 8, status: state.foreshadowStatus, category: state.foreshadowCategory}});
+      page, page_size: 5, status: state.foreshadowStatus, category: state.foreshadowCategory}});
   } catch (error) {
     notify(`伏笔读取失败：${error.message}`, 'error');
   } finally {
@@ -2701,7 +2702,7 @@ async function loadMisc(page = 1) {
   render();
   try {
     state.miscPage = await api(`/writing/projects/${state.project.id}/misc-notes`, {filters: {
-      page, page_size: 8, note_type: state.miscType}});
+      page, page_size: 5, note_type: state.miscType}});
   } catch (error) {
     notify(`杂记读取失败：${error.message}`, 'error');
   } finally {
@@ -2743,7 +2744,22 @@ function storyPaging(page, reload) {
     button('下一页', () => reload(page.page + 1), 'secondary', !page.has_more));
 }
 
+function localPaging(pageNo, totalPages, change) {
+  if (totalPages <= 1) return null;
+  return element('div', {class: 'actions local-paging'},
+    button('上一页', () => change(Math.max(1, pageNo - 1)), 'secondary', pageNo <= 1),
+    element('span', {class: 'muted'}, `第 ${pageNo} / ${totalPages} 页`),
+    button('下一页', () => change(Math.min(totalPages, pageNo + 1)), 'secondary', pageNo >= totalPages));
+}
+
 function foreshadowView() {
+  const pane = state.foreshadowPane === 'facts' ? 'facts' : 'foreshadows';
+  const tabs = element('div', {class: 'story-pane-tabs'},
+    button('伏笔档案', () => { state.foreshadowPane = 'foreshadows'; render(); },
+      pane === 'foreshadows' ? 'primary' : 'secondary'),
+    button('设定与事实词典', () => { state.foreshadowPane = 'facts'; render(); },
+      pane === 'facts' ? 'primary' : 'secondary'));
+  if (pane === 'facts') return stack(tabs, factsView());
   const page = state.foreshadowPage;
   const statuses = page?.statuses || foreshadowStatusFallback;
   const categories = page?.categories || foreshadowCategoryFallback;
@@ -2778,6 +2794,7 @@ function foreshadowView() {
   const list = rows.length ? element('div', {class: 'story-list'}, ...rows) :
     empty('还没有伏笔', state.foreshadowLoading ? '正在读取…' : '章节规划会自动写入伏笔，也可以手工新增。');
   return stack(
+    tabs,
     element('section', {class: 'story-toolbar'},
       element('div', {class: 'story-toolbar-copy'}, element('strong', {}, '伏笔档案'),
         muted('预埋、消费与来源章节；长内容点开查看')),
@@ -2786,9 +2803,8 @@ function foreshadowView() {
         element('label', {class: 'control'}, '类别', category),
         button('新增伏笔', foreshadowCreateDialog, 'primary'),
         button('刷新', () => loadForeshadows(page?.page || 1), 'secondary', state.foreshadowLoading)),
-      page ? storyPaging(page, loadForeshadows) : null),
-    list,
-    factsView());
+    page ? storyPaging(page, loadForeshadows) : null),
+    list);
 }
 
 async function loadFacts() {
@@ -2805,7 +2821,10 @@ async function loadFacts() {
 
 function factsView() {
   const facts = state.facts || [];
-  const rows = facts.map(fact => element('div', {class: 'story-row'},
+  const pageSize = 3;
+  const totalPages = Math.max(1, Math.ceil(facts.length / pageSize));
+  const pageNo = Math.min(Math.max(1, Number(state.factsPage) || 1), totalPages);
+  const rows = facts.slice((pageNo - 1) * pageSize, pageNo * pageSize).map(fact => element('div', {class: 'story-row'},
     element('div', {class: 'story-main'}, element('strong', {}, fact.name),
       element('div', {class: 'story-tags'},
         pill(factCategoryNames[fact.category] || fact.category),
@@ -2815,7 +2834,8 @@ function factsView() {
       fact.truth ? muted(`真相：${fact.truth}`) : null),
     button('删除', () => deleteFact(fact), 'danger')));
   return panel('设定与事实词典',
-    rows.length ? element('div', {class: 'story-list'}, ...rows)
+    rows.length ? stack(element('div', {class: 'story-list'}, ...rows),
+      localPaging(pageNo, totalPages, page => { state.factsPage = page; render(); }))
       : empty('还没有登记事实', state.factsError ? `读取失败：${state.factsError}` : '生成正文后，事后摘要会把年龄、时间线、金额、物品归属等硬事实自动登记到这里。'),
     '跨章节不能改口的数字与归属；写正文时会注入，避免现场编数字。',
     button('刷新', loadFacts, 'secondary'));
@@ -2970,13 +2990,16 @@ async function openProject(projectId, options = {}) {
     tab: preserveView ? (options.tab || 'overview') : 'overview', outline: null, volumes: null, volume: null, beats: null, page: null,
     chapter: null, chapterId: preserveView ? options.chapterId ?? null : null, chapterLoading: false, chapterListError: null, outlineError: null,
     volumeError: null, projectLoading: true, projectError: null, projectStats: null,
-    characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false, characterOutlineId: preserveView ? options.characterOutlineId ?? null : null,
+    characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false,
+    characterOutlineId: preserveView ? options.characterOutlineId ?? null : null, characterPage: 1,
     consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
-    volumeIndex: null, consistencyReport: null,
-    healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false,
+    volumeIndex: null, consistencyReport: null, overviewPage: 1, chapterReadPage: 1,
+    healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false, healthPage: 1,
     healthSelected: new Set(), healthIgnored: new Set(),
     healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
-    humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeOnlyAbove: true});
+    foreshadowPane: 'foreshadows', factsPage: 1,
+    humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeOnlyAbove: true, humanizePage: 1,
+    chapterReadPage: 1});
   notify();
   renderLibrary();
   render();
@@ -3206,10 +3229,14 @@ function overview() {
     element('ol', {class: 'steps'}, steps.map(([name, hint], index) => element('li', {},
       element('span', {class: 'step-number'}, String(index + 1)),
       element('div', {}, element('strong', {}, name), element('p', {}, hint))))),
-    button(state.outlines.length ? '查看大纲 →' : '开始规划大纲 →', () => activate('outline'), 'primary',
+    button(state.outlines.length ? '查看大纲 →' : '去创作工作台生成大纲 →',
+      () => state.outlines.length ? void activate('outline') : void openWorkshop(), 'primary',
       !world && !state.outlines.length)));
-  return element('div', {class: 'layout overview-layout'},
-    stack(statsPanel, parameters, preferencesPanel()), routePanel);
+  const page = Math.min(3, Math.max(1, Number(state.overviewPage) || 1));
+  const change = next => { state.overviewPage = next; render(); };
+  if (page === 1) return stack(statsPanel, localPaging(1, 3, change));
+  if (page === 2) return stack(parameters, preferencesPanel(), localPaging(2, 3, change));
+  return stack(element('div', {class: 'overview-route'}, routePanel), localPaging(3, 3, change));
 }
 
 function renderToplineAction() {
@@ -3313,6 +3340,7 @@ function renderView() {
   const taskScreen = ['tasks', 'approvals'].includes(state.screen);
   renderProjectNavigation();
   $('workspace').classList.toggle('task-workspace', taskScreen);
+  $('workspace').classList.toggle('project-workspace', state.screen === 'project' && Boolean(state.project));
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen;
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
@@ -3400,11 +3428,13 @@ function renderView() {
   else if (state.tab === 'foreshadows') content = foreshadowView();
   else if (state.tab === 'misc') content = miscView();
   else content = overview();
-  view.replaceChildren(...[state.tab === 'overview' ? hero(state.project, false) : null, content].filter(Boolean));
+  view.replaceChildren(...[state.tab === 'overview' && (Number(state.overviewPage) || 1) === 1
+    ? hero(state.project, false) : null, content].filter(Boolean));
 }
 
 async function activate(tab) {
   if (tab === 'workshop') { await openWorkshop(); return; }
+  if (tab === 'overview') state.overviewPage = 1;
   state.tab = tab;
   render();
   if (state.projectLoading || state.projectError) return;
@@ -5786,15 +5816,23 @@ function characterView() {
   if (state.characterError) return stack(controls, empty('角色读取失败', state.characterError, button('重试', loadCharacters)));
   if (state.characters === null) return stack(controls, muted('正在读取角色…'));
   if (!state.characters.length) return stack(controls, empty('尚未建立角色', '生成世界观时会自动创建男女主；也可在这里生成男女主，再按大纲补充配角。'));
-  const cards = element('div', {class: 'compact-card-grid'}, ...state.characters.map(row =>
+  const pageSize = 3;
+  const totalPages = Math.max(1, Math.ceil(state.characters.length / pageSize));
+  const pageNo = Math.min(Math.max(1, Number(state.characterPage) || 1), totalPages);
+  const cards = element('div', {class: 'compact-card-grid'}, ...state.characters.slice((pageNo - 1) * pageSize, pageNo * pageSize).map(row =>
     element('button', {type: 'button', class: 'compact-card', click: () => characterDetailDialog(row)},
       element('strong', {}, row.name),
       element('span', {class: 'compact-card-meta'}, pill(row.role),
         row.faction_id ? pill((state.factions || []).find(faction => faction.id === row.faction_id)?.name || '所属势力') : null),
       element('small', {}, row.summary || '点击查看角色档案'))));
   return stack(controls, panel(`角色档案 · ${state.characters.length} 位`, cards, null,
-    actions(button('关系网', () => overviewParameterDialog('角色关系网', characterTreeView()), 'secondary'),
-      button('势力树', () => overviewParameterDialog('势力树', factionTreeView()), 'secondary'))));
+    actions(totalPages > 1 ? button('上一页', () => { state.characterPage = Math.max(1, pageNo - 1); render(); },
+      'secondary', pageNo <= 1) : null,
+    totalPages > 1 ? element('span', {class: 'muted'}, `第 ${pageNo} / ${totalPages} 页`) : null,
+    totalPages > 1 ? button('下一页', () => { state.characterPage = Math.min(totalPages, pageNo + 1); render(); },
+      'secondary', pageNo >= totalPages) : null,
+    button('关系网', () => overviewParameterDialog('角色关系网', characterTreeView()), 'secondary'),
+    button('势力树', () => overviewParameterDialog('势力树', factionTreeView()), 'secondary'))));
 }
 
 function profileProgress(progress) {
@@ -7067,7 +7105,7 @@ async function loadChapters(offset = 0, selectedId = state.chapterId) {
 
 async function loadChapter(id) {
   const token = key('chapter');
-  Object.assign(state, {chapterId: id, chapter: null, chapterError: null});
+  Object.assign(state, {chapterId: id, chapter: null, chapterError: null, chapterReadPage: 1});
   render();
   try {
     const row = await api(`/chapters/${id}`);
@@ -7154,6 +7192,33 @@ function reviewView(report) {
   '审读建议不会改动正文，可从任务中心再次查看。', pill(report.verdict === 'ready' ? '可以继续' : '建议修改', report.verdict !== 'ready'));
 }
 
+function splitChapterPages(text, limit = 270) {
+  const paragraphs = String(text || '').split(/\n+/).map(part => part.trim()).filter(Boolean);
+  if (!paragraphs.length) return [''];
+  const pages = [];
+  let current = '';
+  for (const paragraph of paragraphs) {
+    const candidate = current ? `${current}\n\n${paragraph}` : paragraph;
+    if (candidate.length <= limit) {
+      current = candidate;
+      continue;
+    }
+    if (current) {
+      pages.push(current);
+      current = '';
+    }
+    if (paragraph.length > limit) {
+      for (let offset = 0; offset < paragraph.length; offset += limit) {
+        pages.push(paragraph.slice(offset, offset + limit));
+      }
+    } else {
+      current = paragraph;
+    }
+  }
+  if (current) pages.push(current);
+  return pages.length ? pages : [''];
+}
+
 function chapterReaderPane() {
   if (!state.chapterId) return empty('选择一章', '在左侧点选章节，右侧显示正文与操作。');
   if (state.chapterError) return empty('章节读取失败', state.chapterError, button('重试', () => loadChapter(state.chapterId)));
@@ -7164,6 +7229,8 @@ function chapterReaderPane() {
   const report = state.reviews.get(chapter.id);
   const locked = state.busy || state.worlds.length !== 1;
   const volume = chapterVolume(chapter);
+  const contentPages = hasContent ? splitChapterPages(chapter.content) : [];
+  const contentPage = Math.min(Math.max(1, Number(state.chapterReadPage) || 1), Math.max(1, contentPages.length));
   return element('section', {class: 'panel chapter-main'},
     element('header', {class: 'chapter-main-head'},
       element('h2', {class: 'chapter-main-title'}, `第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`),
@@ -7193,8 +7260,11 @@ function chapterReaderPane() {
         hasContent ? mutationButton('生成事后摘要', () => chapterSummaryDialog(chapter), 'secondary', locked) : null,
         button('查看章节契约', () => openChapterContract(chapter), 'secondary'))),
     element('div', {class: 'chapter-main-body'},
-      hasContent ? element('article', {class: 'reader reader-pane', 'aria-label': '章节正文'}, chapter.content) :
+      hasContent ? element('article', {class: 'reader reader-pane', 'aria-label': '章节正文'},
+        contentPages[contentPage - 1]) :
         muted('正文还没开始。可以生成初稿，也可以手动写。'),
+      contentPages.length > 1 ? localPaging(contentPage, contentPages.length,
+        page => { state.chapterReadPage = page; render(); }) : null,
       report ? reviewView(report) : null));
 }
 
@@ -7279,6 +7349,7 @@ function toggleHealthDone(row) {
 
 function setHealthFilter(patch) {
   Object.assign(state.healthFilter, patch);
+  state.healthPage = 1;
   render();
 }
 
@@ -7344,6 +7415,7 @@ async function healthRepair(rows) {
 async function loadHumanizeScan() {
   if (!state.project || state.humanizeLoading) return;
   state.humanizeLoading = true;
+  state.humanizePage = 1;
   render();
   try {
     const data = await api(`/writing/projects/${state.project.id}/ai-tells`);
@@ -7428,6 +7500,10 @@ function humanizePage() {
   const onlyAbove = state.humanizeOnlyAbove !== false;
   const above = rows.filter(row => numberOrZero(row.total) > threshold);
   const visible = onlyAbove ? above : rows;
+  const pageSize = 2;
+  const totalPages = Math.max(1, Math.ceil(visible.length / pageSize));
+  const pageNo = Math.min(Math.max(1, Number(state.humanizePage) || 1), totalPages);
+  const pageRows = visible.slice((pageNo - 1) * pageSize, pageNo * pageSize);
   const total = rows.reduce((sum, row) => sum + numberOrZero(row.total), 0);
   const strength = element('select', {class: 'health-filter-select', 'aria-label': '消痕力度',
     change: event => { state.humanizeStrength = event.target.value; render(); }},
@@ -7438,12 +7514,13 @@ function humanizePage() {
     min: 0, max: 200, value: String(threshold), 'aria-label': '痕迹条数阈值',
     change: event => {
       state.humanizeThreshold = Math.max(0, Number(event.target.value) || 0);
+      state.humanizePage = 1;
       try { localStorage.setItem('aitxt.humanizeThreshold', String(state.humanizeThreshold)); } catch { /* optional */ }
       render();
     }});
   const onlyAboveBox = element('label', {class: 'health-filter-check'},
     element('input', {type: 'checkbox', checked: onlyAbove,
-      change: event => { state.humanizeOnlyAbove = event.target.checked; render(); }}),
+      change: event => { state.humanizeOnlyAbove = event.target.checked; state.humanizePage = 1; render(); }}),
     `只看超过 ${threshold} 条的章节`);
   return stack(
     panel('AI 消痕 · 批量检查', stack(
@@ -7463,7 +7540,7 @@ function humanizePage() {
         button(`批量消痕（${selected.size} 章）`, startBatchHumanize, 'primary',
           state.busy || !selected.size)),
       muted('消痕只改表达：人物、数字、时间、地点、因果与伏笔保留；每章单独调用，单章失败不影响其他章。'),
-      visible.length ? element('div', {class: 'health-findings'}, ...visible.map(row => {
+      visible.length ? stack(element('div', {class: 'health-findings'}, ...pageRows.map(row => {
         const count = numberOrZero(row.total);
         const tone = count > threshold * 4 ? 'fix' : count > threshold ? 'advise' : 'note';
         return element('div', {class: `report-issue level-${tone}`},
@@ -7479,7 +7556,8 @@ function humanizePage() {
               'secondary'),
             button('消痕', () => humanizeOne(row), 'secondary', state.busy)),
           prose((row.labels || []).length ? `主要痕迹：${row.labels.join('、')}` : '没有明显 AI 痕迹。'));
-      })) : prose(onlyAbove
+      })),
+        localPaging(pageNo, totalPages, page => { state.humanizePage = page; render(); })) : prose(onlyAbove
         ? `没有超过 ${threshold} 条 AI 痕迹的章节；勾掉「只看超过 ${threshold} 条的章节」可以查看全部。`
         : '还没有已写正文的章节。'),
       '扫描只做确定性统计（对比句、总结腔、套路神态、惯性副词、泛化比喻、破折号、省略号、单句成段）。')),
@@ -7538,7 +7616,11 @@ function healthPage() {
     '只看未处理');
 
   const selected = state.healthSelected || new Set();
-  const list = rows.slice(0, 200).map(row => element('div', {class: `report-issue level-${row.level}`},
+  const pageSize = 2;
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const pageNo = Math.min(Math.max(1, Number(state.healthPage) || 1), totalPages);
+  const pageRows = rows.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+  const list = pageRows.map(row => element('div', {class: `report-issue level-${row.level}`},
     element('div', {class: 'health-issue-head'},
       element('input', {type: 'checkbox', checked: selected.has(healthRowKey(row)),
         'aria-label': '选中这条结论',
@@ -7566,12 +7648,6 @@ function healthPage() {
         pill(`对话占比 ${stats.dialogue ?? 0}%`),
         diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
           delta.words < 0) : null),
-      element('div', {class: 'health-checks'}, ...[['all', '全部检查项']].concat(
-        checks.map(check => [check.key, `${check.name}${check.count ? ` ${check.count}` : ''}`]))
-        .map(([key, label]) => element('button', {type: 'button',
-          class: `health-check level-${key === 'all' ? 'pass' : (checks.find(check => check.key === key)?.level || 'pass')}`,
-          'aria-current': (filter.kind || 'all') === key,
-          click: () => setHealthFilter({kind: key})}, label))),
       element('div', {class: 'health-filter-bar'},
         levelSelect, kindSelect, search, fromInput, toInput, unhandled,
         button('重置筛选', () => setHealthFilter({level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true}),
@@ -7604,9 +7680,9 @@ function healthPage() {
             render();
           }, 'secondary')),
         element('div', {class: 'health-findings'}, ...list),
-        rows.length > 200 ? muted(`当前筛选共 ${rows.length} 条，只显示前 200 条；用筛选缩小范围。`) : null)
+        localPaging(pageNo, totalPages, page => { state.healthPage = page; render(); }))
         : prose('当前筛选下没有结论。')),
-      '体检只做可复现的统计（章号、引号、字数、节奏、对话占比、人物断档、章末钩子、重复短语、自报数字、形态标注、事实矛盾、人物声音、一致性核对），不评价文笔。「标记已处理」只记在这台浏览器里，不会改动作品数据。',
+      '确定性检查；「标记已处理」只记在本机，不修改作品。',
       element('div', {class: 'hero-meta'},
         button('保存快照并对比', saveHealthSnapshot, 'primary', state.busy),
         button('导出 Markdown', () => downloadHealthReport('md'), 'secondary', state.busy),

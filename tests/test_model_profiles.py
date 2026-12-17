@@ -29,6 +29,19 @@ def test_deepseek_pro_uses_gateway_supported_name(monkeypatch):
     assert models["DEEPSEEK_FLASH"]["model_name"] == "deepseek-flash"
 
 
+def test_loonlink_models_are_registered(monkeypatch):
+    from core import model_config
+
+    monkeypatch.setattr(model_config, "get_settings", lambda: SimpleNamespace(
+        DEEPSEEK_API_KEY="deep-key", DEEPSEEK_BASE_URL="https://api.deepseek.com",
+        QWEN_API_KEY="qwen-key", QWEN_BASE_URL="https://qwen.test/v1",
+        LOONLINK_API_KEY="loon-key", LOONLINK_BASE_URL="https://loon.test/v1"))
+    models = model_config.ModelConfig().get_model()
+    assert models["QWEN_3.8_FLASH"]["api_key"] == "qwen-key"
+    assert models["GEMINI_4_CARBON"]["api_key"] == "loon-key"
+    assert models["GEMINI_4_CARBON"]["base_url"] == "https://loon.test/v1"
+
+
 def test_model_error_diagnostics_hide_keys():
     exc = SimpleNamespace(body={"error": {"message": "invalid api key sk-abcdef123456 for model gpt-6-sol"}})
     reason = models.safe_error_reason(exc)

@@ -227,7 +227,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .story-main{min-width:0}.story-main strong{display:block;overflow-wrap:anywhere}
 .story-tags{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}
 .story-where{min-width:0;font-size:.78rem;line-height:1.5}.story-where .muted{margin:0}
+.story-pane-tabs{display:flex;flex-wrap:wrap;gap:8px}
+.story-pane-tabs .button{min-height:32px;padding:4px 12px;font-size:.78rem}
 .story-paging{justify-content:space-between}
+.local-paging{justify-content:flex-end;border-top:1px solid var(--line);padding-top:8px;font-size:.75rem}
+.local-paging .button{min-height:28px;padding:3px 9px}
 .story-picker{display:grid;gap:10px}
 .story-picker fieldset{border:1px solid var(--line);border-radius:9px;padding:10px;margin:0}
 .story-picker legend{padding:0 5px;font-size:.8rem;font-weight:680}
@@ -1733,10 +1737,19 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
   .workspace:has(.workshop) .workshop::-webkit-scrollbar{display:none}
 }
 
-/* 工作区滚动保持可用但隐藏滚动条；页面固定一屏，不再出现浏览器滚动条 */
-.workspace{scrollbar-width:none;-ms-overflow-style:none;scrollbar-gutter:auto}
-.workspace::-webkit-scrollbar{display:none;width:0;height:0}
+/* 项目页：一屏布局的紧凑与分页样式 */
+.workspace.project-workspace{padding-bottom:12px;scrollbar-gutter:auto}
+.overview-route .steps li{padding:8px 0}
+.panel:has(.health-filter-bar),.panel:has(.health-bulk){padding:10px 16px}
+.panel:has(.health-filter-bar)>.stack,.panel:has(.health-bulk)>.stack{gap:8px}
+.panel:has(.health-filter-bar) .panel-head,.panel:has(.health-bulk) .panel-head{margin-bottom:8px}
+.health-findings{gap:6px}
+.health-findings .report-issue{padding:6px 8px}
+.health-findings .report-issue .health-issue-head{margin-bottom:3px;gap:5px}
+.health-findings .report-issue .health-issue-head .button{min-height:26px;padding:3px 8px;font-size:.7rem}
+.health-findings .report-issue .prose{margin:0;font-size:.78rem;line-height:1.4}
+.local-paging{padding-top:6px}
+.local-paging .button{min-height:26px}
 
-/* 正文章节侧栏也隐藏滚动条，避免项目页出现浏览器滚动条 */
-.chapter-list{scrollbar-width:none;-ms-overflow-style:none}
-.chapter-list::-webkit-scrollbar{display:none}
+/* 状态条固定浮层：不挤占项目页一屏内容 */
+.workspace > #activity{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:21;margin:0;max-width:min(560px,calc(100vw - 32px));box-shadow:0 8px 24px #25302826}

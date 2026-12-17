@@ -23,7 +23,7 @@ class ModelConfig:
         models = {
             **self.set_deepsee_model(),
             **self.set_gpt_model(),
-            **self.set_gemini_model(),
+            **self.set_loonlink_model(),
             **self.set_qwen_model()
         }
         if sum(bool(model["main_model"]) for model in models.values()) != 1:

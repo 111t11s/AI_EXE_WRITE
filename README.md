@@ -455,3 +455,7 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 修复作品页左侧菜单：伏笔档案、杂记此前因缺少下拉兜底常量（foreshadowStatusFallback / foreshadowCategoryFallback / miscTypeFallback）报 ReferenceError，点击后停留在 AI 消痕页；补齐常量并逐项复验 8 个作品页面入口全部可正常切换，全书体检/AI 消痕的顶栏标题也补齐。版本串 `menu-fix-20261217`。
 
 修复项目页滚动体验：工作区 `#workspace` 与正文页章节侧栏 `.chapter-list` 的滚动条隐藏，内容仍可滚动；`render()` 包装 `renderView()`，同一项目+tab 内重绘保留工作区与章节列表滚动位置，异步加载（重新体检、伏笔/杂记筛选）期间挂起目标位置，加载完成后再恢复；切换项目或页面仍回到顶部。版本串 `scroll-fix-20261217`。
+
+项目页改为一屏分页而非隐藏滚动条：撤销工作区滚动条隐藏方案，项目页内容放到一屏内，超出的按模块分页——作品概览 3 页（概览 / 参数与偏好 / 创作路线）、全书体检每页 2 条、AI 消痕每页 2 章、伏笔档案（伏笔/事实词典两个页签，5/3 条每页）、杂记 5 条、角色 3 位、正文页左栏 3 章且正文按约 270 字分页；筛选与分页按钮保留工作区/章节列表滚动位置。`notify` 默认 3 秒 toast，活动状态条固定浮层，避免状态条挤压页面造成按钮点击后跳顶或出现滚动条；作品概览无大纲时的「开始规划大纲」改为直接进入创作工作台。版本串 `one-screen-20261217`。
+
+修复顶部模型选择器消失：`core/model_config.py` 中模型清单仍调用已改名的 `set_gemini_model()`，导致 `ModelConfig().get_model()` 抛 AttributeError、`GET /api/v1/models` 500，前端 `loadModels()` 捕获异常后清空选项并隐藏 #current-model-control。改回调用 `set_loonlink_model()`，本地验证 `/models` 返回 11 个模型、左上角下拉恢复并显示 deepseek-flash；新增 `test_loonlink_models_are_registered` 回归测试。后端改动，无需改版本串。

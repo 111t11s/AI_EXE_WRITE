@@ -111,7 +111,7 @@ FastAPI app (main.py)
 | 文件 | 职责 |
 |---|---|
 | `config.py` | Pydantic Settings，`.env` 驱动；HOST/PORT/DB_*/模型密钥/日志/请求限额/CORS/`AUTH_SESSION_HOURS` |
-| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Gemini/Qwen 四家共 9 个档位，强制"恰好一个 `main_model`"（当前 `GPT_6LUNA`），密钥只从环境变量注入 |
+| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Qwen/Loonlink 四组共 11 个档位，强制"恰好一个 `main_model`"（当前 `DEEPSEEK_FLASH`），密钥只从环境变量注入 |
 | `models.py` | 把模型清单转成 `ModelProfile`；`resolve_profile(id)` 解析档位、`default_profile_id()` 回退主模型、`safe_error_reason()` 脱敏 `sk-*` |
 | `identity.py` | ContextVar `AUTH_TOKEN`，把当前用户令牌传给 MCP 子进程 |
 | `app_logging.py` | 单例日志、轮转、JSON 格式、请求 ID、`configure_external_logging()` |
@@ -539,7 +539,7 @@ description: <中文一句话>
 
 ### 10.5 模型调用
 
-- `core/model_config.py` 定义 9 个档位，强制恰好一个 `main_model`（当前 `GPT_6LUNA`）；profile id 是小写键名（`gpt_6luna`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
+- `core/model_config.py` 定义 11 个档位，强制恰好一个 `main_model`（当前 `DEEPSEEK_FLASH`）；profile id 是小写键名（`deepseek_flash`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
 - 请求体可选 `model`，省略用主模型；未配置密钥在调用前就失败（不浪费一次生成）。
 - `agents/llm_streaming.py` **不管重试、超时、temperature**：超时来自 `ModelProfile.timeout`（默认 120 s），重试在调用方（`max_retries=0`，仅在"空内容/只有思考"时回退一次非流式；工具返回 5xx 时回退无工具请求）。未设置 `max_tokens`。
 
@@ -601,7 +601,7 @@ description: <中文一句话>
 ### 11.3 `workbench.js` 的组织方式（改前端必读）
 
 - 全局 `const state = initialState()` + 少量模块级变量；**所有视图从 state 同步读**。
-- 全量重绘：`render()` 包装 `renderView()`，按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用不保留；但同一「项目+tab」内重绘会保留 `#workspace` 和 `.chapter-list` 的滚动位置（异步加载期间把目标位置挂起，内容高度恢复后再落位），切换项目/页面时重置到顶部。`.workspace` 与 `.chapter-list` 滚动条隐藏，项目页滚动靠内部滚动承载；固定侧栏、任务页、模板页等仍各自使用已有内部滚动布局。
+- 全量重绘：`render()` 包装 `renderView()`，按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用不保留；但同一「项目+tab」内重绘会保留 `#workspace` 和 `.chapter-list` 的滚动位置（异步加载期间把目标位置挂起，内容高度恢复后再落位），切换项目/页面时重置到顶部。项目页按一屏处理，`#workspace` 在 1528×694 下不应溢出（项目页 `scrollbar-gutter:auto`），内容超出时用分页而不是隐藏滚动条：作品概览分 3 页（概览 / 参数与偏好 / 创作路线）；全书体检每页 2 条结论；AI 消痕每页 2 章；伏笔档案内分「伏笔档案 / 设定与事实词典」页签（分别 5 / 3 条一页）；杂记 5 条一页；角色档案 3 位一页；正文页左栏 3 章一页、正文约 270 字一页。`notify` 默认 3 秒 toast，`#activity` 为固定浮层，状态条不再挤压页面或触发跳顶。
 - 无客户端路由：工作台切页只改内存 state，刷新即回书架；公共页才用 URL。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改五处：`initialState()`、`renderView()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、侧栏/`projectPages` 导航——漏一处就是空白页或死入口。创作工作台现在同时是「新书入口」和项目内主页面：左栏/书架的空按钮叫「创作工作台」，项目导航里 `workshop` 替换了原来的「章节大纲」入口；大纲页仍可通过工作台的「返回大纲」访问。
@@ -609,7 +609,7 @@ description: <中文一句话>
 - 角色/剧情模板库的分析改为后台任务：角色点「分析人物构造」调用 `POST /character-templates/analyze/tasks`，剧情点「分析剧情结构」调用 `POST /plot-templates/analyze/tasks`，提交后进入任务进度页；任务完成后自动保存到对应模板库（同名同来源更新）。任务中心新增「模板」分类。角色详情「扩展角色」的聊天追问仍即时调用 `/character-templates/chat`，右侧总结点「提交扩展」改用 `POST /character-templates/{id}/extend/tasks` 在后台重新分析并更新该模板。两个库头部的「批量分析」弹窗接受多行列表（每行一条、字段用 `｜` 分隔；角色：`角色名｜作品名｜题材`，剧情：`作品/剧情名｜关键剧情｜题材｜模板来源`，可留空），前端解析后调用对应的 `/analyze/batch/tasks`，后端父任务一次性并行发起全部子任务（不占账号 3 并发名额）、同一批最多同时执行 5 条（超出排队）、用 `asyncio.gather` 等待汇总，单条失败不影响其他条；这类批量父任务在任务进度页不显示模型思考流面板，直接展示子任务列表（每页 8 条，只有一页时不显示分页器）。角色/势力模板库都增加「作品」多选筛选（按 `source`）；角色/势力/剧情/世界观库都有批量分析弹窗，势力模板库右上角「批量分析」走 `/faction-templates/analyze/batch/tasks`，每行格式 `势力名｜作品名｜切入目标｜补充说明`（后三列可留空），父任务 `faction_template_batch` 并行拆子任务（同批最多 5 条）、子任务 `faction_template` 完成后自动保存到势力模板库；势力批量结果弹窗显示成功/失败条数、每条势力保存结果与成员，并提供「打开势力模板库」按钮。世界观模板库右上角「批量分析」走 `/world-templates/analyze/batch/tasks`，每行格式 `世界/作品名｜分析方式｜模板来源｜补充说明`（后三列可留空），父任务 `world_template_batch` 并行拆子任务（同批最多 5 条）、子任务 `world_template_analyze` 完成后自动保存到世界观模板库；批量结果弹窗显示成功/失败条数、每条世界观保存结果，并提供「打开世界观模板库」按钮。角色/剧情/势力/世界观模板库的搜索框与筛选/类型按钮改为同一行，面板用 flex 占满工作区剩余高度；卡片网格不再被固定高度裁切，窗口较矮时只在卡片网格内部滚动且隐藏滚动条，分页器固定在卡片区下方且不覆盖卡片；角色模板卡片展示势力/散人标签，列表所有卡片完整可见；角色档案新增「势力」栏（可多个，无势力显示并落库为「散人」标签），势力档案新增「成员档案」，成员与势力胶囊可互相点击跳转；角色/势力/剧情/世界观四类模板详情统一为同一详情壳（返回/操作栏 + 紧凑 hero + 双栏卡片网格），角色详情补齐功能定位、标签与「技能档案」（`skills` 为空时不渲染该卡片），势力/剧情/世界观详情补齐元信息卡与全部已有字段；详情页用 flex 占满工作区剩余高度，页面/工作区不滚动（内容过长时仅详情内部滚动且隐藏滚动条），顶部提示条出现时自动压缩详情高度；模板保存/删除反馈改为 3 秒 toast，不再作为常驻提示条挤压页面；角色模板保存/扩展后后台按同作品自动同步（角色势力→势力成员、势力 AI 成员→角色势力）；角色势力在同作品没有对应势力模板时自动发起 `faction_template` 任务补建，新建/保存势力时自动取同作品角色模板按势力栏填入成员。
 - 大纲页只展示与编辑已有大纲，不再提供「规划第一卷/规划下一卷」「生成新一卷大纲」入口；大纲生成统一由创作工作台发起：无大纲项目在工作台的种子/势力/角色/剧情分配阶段生成全部卷或单卷大纲，已有大纲项目进入「续接上一卷」并可通过「采用此方向生成下一卷大纲」提交。旧任务式规划（方向/骨架/需求单/简报）的入口已移除，历史任务仍可按结果继续；相关后端接口和 `outlinePlanDialog()` 等旧前端函数保留但不再是新建大纲的入口。大纲页按前端约束固定一屏：`.outline-layout` 下左栏分卷目录与右栏 `.chapter-main-body` 各自内部滚动并隐藏滚动条，阶段头不吸顶、不覆盖正文。任务进度页对所有任务统一为左侧「任务流程/当前任务/下一任务」+ 右侧展示「模型思考内容（可收起）/子任务」，最终生成结果放在固定高度、内部滚动的弹窗里，通过左侧「最终结果」按钮打开，`TASK_FLOWS` 按任务类型给流程，未知类型用默认四步，非规划任务结果底部提供「下载结果」；子任务列表分页显示，每页 8 条（上一页/下一页，只有一页时不显示分页器；批量父任务页隐藏模型思考流面板）；子任务行与总进度行不显示进度条和「查看」按钮，移除右上角「0 个进行中 · 共 N 个阶段」提示，点击整行打开任务详情，状态用文字颜色区分（完成绿/失败红/进行中蓝），任务进度页隐藏页面滚动条，左侧任务面板可「收起/展开」当前与下一任务（`#task-flow-detail[hidden]` 显式 `display:none`），并通过「最终结果」按钮打开结果弹窗（批量结果列表每页 5 条）；任务进度页固定一屏，工作区不滚动，左侧任务面板与右侧内容区各自内部滚动且滚动条隐藏（侧栏滚动条也隐藏）；进度页卡片做过紧凑压缩（页头/任务流程卡片/子任务行高度与字号缩小，子任务标题与状态行内并排），批量分析页隐藏思考区后 8 条子任务可在 1536×730 视口内一屏完整显示，无需鼠标滚轮；标题显示为「《书名》：任务名」且字号缩小，状态并入「生成进度」后；结果页操作按钮固定在一行顶部，方向候选用紧凑标签切换（超长标题省略、可横向滚动），内容区可独立滚动且不横向溢出；需求单任务完成后在结果区直接内嵌可编辑表单（角色槽位/势力需求/生成选项分页），不再打开弹窗；简报弹窗可勾选回收伏笔、填写新埋伏笔（标题｜简介）、调整预生成角色出场阶段和"自动生成角色阶段档案"；需求单弹窗可勾选"先生成角色"（默认开），会在大纲生成前按确认后的清单预生成势力与配角，大纲保存后自动接入本卷戏份。
 - 分卷面板在 `plan_brief` 有角色/势力需求时显示「按简报补全角色与势力」：先后运行 `cast_factions`、`cast_characters` 两个任务并轮询等待，完成后刷新本卷戏份（`completeVolumeCast`）。大纲任务结果会用「规划简报对照」面板列出阶段覆盖、未出现的必含事件、禁止内容与角色接入情况（`brief_check`）；该结果同时合并回分卷 `plan_brief`，之后在分卷详情里也能看到。
-- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=10`/页，`position:sticky` + 列表内部滚动，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`，章节规划用 `dl.details` 且 `dd` 限高滚动），正文在 `.chapter-main-body` 里随页面滚动；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
+- 正文创作是**主从两栏**：`chapterView()` 输出 `.chapter-layout`；左栏 `.chapter-side` 是章节列表（`chapterPageSize=3`/页，`position:sticky`，底部固定分页器 `第 N / M 页` + 跳转输入，条目不显示字数）；右栏 `.chapter-main` 的**标题→按钮整块吸顶**（`top:66px`），正文在 `.chapter-main-body` 里按约 270 字分页显示（`splitChapterPages`，页面右上角可翻页；编辑、重写、审读等操作仍针对整章 `content`）；「批量生成正文」是整本书的操作，放在顶部工具条的 `#topline-action` 槽位（仅正文创作页显示），不再挤进单章操作行；弹窗里的章节勾选是**行列表格**（5 列 × 4 行 = 每页 20 个，带分页与「本页全选/清空已选」，选中态跨页保留），提交时按 `selection` 而不是表单字段收集 chapter_ids；窄屏（≤900px）取消吸顶并堆叠单列。
 - 伏笔档案页下方新增「设定与事实词典」面板（`factsView()`）：列出 `novel_fact` 条目、首现章与状态，可删除；进入该页时 `loadFacts()` 拉取。
 - 顶部导航只有「项目书架 / 文件选题 / 任务中心 / 审批中心」。小说拆解与写作技法模块已整体移除。
 - 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放阅读**：`importedBook()` 让 `mutationButton` 全部返回 null，一致性核对页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
@@ -661,15 +661,15 @@ description: <中文一句话>
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 应用配置 | `.env` → `core/config.py` | HOST/PORT、DB_*、日志、CORS、`AUTH_REGISTRATION_ENABLED`、`AUTH_SESSION_HOURS`（默认 720 h） |
-| 模型清单 | `core/model_config.py`（**只此一处**） | 9 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 3.8 Flash/4 Argon、Qwen 3.8 Flash；`main_model` 必须恰好 1 个 |
-| 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`GEMINI_*`、`QWEN_*` |
+| 模型清单 | `core/model_config.py`（**只此一处**） | 11 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 4 Carbon/hydrogen/neon（Loonlink）、Qwen 3.8 Flash、GLM 5.4；`main_model` 必须恰好 1 个 |
+| 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`QWEN_*`、`LOONLINK_*`；旧 `GEMINI_*` 不再用于模型清单 |
 | 榜单来源 | `.env` `TREND_NOVEL_SOURCE_URLS`（`网站名\|URL` 逗号分隔）+ `TREND_CACHE_MINUTES`（30）、`TREND_TIMEOUT`（8） | 仅热点选题使用 |
 | MCP 自调用 | `AITXT_API_BASE_URL`、`AITXT_AUTH_TOKEN` | 默认由 `main.py` 按端口生成；MCP 超时 300 s |
 | 请求限额 | `MAX_TOKENS`(4096)、`REQUEST_TIMEOUT`(120) | 注意 `MAX_TOKENS` 当前未用于生成请求 |
 
 `.env.example` 在 `deployment/.env.example`；仓库根的 `.env.bak` **已被 git 跟踪**（见 §16）。
 
-**接入新模型提供方三步**（少任一步都会「配了却看不到」）：`core/config.py` 加 `XXX_API_KEY`/`XXX_BASE_URL` 字段 → `core/model_config.py` 写 `set_xxx_model()` → 在 `get_model()` 里 `**self.set_xxx_model()` 合并。`/api/v1/models` 只返回密钥、地址、模型名都非空的档位。
+**接入/改名模型提供方三步**（少任一步都会「配了却看不到」）：`core/config.py` 加或保留 `XXX_API_KEY`/`XXX_BASE_URL` 字段 → `core/model_config.py` 写/改 `set_xxx_model()` → 在 `get_model()` 里同步 `**self.set_xxx_model()` 合并；改名时如果 `get_model()` 还引用旧方法名，`/api/v1/models` 会 500 且前端模型下拉被隐藏。`/api/v1/models` 只返回密钥、地址、模型名都非空的档位。
 
 **模型调用 401 的排查**：`invalid_api_key` 是上游拒绝凭据，不是代码问题（`Authorization: Bearer <key>` 与 `/compatible-mode/v1/chat/completions` 由 `ModelProfile.connection()` 生成）。先确认 key 与端点同账号/同业务空间（阿里云专属部署 `*.maas.aliyuncs.com` 的 key 不能用于公有 `dashscope.aliyuncs.com`，反之亦然），再确认 `model_name` 与网关一致；用 httpx/curl 直连同一 URL 可复现。
 
