@@ -84,26 +84,6 @@ class ModelConfig:
             },
         }
 
-    def set_gemini_model(self) -> dict[str, dict[str, Any]]:
-        api_key = self._setting("GEMINI_API_KEY")
-        base_url = self._setting("GEMINI_BASE_URL")
-        return {
-            "GEMINI_3.8_FLASH": {
-                "label": "Gemini 3.8 Flash",
-                "base_url": base_url,
-                "model_name": "gemini-3.8-flash",
-                "api_key": api_key,
-                "main_model": False,
-            },
-            "GEMINI_4_ARGON": {
-                "label": "Gemini 4 Argon",
-                "base_url": base_url,
-                "model_name": "gemini-4-argon",
-                "api_key": api_key,
-                "main_model": False,
-            },
-        }
-
     def set_qwen_model(self) -> dict[str, dict[str, Any]]:
         api_key = self._setting("QWEN_API_KEY")
         base_url = self._setting("QWEN_BASE_URL")
@@ -119,6 +99,33 @@ class ModelConfig:
                 "label": "QWEN 5.4 GLM",
                 "base_url": base_url,
                 "model_name": "glm-5.4",
+                "api_key": api_key,
+                "main_model": False,
+            }
+        }
+
+    def set_loonlink_model(self) -> dict[str, dict[str, Any]]:
+        api_key = self._setting("LOONLINK_API_KEY")
+        base_url = self._setting("LOONLINK_BASE_URL")
+        return {
+            "GEMINI_4_CARBON": {
+                "label": "GEMINI_4_CARBON",
+                "base_url": base_url,
+                "model_name": "gemini-4-carbon",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "GEMINI_4_hydrogen":{
+                "label": "GEMINI_4_hydrogen",
+                "base_url": base_url,
+                "model_name": "gemini-4-hydrogen",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "gemini-4-neon":{
+                "label": "GEMINI_4_neon",
+                "base_url": base_url,
+                "model_name": "gemini-4-neon",
                 "api_key": api_key,
                 "main_model": False,
             }
