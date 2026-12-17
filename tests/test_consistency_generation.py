@@ -4,6 +4,8 @@ import asyncio
 import json
 import threading
 from copy import deepcopy
+from datetime import datetime, timezone
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -16,11 +18,15 @@ from agents.llm_streaming import emit_generation_event
 from agents.mcp.server import create_server
 from agents.mcp.worldbuilding import NovelToolError
 from api import novel_writing_api as writing
+from api import generation_jobs
+from api import novel_consistency_api as consistency_api
 from api.novel_writing_store import load_chapter_check_state
 from api.writing_schemas import (ChapterContentDraft, ChapterConformanceIssue, ChapterConformanceReport,
                                  ConsistencyChunkFact, ConsistencyChunkReport,
-                                 ConsistencyReport, EntityDiscoveryReport)
+                                 ConsistencyIssue, ConsistencyReceipt, ConsistencyReport, EntityDiscoveryReport)
 from core.config import Settings
+from core.identity import AUTH_TOKEN
+from db import generation_jobs as job_db
 from test_character_generation import novel
 from main import app
 
@@ -89,6 +95,257 @@ def test_review_reads_only_selected_bodies_and_all_reference_material(selection,
     assert {("outline", data["outline"]), ("volume", data["volume"]), ("character", data["character"])} <= materials
     assert {row["kind"] for row in result["reference_materials"]} >= {"plot_beat", "world", "power_system", "power_rank", "faction"}
     assert not any(row["kind"] == "chapter" for row in result["reference_materials"])
+
+
+def test_auto_scope_covers_all_written_chapters_under_same_outline(selection):
+    data = selection
+    create = data["create"]
+    create("chapters", project_id=data["project"], volume_id=data["volume"], chapter_number=5,
+           title="空白章", summary="", content="")
+    other_outline = create("outlines", project_id=data["project"], version_no=2,
+                           summary="另一版", central_conflict="冲突")
+    other_volume = create("outline-volumes", outline_id=other_outline, volume_number=1,
+                          title="另一卷", summary="卷摘要")
+    create("chapters", project_id=data["project"], volume_id=other_volume, chapter_number=99,
+           title="另一版章", summary="", content="另一版正文。")
+    outline_id, chapter_ids = consistency_api.auto_consistency_scope(
+        data["engine"], data["project"], data["chapter_ids"][0])
+    assert outline_id == data["outline"]
+    assert chapter_ids == data["chapter_ids"]
+
+
+def test_auto_job_uses_all_chapters_without_selection_limit(selection, monkeypatch):
+    data = selection
+    for number in range(5, 22):
+        data["create"]("chapters", project_id=data["project"], volume_id=data["volume"],
+                       chapter_number=number, title=f"行舟{number}", summary="渡河寻脉",
+                       content=f"第{number}章正文。")
+    seen = {}
+
+    async def fake_check(project_id, payload, user, engine, *, auto=False, discover=True, incremental=False):
+        seen.update(project_id=project_id, outline_id=payload.outline_id,
+                    chapter_ids=list(payload.chapter_ids), auto=auto, discover=discover)
+        return SimpleNamespace(issues=[], job_id=None,
+                               model_copy=lambda update=None: SimpleNamespace(issues=[], job_id=None))
+
+    monkeypatch.setattr(consistency_api, "check_consistency", fake_check)
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+
+    async def run():
+        job = await consistency_api.start_auto_consistency(
+            data["project"], data["chapter_ids"][0], SimpleNamespace(id=account_id), data["engine"])
+        assert job is not None
+        await generation_jobs.store.wait(job)
+        return job
+
+    job = asyncio.run(run())
+    assert seen["auto"] is True and seen["outline_id"] == data["outline"]
+    assert seen["discover"] is False
+    assert len(seen["chapter_ids"]) == 21
+    assert set(range(1, 22)) == {
+        row["chapter_number"] for row in data["client"].get(
+            "/api/v1/chapters", params={"project_id": data["project"], "limit": 100},
+            headers=data["headers"]["writer"]).json()["items"]
+    }
+    assert len(job.request["chapter_ids"]) == 21
+
+
+def test_auto_consistency_job_runs_whole_outline_with_real_check(selection, monkeypatch):
+    data = selection
+    seen_roles = []
+
+    def generate(role, context, profile=None):
+        seen_roles.append(role)
+        return report(data)
+
+    monkeypatch.setattr(agents, "generate", generate)
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+    token = data["headers"]["writer"]["Authorization"].split()[1]
+
+    async def run():
+        token_context = AUTH_TOKEN.set(token)
+        try:
+            job = await consistency_api.start_auto_consistency(
+                data["project"], data["chapter_ids"][0], SimpleNamespace(id=account_id), data["engine"])
+            assert job is not None
+            return await generation_jobs.store.wait(job)
+        finally:
+            AUTH_TOKEN.reset(token_context)
+
+    result = asyncio.run(run())
+    assert [row["chapter_number"] for row in result["chapters"]] == [1, 2, 3, 4]
+    assert result["verdict"] == "drifted"
+    assert (job_id := result.get("job_id"))
+    assert job_id
+    assert agents.ENTITY_DISCOVERY not in seen_roles
+
+
+def test_chapter_discovery_updates_archive_without_touching_misc(selection, monkeypatch):
+    data = selection
+    evidence = {"chapter_id": data["chapter_ids"][1], "quote": "第2章正文，仅选中时可读取。"}
+    calls = []
+
+    def generate(role, context, profile=None):
+        calls.append(role)
+        assert role is agents.ENTITY_DISCOVERY
+        assert len(context["chapters"]) == 1
+        return EntityDiscoveryReport(
+            characters=[{"name": "舟客", "role": "向导", "summary": "渡口的舟客。", "evidence": [evidence]}],
+            factions=[{"name": "新渡口势力", "summary": "渡口的新势力。", "evidence": [evidence]}],
+            misc_notes=[{"note_type": "event", "title": "渡口旧票", "summary": "旧票线索。",
+                         "evidence": [evidence]}])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+    token = data["headers"]["writer"]["Authorization"].split()[1]
+
+    async def run():
+        token_context = AUTH_TOKEN.set(token)
+        try:
+            return await consistency_api.discover_chapter_entities(
+                data["project"], data["chapter_ids"][1], SimpleNamespace(id=account_id), data["engine"])
+        finally:
+            AUTH_TOKEN.reset(token_context)
+
+    result = asyncio.run(run())
+    assert calls == [agents.ENTITY_DISCOVERY]
+    assert result["misc"] == 0
+    with data["engine"].connect() as connection:
+        character_names = {row[0] for row in connection.execute(text(
+            "SELECT name FROM novel_character WHERE project_id=:project"), {"project": data["project"]})}
+        faction_names = {row[0] for row in connection.execute(text(
+            "SELECT name FROM novel_faction WHERE world_id=:world"), {"world": data["world"]})}
+        misc_titles = {row[0] for row in connection.execute(text(
+            "SELECT title FROM novel_misc_note WHERE project_id=:project"), {"project": data["project"]})}
+    assert "舟客" in character_names
+    assert "新渡口势力" in faction_names
+    assert "渡口旧票" not in misc_titles
+
+
+def test_incremental_plan_and_merge_keep_unchanged_issues(selection):
+    data = selection
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+    chapter_ids = data["chapter_ids"]
+    now = datetime.now(timezone.utc)
+
+    def current_fingerprints(ids):
+        with data["engine"].connect() as connection:
+            rows = connection.execute(text(
+                "SELECT id, project_id, volume_id, chapter_number, title, summary, content, status "
+                "FROM novel_chapter WHERE project_id=:project"), {"project": data["project"]}).mappings().all()
+        wanted = {int(chapter_id) for chapter_id in ids}
+        return {str(row["id"]): consistency_api.chapter_fingerprint(dict(row))
+                for row in rows if int(row["id"]) in wanted}
+
+    fingerprints = current_fingerprints(chapter_ids)
+    baseline_issue = {
+        "severity": "minor", "category": "continuity", "title": "旧问题仍在第 4 章",
+        "evidence": [{"chapter_id": chapter_ids[3], "quote": "第4章正文，仅选中时可读取。"}],
+        "basis": {"kind": "character", "record_id": data["character"], "field": "abilities",
+                  "quote": "不能凭空造水"},
+        "explanation": "旧问题说明。", "suggestion": "旧问题建议。",
+    }
+    baseline_result = {
+        "verdict": "drifted", "summary": "基线报告", "issues": [baseline_issue], "limitations": [],
+        "chapters": [{"chapter_id": cid, "chapter_number": number, "title": f"行舟{number}"}
+                     for number, cid in enumerate(chapter_ids, 1)],
+        "chapter_fingerprints": fingerprints, "references": [], "reference_materials": [],
+        "project_id": data["project"], "outline_id": data["outline"], "outline_version": 1,
+        "checked_at": now.isoformat(), "job_id": "baseline-auto",
+    }
+    baseline_job = generation_jobs.GenerationJob(
+        id="baseline-auto", account_id=account_id, key="consistency:auto:baseline",
+        kind="consistency", title="自动一致性核对 · 4 章", project_id=data["project"],
+        resource_id=str(data["outline"]), status="completed", message="生成已完成",
+        request={"auto": True, "auto_mode": "full", "outline_id": data["outline"]},
+        result=baseline_result, created_at=now, finished_at=now)
+    job_db.save_values(data["engine"], job_db.snapshot(baseline_job))
+
+    with data["engine"].begin() as connection:
+        connection.execute(text("UPDATE novel_chapter SET content=:content WHERE id=:id"),
+                           {"content": "第2章正文已变。", "id": chapter_ids[1]})
+    plan = consistency_api.auto_consistency_plan(data["engine"], data["project"], chapter_ids[0])
+    assert plan["mode"] == "incremental"
+    assert consistency_api.auto_consistency_due(
+        data["engine"], data["project"], chapter_ids[0]) is False
+    assert plan["changed_chapter_ids"] == [chapter_ids[1]]
+    assert plan["scope_chapter_ids"] == chapter_ids[:3]
+    # 强制全量时不受局部范围与基线影响。
+    full_plan = consistency_api.auto_consistency_plan(
+        data["engine"], data["project"], chapter_ids[0], force_full=True)
+    assert full_plan["mode"] == "full" and full_plan["scope_chapter_ids"] == chapter_ids
+
+    new_issue = ConsistencyIssue.model_validate({
+        "severity": "major", "category": "character", "title": "新问题在第 2 章",
+        "evidence": [{"chapter_id": chapter_ids[1], "quote": "第2章正文已变。"}],
+        "basis": {"kind": "character", "record_id": data["character"], "field": "abilities",
+                  "quote": "不能凭空造水"},
+        "explanation": "新问题说明。", "suggestion": "新问题建议。",
+    })
+    report = ConsistencyReceipt(
+        verdict="drifted", summary="本次增量报告", issues=[new_issue], limitations=[],
+        project_id=data["project"], outline_id=data["outline"], outline_version=1,
+        checked_at=now.isoformat(), chapters=[{"chapter_id": cid, "chapter_number": number,
+                                               "title": f"行舟{number}"}
+                                              for number, cid in enumerate(chapter_ids[:3], 1)],
+        references=[{"kind": "character", "record_id": data["character"], "label": "林川"}],
+        reference_materials=[], chapter_fingerprints=current_fingerprints(chapter_ids[:3]), job_id="new")
+    merged = consistency_api.merge_incremental_auto_report(
+        report, baseline_result, chapter_ids[:3], chapter_ids, "baseline-auto")
+    assert merged.auto_scope == "incremental" and merged.baseline_job_id == "baseline-auto"
+    assert len(merged.issues) == 2 and len(merged.chapters) == 4
+    assert {issue.evidence[0].chapter_id for issue in merged.issues} == {chapter_ids[1], chapter_ids[3]}
+    assert str(chapter_ids[3]) in merged.chapter_fingerprints
+    assert merged.audited_chapter_ids == chapter_ids[:3]
+    with data["engine"].begin() as connection:
+        for chapter_id in (chapter_ids[0], chapter_ids[2]):
+            connection.execute(text("UPDATE novel_chapter SET content=:content WHERE id=:id"),
+                               {"content": f"变更后的章节 {chapter_id}", "id": chapter_id})
+    assert consistency_api.auto_consistency_due(
+        data["engine"], data["project"], chapter_ids[0]) is True
+
+
+def test_auto_consistency_coalesces_active_job_and_runs_one_followup(selection, monkeypatch):
+    data = selection
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+    release = None
+    started = None
+
+    async def run():
+        nonlocal release, started
+        release = asyncio.Event()
+        started = asyncio.Event()
+
+        async def fake_check(project_id, payload, user, engine, *, auto=False, discover=True,
+                             incremental=False):
+            started.set()
+            await release.wait()
+            return SimpleNamespace(issues=[], job_id=None,
+                                   model_copy=lambda update=None: SimpleNamespace(issues=[], job_id=None))
+
+        monkeypatch.setattr(consistency_api, "check_consistency", fake_check)
+        first = await consistency_api.start_auto_consistency(
+            data["project"], data["chapter_ids"][0], SimpleNamespace(id=account_id), data["engine"])
+        assert first is not None
+        await started.wait()
+        second = await consistency_api.start_auto_consistency(
+            data["project"], data["chapter_ids"][1], SimpleNamespace(id=account_id), data["engine"])
+        assert second.id == first.id
+        assert (data["project"], data["outline"]) in consistency_api.AUTO_CONSISTENCY_PENDING
+        release.set()
+        await generation_jobs.store.wait(first)
+        followup = None
+        for _ in range(50):
+            followup = next((job for job in generation_jobs.store.jobs.values()
+                             if job.id != first.id and job.request and job.request.get("auto")), None)
+            if followup is not None:
+                break
+            await asyncio.sleep(0.02)
+        assert followup is not None
+        await generation_jobs.store.wait(followup)
+        assert (data["project"], data["outline"]) not in consistency_api.AUTO_CONSISTENCY_PENDING
+
+    asyncio.run(run())
 
 
 def test_full_archives_relationship_pagination_and_other_project_isolation(selection, monkeypatch):

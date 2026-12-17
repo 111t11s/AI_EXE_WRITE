@@ -27,7 +27,8 @@ from api.novel_writing_store import insert_row, save_rewritten_draft
 from api.ownership import require_resource
 from api.consistency_scope import (ConsistencyContextError, build_consistency_scope)
 from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, ConsistencyRequest,
-                                 ConsistencyChunkReport, ConsistencyReport, ConsistencySuggestion, EntityDiscoveryReport,
+                                 ConsistencyChunkReport, ConsistencyIssue, ConsistencyReport,
+                                 ConsistencySuggestion, EntityDiscoveryReport,
                                  ExistingEntityRequest, WritingInput)
 from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
@@ -35,6 +36,7 @@ from db import character_aliases as alias_db
 from db import foreshadows as foreshadow_db
 from db import misc_notes as misc_db
 from db import consistency_approvals as consistency_approval_db
+from db import generation_jobs as job_db
 from core.app_logging import get_logger
 
 
@@ -45,6 +47,8 @@ MAX_CHAPTER_TEXT = 120000
 MAX_PAYOFF_PAIRS = 8
 PAYOFF_CHAPTER_CHARS = 4000
 TOTAL_PAYOFF_CHARS = 18000
+AUTO_FULL_CHANGE_THRESHOLD = 3
+AUTO_CONSISTENCY_PENDING = {}
 
 
 _REPAIR_LOCKS = {}
@@ -110,7 +114,196 @@ def resolve_outline(engine, project_id, payload):
     return payload.model_copy(update={"outline_id": resolve_outline_id(engine, project_id, payload.chapter_ids)})
 
 
-def require_selection(engine, project_id, payload, account_id):
+def auto_consistency_scope(engine, project_id, chapter_id):
+    """自动核对范围：触发章节所属大纲下所有已有正文的章节。"""
+    chapter, volume, outline = tables["novel_chapter"], tables["novel_outline_volume"], tables["novel_outline"]
+    with transaction(engine) as connection:
+        trigger = connection.execute(select(
+            chapter.c.project_id, chapter.c.volume_id, chapter.c.content, chapter.c.chapter_number,
+        ).where(chapter.c.id == chapter_id)).mappings().first()
+        if trigger is None or int(trigger["project_id"]) != int(project_id):
+            return None, []
+        outline_id = None
+        if trigger["volume_id"] is not None:
+            outline_id = connection.scalar(select(volume.c.outline_id).where(
+                volume.c.id == trigger["volume_id"]))
+        if outline_id is None:
+            outline_id = connection.scalar(select(outline.c.id).where(
+                outline.c.project_id == project_id).order_by(
+                outline.c.version_no.desc(), outline.c.id.desc()).limit(1))
+        if outline_id is None:
+            return None, []
+        if connection.scalar(select(outline.c.project_id).where(outline.c.id == outline_id)) != int(project_id):
+            return None, []
+        rows = connection.execute(select(
+            chapter.c.id, chapter.c.content, chapter.c.chapter_number,
+        ).select_from(chapter.join(volume, chapter.c.volume_id == volume.c.id)).where(
+            chapter.c.project_id == project_id, volume.c.outline_id == outline_id,
+        ).order_by(chapter.c.chapter_number, chapter.c.id)).mappings().all()
+    selected = [(int(row["chapter_number"]), int(row["id"])) for row in rows if (row["content"] or "").strip()]
+    # 未绑定分卷的章节不在大纲下；若它就是触发章节，仍纳入本次核对。
+    if trigger["volume_id"] is None and (trigger["content"] or "").strip() and \
+            all(row_id != int(chapter_id) for _, row_id in selected):
+        selected.append((int(trigger["chapter_number"]), int(chapter_id)))
+    selected.sort()
+    return int(outline_id), [row_id for _, row_id in selected]
+
+
+def auto_consistency_due(engine, project_id, chapter_id):
+    """单章保存后是否达到下一次自动全量核对的阈值。"""
+    outline_id, chapter_ids = auto_consistency_scope(engine, project_id, chapter_id)
+    if outline_id is None or not chapter_ids:
+        return False
+    latest = job_db.latest_auto_result(engine, project_id, outline_id)
+    if latest is None:
+        return True
+    baseline = latest["result"].get("chapter_fingerprints") or {}
+    if not baseline:
+        return True
+    chapter = tables["novel_chapter"]
+    with transaction(engine) as connection:
+        rows = connection.execute(select(chapter).where(
+            chapter.c.id.in_(chapter_ids))).mappings().all()
+    current = {str(row["id"]): chapter_fingerprint(dict(row)) for row in rows}
+    changed = sum(1 for key, fingerprint in current.items() if baseline.get(key) != fingerprint)
+    return changed >= AUTO_FULL_CHANGE_THRESHOLD
+
+
+def auto_consistency_plan(engine, project_id, chapter_id, *, force_full=False):
+    """决定本次自动核对是全量还是变更增量，并返回可复用的基准报告。"""
+    outline_id, all_ids = auto_consistency_scope(engine, project_id, chapter_id)
+    if outline_id is None or not all_ids:
+        return None
+    baseline = None if force_full else job_db.latest_auto_result(engine, project_id, outline_id)
+    baseline_result = baseline["result"] if baseline else None
+    baseline_fps = (baseline_result or {}).get("chapter_fingerprints") or {}
+    if force_full or not baseline_result or not baseline_fps or not baseline_result.get("chapters"):
+        return {"outline_id": outline_id, "chapter_ids": all_ids, "scope_chapter_ids": all_ids,
+                "mode": "full", "baseline": baseline, "changed_chapter_ids": []}
+    chapter = tables["novel_chapter"]
+    with transaction(engine) as connection:
+        rows = {int(row["id"]): dict(row) for row in connection.execute(
+            select(chapter).where(chapter.c.id.in_(all_ids))).mappings()}
+    current = {str(chapter_id): chapter_fingerprint(rows[chapter_id]) for chapter_id in all_ids}
+    changed = {int(key) for key, fingerprint in current.items() if baseline_fps.get(key) != fingerprint}
+    if not changed:
+        return None
+    positions = {int(chapter_id): index for index, chapter_id in enumerate(all_ids)}
+    scope = set(changed)
+    for chapter_id in changed:
+        index = positions.get(int(chapter_id))
+        if index is None:
+            continue
+        if index > 0:
+            scope.add(int(all_ids[index - 1]))
+        if index + 1 < len(all_ids):
+            scope.add(int(all_ids[index + 1]))
+    scope_ids = [int(chapter_id) for chapter_id in all_ids if int(chapter_id) in scope]
+    mode = "full" if len(scope_ids) == len(all_ids) else "incremental"
+    return {"outline_id": outline_id, "chapter_ids": all_ids, "scope_chapter_ids": scope_ids,
+            "mode": mode, "baseline": baseline, "changed_chapter_ids": sorted(changed)}
+
+
+def merge_incremental_auto_report(report, baseline, audited_ids, all_ids, baseline_job_id):
+    """把本次变更章节的结果与上次自动核对基线合并为一份“覆盖全书”的最新报告。"""
+    base = baseline or {}
+    audited = {str(int(chapter_id)) for chapter_id in audited_ids}
+    all_set = {int(chapter_id) for chapter_id in all_ids}
+    base_issues = []
+    for issue in base.get("issues") or []:
+        evidence = issue.get("evidence") or []
+        if any(str(item.get("chapter_id")) in audited for item in evidence):
+            continue
+        if any(item.get("chapter_id") is None or int(item.get("chapter_id")) not in all_set
+               for item in evidence):
+            continue
+        # 旧报告可能带有审批运行态字段，只保留 ConsistencyIssue 允许的字段。
+        clean = {key: issue.get(key) for key in (
+            "severity", "category", "title", "evidence", "basis", "explanation", "suggestion")
+            if key in issue}
+        try:
+            base_issues.append(ConsistencyIssue.model_validate(clean).model_dump(mode="json"))
+        except Exception:
+            continue
+    new_issues = [issue.model_dump(mode="json") for issue in report.issues]
+    combined_issues = [*base_issues, *new_issues]
+    dropped = max(0, len(combined_issues) - 30)
+    combined_issues = combined_issues[:30]
+
+    chapters = {}
+    for row in base.get("chapters") or []:
+        if row.get("chapter_id") is None or int(row["chapter_id"]) not in all_set:
+            continue
+        chapters[int(row["chapter_id"])] = {
+            "chapter_id": int(row["chapter_id"]),
+            "chapter_number": row.get("chapter_number"),
+            "title": row.get("title") or "",
+        }
+    for row in report.chapters:
+        chapters[int(row.chapter_id)] = {
+            "chapter_id": int(row.chapter_id),
+            "chapter_number": row.chapter_number,
+            "title": row.title or "",
+        }
+
+    def unique_refs(rows):
+        seen, result = set(), []
+        for row in rows:
+            key = (row.get("kind"), str(row.get("record_id")))
+            if key in seen:
+                continue
+            seen.add(key)
+            result.append({"kind": row.get("kind"), "record_id": row.get("record_id"),
+                           "label": row.get("label") or ""})
+        return result
+
+    fingerprints = dict(base.get("chapter_fingerprints") or {})
+    fingerprints = {key: value for key, value in fingerprints.items()
+                    if key.isdigit() and int(key) in all_set}
+    fingerprints.update(report.chapter_fingerprints)
+    limitations = [*report.limitations,
+                   f"本次自动核对为增量重查：仅重查 {len(audited_ids)} 章及其相邻章节，"
+                   f"其余章节沿用上次成功自动核对（任务 {baseline_job_id}）的结论；"
+                   "跨章问题可能未被本次重查完整覆盖。"]
+    if dropped:
+        limitations.append(f"合并基线问题后超过 30 条，已截断 {dropped} 条旧问题。")
+    values = report.model_dump(mode="json")
+    values.update({
+        "issues": combined_issues,
+        "verdict": "drifted" if combined_issues else report.verdict,
+        "chapters": sorted(chapters.values(), key=lambda row: (row.get("chapter_number") or 0,
+                                                                row.get("chapter_id") or 0)),
+        "chapter_fingerprints": fingerprints,
+        "references": unique_refs([
+            *(base.get("references") or []),
+            *[row.model_dump(mode="json") for row in report.references],
+        ]),
+        "reference_materials": unique_refs([
+            *(base.get("reference_materials") or []),
+            *[row.model_dump(mode="json") for row in report.reference_materials],
+        ]),
+        "limitations": list(dict.fromkeys(limitations))[:20],
+        "auto_scope": "incremental",
+        "audited_chapter_ids": list(audited_ids),
+        "baseline_job_id": baseline_job_id,
+    })
+    return ConsistencyReceipt.model_validate(values)
+
+
+def chapter_outline_representatives(engine, project_id, chapter_ids):
+    """批量生成完成后，每个受影响大纲只挑一个触发章节。"""
+    chapter, volume = tables["novel_chapter"], tables["novel_outline_volume"]
+    with transaction(engine) as connection:
+        rows = connection.execute(select(chapter.c.id, volume.c.outline_id).select_from(
+            chapter.outerjoin(volume, chapter.c.volume_id == volume.c.id)).where(
+            chapter.c.project_id == project_id, chapter.c.id.in_(chapter_ids))).mappings().all()
+    groups = {}
+    for row in rows:
+        groups.setdefault(row["outline_id"], int(row["id"]))
+    return [groups[key] for key in sorted(groups, key=lambda value: (value is None, value or 0))]
+
+
+def require_selection(engine, project_id, payload, account_id, *, enforce_body_limit=True):
     require_resource(engine, "novel_project", project_id, account_id)
     outline, chapter = tables["novel_outline"], tables["novel_chapter"]
     with transaction(engine) as connection:
@@ -120,13 +313,13 @@ def require_selection(engine, project_id, payload, account_id):
             chapter.c.project_id == project_id, chapter.c.id.in_(payload.chapter_ids))).mappings().all()
         if len(rows) != len(payload.chapter_ids):
             raise HTTPException(404, "所选章节不存在或不属于当前小说")
-        validate_bodies(rows)
+        validate_bodies(rows, enforce_limit=enforce_body_limit)
 
 
-def validate_bodies(chapters):
+def validate_bodies(chapters, *, enforce_limit=True):
     if any(not row["content"].strip() for row in chapters):
         raise HTTPException(409, "所选章节中有尚无正文的章节，请先完成正文或取消勾选")
-    if sum(len(row["content"]) for row in chapters) > MAX_CHAPTER_TEXT:
+    if enforce_limit and sum(len(row["content"]) for row in chapters) > MAX_CHAPTER_TEXT:
         raise HTTPException(422, "所选正文超过单次核对上限 120000 字符，请分批选择章节")
 
 
@@ -180,7 +373,7 @@ async def payoff_chapters(session, project_id, pairs):
     return rows
 
 
-async def consistency_context(session, project_id, payload):
+async def consistency_context(session, project_id, payload, auto=False):
     context, _ = await character_context(session, project_id, payload.outline_id, max_chars=None)
     if not context["characters"]:
         raise HTTPException(409, "请先建立人物档案，再进行一致性核对")
@@ -197,19 +390,22 @@ async def consistency_context(session, project_id, payload):
             raise HTTPException(404, "所选章节不存在或不属于当前小说")
         chapters.append({key: row[key] for key in CHAPTER_FIELDS})
     chapters.sort(key=lambda row: row["chapter_number"])
-    validate_bodies(chapters)
-    notes = ["只核对所选章节，未选章节未读取正文；结论基于任务读取时的资料快照，不代表全书评价。",
-             "以已保存的大纲、人物及相关档案为准；资料没有明确约束或缺少对应时期信息时，不凭常识、类型套路或个人偏好认定偏移。"]
+    validate_bodies(chapters, enforce_limit=not auto)
+    notes = [
+        ("自动核对范围为本次触发章节所属大纲下所有已有正文章节；未写章节不参与。"
+         if auto else "只核对所选章节，未选章节未读取正文；结论基于任务读取时的资料快照，不代表全书评价。"),
+        "以已保存的大纲、人物及相关档案为准；资料没有明确约束或缺少对应时期信息时，不凭常识、类型套路或个人偏好认定偏移。",
+    ]
     if not context["character_relationships"]:
         notes.append("尚无人物关系档案；人物关系仅依据已提供的档案和正文，未记载的关系不作推断。")
     if any(right["chapter_number"] != left["chapter_number"] + 1 for left, right in zip(chapters, chapters[1:])):
         notes.append("选择的章号不连续，间隔章节中的事件未知，不据此认定因果缺失或人物突变。")
     volumes = {row["id"] for row in context["volumes"]}
     if any(row["volume_id"] not in volumes for row in chapters):
-        notes.append("部分章节未绑定所选大纲的分卷；本次以用户明确选择的大纲版本为对照基准。")
+        notes.append("部分章节未绑定核对大纲的分卷；本次以该大纲版本为对照基准。")
     context.update(selected_chapters=chapters, scope_notes=notes)
     # 原始资料只在后端用于精确校验；发给模型的阶段上下文由 consistency_scope 裁剪。
-    if len(json.dumps(context, ensure_ascii=False, default=str)) > 800000:
+    if not auto and len(json.dumps(context, ensure_ascii=False, default=str)) > 800000:
         raise HTTPException(422, "小说资料总量过大，请先精简世界观、人物关系或分卷资料")
     return context
 
@@ -411,7 +607,7 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
     return items, misc_notes
 
 
-async def discover_new_entities(engine, project_id, user, context, model=None) -> dict:
+async def discover_new_entities(engine, project_id, user, context, model=None, *, persist_misc=True) -> dict:
     emit_generation_event("status", message="正在从正文中整理新角色、势力和杂记…")
     try:
         existing_misc = await run_in_threadpool(misc_db.titles, engine, project_id)
@@ -435,24 +631,25 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
         saved = await run_in_threadpool(review_db.save_reviews, engine, user.id, project_id, items) if items else []
         auto_approved, pending = await run_in_threadpool(
             auto_approve_pending, engine, user.id, project_id)
-        chapters = {row["id"]: row for row in context["selected_chapters"]}
-        outline_id = context["outline"]["id"]
-
-        def grouped(candidates):
-            result = {}
-            for item in candidates:
-                chapter_id = item["evidence"][0]["chapter_id"]
-                result.setdefault(chapter_id, []).append(item)
-            return result
-
         misc_count = 0
-        for chapter_id, group in grouped(misc_notes).items():
-            chapter = chapters.get(chapter_id)
-            if chapter is None:
-                continue
-            misc_count += await run_in_threadpool(
-                misc_db.save_analysis_candidates, engine, project_id,
-                {"id": chapter["id"], "volume_id": chapter["volume_id"], "outline_id": outline_id}, group)
+        if persist_misc and misc_notes:
+            chapters = {row["id"]: row for row in context["selected_chapters"]}
+            outline_id = context["outline"]["id"]
+
+            def grouped(candidates):
+                result = {}
+                for item in candidates:
+                    chapter_id = item["evidence"][0]["chapter_id"]
+                    result.setdefault(chapter_id, []).append(item)
+                return result
+
+            for chapter_id, group in grouped(misc_notes).items():
+                chapter = chapters.get(chapter_id)
+                if chapter is None:
+                    continue
+                misc_count += await run_in_threadpool(
+                    misc_db.save_analysis_candidates, engine, project_id,
+                    {"id": chapter["id"], "volume_id": chapter["volume_id"], "outline_id": outline_id}, group)
         if auto_approved:
             emit_generation_event("status", message=f"发现 {auto_approved} 个新角色/势力，已自动写入角色档案。")
         if pending:
@@ -464,6 +661,20 @@ async def discover_new_entities(engine, project_id, user, context, model=None) -
     except Exception:
         logger.exception("新角色/势力/杂记识别失败；一致性报告不受影响")
         return {"saved": 0, "auto_approved": 0, "pending": 0, "misc": 0}
+
+
+async def discover_chapter_entities(project_id: int, chapter_id: int, user: CurrentAccount,
+                                    engine: Database, model=None) -> dict:
+    """正文生成后的单章实体发现：只读本章，自动写入新角色/势力档案，杂记由自校验负责。"""
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    outline_id = await run_in_threadpool(resolve_outline_id, engine, project_id, [chapter_id])
+    payload = ConsistencyRequest.model_construct(
+        outline_id=outline_id, chapter_ids=[chapter_id], model=model, instruction="", thinking=None)
+    context = await load_context(consistency_context, project_id, payload, True)
+    alias_map = await run_in_threadpool(alias_db.aliases_by_character, engine, project_id)
+    context["character_aliases"] = [alias for values in alias_map.values() for alias in values]
+    return await discover_new_entities(
+        engine, project_id, user, context, model=model, persist_misc=False)
 
 
 STAGED_CHAPTER_LIMIT = 5
@@ -621,7 +832,7 @@ async def staged_consistency(context, payload, account_id):
                     context, chunk, include_content=True, text=scope_text,
                     max_chars=MAX_STAGE_CONTEXT + 20000)
             except ConsistencyContextError:
-                raise HTTPException(422, "所选章节的设定资料过多，单次核对装不下；请缩小章节范围后重试")
+                raise HTTPException(422, "本次核对章节的设定资料过多，单次核对装不下；请精简设定资料或缩小核对范围后重试")
         chunk_context["selected_chapters"] = chunk
         validation_context = {**context, "selected_chapters": context["selected_chapters"]}
         async def chunk_operation(index=index, chunk=chunk, chunk_context=chunk_context,
@@ -785,11 +996,19 @@ async def staged_consistency(context, payload, account_id):
 
 
 @router.post("/projects/{project_id}/consistency", response_model=ConsistencyReceipt, summary="核对所选章节的一致性")
-async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user: CurrentAccount, engine: Database):
-    payload = await run_in_threadpool(resolve_outline, engine, project_id, payload)
-    await run_in_threadpool(require_selection, engine, project_id, payload, user.id)
-    emit_generation_event("status", message="正在通过 MCP 读取所选章节、大纲与人物档案…")
-    context = await load_context(consistency_context, project_id, payload)
+async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user: CurrentAccount,
+                            engine: Database, *, auto=False, discover=True, incremental=False):
+    if not auto:
+        payload = await run_in_threadpool(resolve_outline, engine, project_id, payload)
+    await run_in_threadpool(require_selection, engine, project_id, payload, user.id,
+                            enforce_body_limit=not auto)
+    emit_generation_event("status", message=(
+        "正在通过 MCP 读取该大纲全部已写章节、大纲与人物档案…" if auto
+        else "正在通过 MCP 读取所选章节、大纲与人物档案…"))
+    context = await load_context(consistency_context, project_id, payload, auto)
+    if incremental:
+        context["scope_notes"][0] = (
+            "自动增量核对范围为本次变更章节及其相邻章节；其他章节沿用上次成功核对结论。")
     # 别名用于新角色去重（正文里「陈哥」不该再建一个角色）。
     alias_map = await run_in_threadpool(alias_db.aliases_by_character, engine, project_id)
     context["character_aliases"] = [alias for values in alias_map.values() for alias in values]
@@ -834,7 +1053,9 @@ async def check_consistency(project_id: RowId, payload: ConsistencyRequest, user
         report = await generate(agents.CONSISTENCY, simple_scope, payload)
         emit_generation_event("status", message="核对完成，正在校验章节原文及对照依据…")
         report, references = validate_report(report, context)
-    entity_result = await discover_new_entities(engine, project_id, user, context, payload.model)
+    # 自动完整核对不再重跑实体发现：新角色/势力/杂记已由正文生成后的单章阶段处理。
+    entity_result = (await discover_new_entities(engine, project_id, user, context, payload.model)
+                     if discover else {"auto_approved": 0, "pending": 0})
     values = report.model_dump()
     values["limitations"] = list(dict.fromkeys([*context["scope_notes"], *report.limitations]))[:20]
     return ConsistencyReceipt(**values, project_id=project_id, outline_id=payload.outline_id,
@@ -867,6 +1088,88 @@ async def start_consistency(project_id: RowId, payload: ConsistencyRequest, user
                  "children_plan": consistency_plan_entries(chapter_ids=payload.chapter_ids)},
         operation=operation)
     return job.summary()
+
+
+def active_auto_consistency(project_id: int, outline_id: int):
+    for job in generation_jobs.store.jobs.values():
+        if (job.kind == "consistency" and job.project_id == int(project_id)
+                and str(job.resource_id) == str(outline_id)
+                and job.status not in {"completed", "failed"}
+                and isinstance(job.request, dict) and job.request.get("auto")):
+            return job
+    return None
+
+
+async def _start_auto_consistency_job(project_id: int, chapter_id: int, user: CurrentAccount,
+                                      engine: Database, *, force_full=False, plan=None):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    if plan is None:
+        plan = await run_in_threadpool(
+            auto_consistency_plan, engine, project_id, chapter_id, force_full=force_full)
+    if plan is None:
+        return None
+    outline_id, chapter_ids = plan["outline_id"], plan["scope_chapter_ids"]
+    baseline = plan.get("baseline")
+    baseline_result = baseline["result"] if baseline else None
+    baseline_job_id = baseline["job_id"] if baseline else None
+    payload = ConsistencyRequest.model_construct(
+        outline_id=outline_id, chapter_ids=chapter_ids, model=None, instruction="", thinking=None)
+
+    async def operation():
+        report = await check_consistency(
+            project_id, payload, user, engine, auto=True, discover=False,
+            incremental=plan["mode"] == "incremental")
+        if plan["mode"] == "incremental":
+            report = merge_incremental_auto_report(
+                report, baseline_result, chapter_ids, plan["chapter_ids"], baseline_job_id)
+        else:
+            report = report.model_copy(update={
+                "auto_scope": "full", "audited_chapter_ids": chapter_ids, "baseline_job_id": None})
+        report.job_id = job.id
+        await run_in_threadpool(
+            consistency_approval_db.save_issues, engine, user.id, project_id, job.id,
+            [issue.model_dump(mode="json") for issue in report.issues])
+        pending = AUTO_CONSISTENCY_PENDING.pop((int(project_id), int(outline_id)), None)
+        if pending:
+            try:
+                await _start_auto_consistency_job(
+                    project_id, pending["chapter_id"], pending["user"], pending["engine"],
+                    force_full=True)
+            except Exception:
+                logger.exception("自动一致性补跑任务发起失败：项目=%s，大纲=%s", project_id, outline_id)
+        return report
+
+    job = generation_jobs.store.start(
+        account_id=user.id, key=f"consistency:auto:{project_id}:{uuid4().hex}", kind="consistency",
+        title=(f"自动一致性核对 · {len(chapter_ids)} 章" if plan["mode"] == "full"
+               else f"自动一致性增量核对 · {len(chapter_ids)} 章"),
+        project_id=project_id, resource_id=outline_id,
+        request={"auto_created": True, "auto": True, "trigger_chapter_id": chapter_id,
+                 "outline_id": outline_id, "outline_chapter_ids": plan["chapter_ids"],
+                 "chapter_ids": chapter_ids, "auto_mode": plan["mode"],
+                 "baseline_job_id": baseline_job_id,
+                 "children_plan": consistency_plan_entries(chapter_ids=chapter_ids)},
+        operation=operation)
+    return job
+
+
+async def start_auto_consistency(project_id: int, chapter_id: int, user: CurrentAccount, engine: Database,
+                                 *, force_full=False):
+    """正文保存后自动发起：覆盖触发章节所属大纲下全部已写章节，不等待用户选择。"""
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    outline_id, chapter_ids = await run_in_threadpool(
+        auto_consistency_scope, engine, project_id, chapter_id)
+    if outline_id is None or not chapter_ids:
+        return None
+    active = active_auto_consistency(project_id, outline_id)
+    if active is not None:
+        AUTO_CONSISTENCY_PENDING[(int(project_id), int(outline_id))] = {
+            "chapter_id": chapter_id, "user": user, "engine": engine,
+        }
+        return active
+    AUTO_CONSISTENCY_PENDING.pop((int(project_id), int(outline_id)), None)
+    return await _start_auto_consistency_job(
+        project_id, chapter_id, user, engine, force_full=force_full)
 
 
 def current_world_id(engine, project_id):

@@ -158,6 +158,29 @@ def test_self_check_reads_full_content_and_saves_notes(novel, monkeypatch):
     assert state["self_check"]["notes"] == ["主角年龄与前文不一致。"]
 
 
+def test_draft_schedules_outline_consistency(novel, monkeypatch):
+    scheduled = []
+
+    async def fake_generate(role, context, payload):
+        return ChapterContentDraft(content="字" * 2000)
+
+    async def keep_receipt(receipt, *args, **kwargs):
+        return receipt
+
+    patch_draft(monkeypatch, novel, fake_generate)
+    monkeypatch.setattr(writing, "with_chapter_summary", keep_receipt)
+    monkeypatch.setattr(writing, "with_chapter_self_check", keep_receipt)
+    monkeypatch.setattr(writing, "with_chapter_discovery", keep_receipt)
+    monkeypatch.setattr(writing, "calibrate_style_baseline", keep_receipt)
+
+    async def fake_schedule(project_id, chapter_id, user, engine):
+        scheduled.append((project_id, chapter_id))
+
+    monkeypatch.setattr(writing, "schedule_auto_consistency", fake_schedule)
+    run_draft(novel)
+    assert scheduled == [(novel.project, novel.chapter)]
+
+
 def test_draft_saves_effective_word_range_for_later_checks(novel):
     row = chapter_row(novel)
     original = {key: row[key] for key in ("project_id", "volume_id", "chapter_number", "title", "summary")}

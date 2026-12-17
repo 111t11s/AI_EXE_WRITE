@@ -100,3 +100,25 @@ def test_all_chapters_failing_raises(novel, monkeypatch):
         run_batch(novel, novel.chapter_ids[:2])
     assert error.value.status_code == 502
     assert "均未生成成功" in error.value.detail
+
+
+def test_batch_schedules_one_full_consistency_after_children(novel, monkeypatch):
+    child_calls, scheduled = [], []
+
+    async def fake_write_draft(chapter_id, payload, user, engine, *, auto_outline=True):
+        child_calls.append((chapter_id, auto_outline))
+        return SimpleNamespace(warning="", word_count=2000)
+
+    async def fake_progress(*args, **kwargs):
+        return SimpleNamespace(updated_count=0, warning="")
+
+    async def fake_schedule(project_id, chapter_id, user, engine, *, force=False):
+        scheduled.append((project_id, chapter_id, force))
+
+    monkeypatch.setattr(writing, "write_draft", fake_write_draft)
+    monkeypatch.setattr(writing, "analyze_character_progress", fake_progress)
+    monkeypatch.setattr(writing, "schedule_auto_consistency", fake_schedule)
+    receipt = run_batch(novel, novel.chapter_ids)
+    assert receipt.completed_count == 3
+    assert child_calls == [(chapter_id, False) for chapter_id in novel.chapter_ids]
+    assert len(scheduled) == 1 and scheduled[0][0] == novel.project and scheduled[0][2] is True

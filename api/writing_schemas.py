@@ -773,6 +773,9 @@ class ConsistencyReceipt(ConsistencyReport):
     chapter_fingerprints: dict[str, str] = Field(default_factory=dict)
     entity_auto_approved: int = 0
     entity_pending: int = 0
+    auto_scope: Literal["full", "incremental"] | None = None
+    audited_chapter_ids: list[RowId] = Field(default_factory=list)
+    baseline_job_id: str | None = None
 
 
 class EntityEvidence(BaseModel):

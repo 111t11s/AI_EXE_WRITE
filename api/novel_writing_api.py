@@ -1152,7 +1152,8 @@ async def attach_project_facts(engine, context):
 
 
 @router.post("/chapters/{chapter_id}/draft", response_model=DraftReceipt, summary="生成并保存章节正文初稿")
-async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
+async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database,
+                      *, auto_outline=True):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
@@ -1176,9 +1177,41 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
             "可重写或手动调整篇幅。"})
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
     receipt = await with_chapter_self_check(receipt, chapter_id, content, context, payload, user, engine)
+    receipt = await with_chapter_discovery(receipt, chapter_id, context, payload, user, engine)
     chapter = context["chapter"]
     if int(chapter.get("chapter_number") or 0) == 1:
         await calibrate_style_baseline(chapter["project_id"], content, payload, user, engine)
+    if auto_outline:
+        await schedule_auto_consistency(chapter["project_id"], chapter_id, user, engine)
+    return receipt
+
+
+async def schedule_auto_consistency(project_id, chapter_id, user, engine, *, force=False):
+    """正文变化达到阈值或批量结束后，自动发起覆盖所属大纲全部已写章节的核对。"""
+    from api.novel_consistency_api import auto_consistency_due, start_auto_consistency
+    try:
+        if not force and not await run_in_threadpool(
+                auto_consistency_due, engine, project_id, chapter_id):
+            return None
+        job = await start_auto_consistency(
+            project_id, chapter_id, user, engine, force_full=force)
+        if job is not None:
+            emit_generation_event("status", message=f"已自动发起一致性核对：{job.title}。")
+    except Exception as exc:
+        logger.warning("自动一致性核对发起失败：项目=%s，章节=%s，错误=%s",
+                       project_id, chapter_id, type(exc).__name__)
+
+
+async def with_chapter_discovery(receipt, chapter_id, context, payload, user, engine):
+    """正文保存后只读本章发现新角色/势力；杂记仍由单章自校验负责。"""
+    from api.novel_consistency_api import discover_chapter_entities
+    try:
+        await discover_chapter_entities(
+            context["chapter"]["project_id"], chapter_id, user, engine, model=payload.model)
+    except Exception as exc:
+        # 实体发现失败不应影响正文交付；完整核对只处理跨章一致性。
+        logger.warning("单章实体识别未完成：章节=%s，错误=%s", chapter_id, type(exc).__name__)
+        emit_generation_event("status", message="单章实体识别未完成，完整一致性核对仍可手动发起。")
     return receipt
 
 
@@ -1312,7 +1345,7 @@ async def draft_chapter_operation(chapter, payload, user, engine):
     """单章批量写作子任务：生成正文 → 分析人物进展，失败只返回说明。"""
     draft = await write_draft(chapter["id"], DraftRequest(
         target_characters=payload.target_characters, instruction=payload.instruction,
-        model=payload.model, thinking=payload.thinking), user, engine)
+        model=payload.model, thinking=payload.thinking), user, engine, auto_outline=False)
     warning = draft.warning
     progress_count = 0
     try:
@@ -1362,6 +1395,11 @@ async def write_batch_drafts(project_id: RowId, payload: BatchDraftRequest,
         reason = warnings[0] if warnings else "模型没有返回可用正文"
         raise HTTPException(502, f"所选 {len(chapters)} 章均未生成成功，未保存任何正文：{reason}")
     emit_generation_event("status", message=f"批量写作完成：成功 {len(completed)}/{len(chapters)} 章。")
+    from api.novel_consistency_api import chapter_outline_representatives
+    representatives = await run_in_threadpool(
+        chapter_outline_representatives, engine, project_id, [row.chapter_id for row in completed])
+    for representative in representatives:
+        await schedule_auto_consistency(project_id, representative, user, engine, force=True)
     return BatchDraftReceipt(project_id=project_id, completed_count=len(completed), chapters=completed,
                              warning="；".join(warnings), failed_count=len(chapters) - len(completed))
 
@@ -1486,7 +1524,10 @@ async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentA
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
                                       context["chapter"], getattr(artifact, "character_updates", ()))
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
-    return await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
+    receipt = await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
+    receipt = await with_chapter_discovery(receipt, chapter_id, context, payload, user, engine)
+    await schedule_auto_consistency(context["chapter"]["project_id"], chapter_id, user, engine)
+    return receipt
 
 
 @router.post("/chapters/{chapter_id}/polish", response_model=DraftReceipt, summary="润色章节正文并保存为草稿")
@@ -1509,7 +1550,10 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
     receipt = await run_in_threadpool(save_rewritten_draft, engine, chapter_id, artifact.content,
                                       context["chapter"], getattr(artifact, "character_updates", ()))
     receipt = await with_chapter_summary(receipt, chapter_id, payload, user, engine)
-    return await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
+    receipt = await with_chapter_self_check(receipt, chapter_id, artifact.content, context, payload, user, engine)
+    receipt = await with_chapter_discovery(receipt, chapter_id, context, payload, user, engine)
+    await schedule_auto_consistency(context["chapter"]["project_id"], chapter_id, user, engine)
+    return receipt
 
 
 async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
@@ -1525,7 +1569,10 @@ async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: Current
     original_content = context["chapter"].get("content") or ""
     separator = "" if original_content.endswith(("\n", "\r", " ", "\t")) else "\n\n"
     saved_content = original_content + separator + artifact.content.strip()
-    return await with_chapter_self_check(receipt, chapter_id, saved_content, context, payload, user, engine)
+    receipt = await with_chapter_self_check(receipt, chapter_id, saved_content, context, payload, user, engine)
+    receipt = await with_chapter_discovery(receipt, chapter_id, context, payload, user, engine)
+    await schedule_auto_consistency(context["chapter"]["project_id"], chapter_id, user, engine)
+    return receipt
 
 
 @router.post("/chapters/{chapter_id}/character-progress", response_model=CharacterProgressReceipt,

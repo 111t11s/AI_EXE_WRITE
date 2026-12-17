@@ -1703,10 +1703,12 @@ function renderTaskResult(job, result) {
     await loadLibrary(projectId);
     if (account !== requestingAccount || state.project?.id !== projectId) return;
     if (job.kind === 'consistency') {
-      state.tab = 'consistency';
+      // 一致性核对已改为正文保存后自动发起，结果统一并入全书体检；不再恢复到手动选章页面。
+      state.tab = 'health';
       state.consistencyReport = result;
+      state.healthReport = null;
       state.entityReviews = null;
-      await loadConsistencyChapters();
+      await activate('health');
       void loadEntityReviews(projectId);
     } else if (job.kind === 'characters') {
       if (result.volume_id) {
@@ -3582,7 +3584,7 @@ function consistencyView() {
 }
 
 function consistencySummaryView(report) {
-  const verdicts = {consistent: '所选范围未发现明确偏移', drifted: '发现偏移，建议修正', insufficient: '资料不足，暂无法完整判断'};
+  const verdicts = {consistent: '核对范围未发现明确偏移', drifted: '发现偏移，建议修正', insufficient: '资料不足，暂无法完整判断'};
   return panel('核对结果', stack(
     prose(verdicts[report.verdict] || '核对完成'),
     element('div', {class: 'hero-meta'}, pill(`问题 ${report.issues.length} 项`),
@@ -3660,7 +3662,7 @@ function entityReviewPanel(report) {
 }
 
 function consistencyReportView(report) {
-  const verdicts = {consistent: '所选范围未发现明确偏移', drifted: '发现偏移，建议修正', insufficient: '资料不足，暂无法完整判断'};
+  const verdicts = {consistent: '核对范围未发现明确偏移', drifted: '发现偏移，建议修正', insufficient: '资料不足，暂无法完整判断'};
   const categories = {plot: '剧情偏移', character: '人物偏移', world: '设定冲突', continuity: '章节衔接'};
   const kinds = {project: '小说设定', outline: '大纲', volume: '分卷', plot_beat: '剧情节点', character: '人物档案',
     character_relationship: '人物关系', volume_character: '本卷戏份', world: '世界观', region: '地域档案',
