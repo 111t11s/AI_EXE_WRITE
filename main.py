@@ -62,6 +62,8 @@ from api.outline_plan_api import router as outline_plan_router
 from api.novel_consistency_api import router as consistency_router
 from api.novel_character_profile_api import router as character_profile_router
 from api.novel_character_progress_api import router as character_progress_router
+from api.novel_canon_api import router as canon_router
+from api.novel_issue_api import router as issue_router
 from api.character_template_api import router as character_template_router
 from api.plot_template_api import router as plot_template_router
 from api.world_template_api import router as world_template_router
@@ -134,6 +136,8 @@ app.include_router(world_template_router, prefix=CRUD_PREFIX)
 app.include_router(faction_template_router, prefix=CRUD_PREFIX)
 app.include_router(creation_plan_router, prefix=CRUD_PREFIX)
 app.include_router(character_progress_router, prefix=CRUD_PREFIX)
+app.include_router(canon_router, prefix=CRUD_PREFIX)
+app.include_router(issue_router, prefix=CRUD_PREFIX)
 app.include_router(export_router, prefix=CRUD_PREFIX)
 app.mount("/", FrontendFiles(directory=PROJECT_ROOT / "frontend", html=True), name="frontend")
 

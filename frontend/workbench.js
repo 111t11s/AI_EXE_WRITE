@@ -3051,6 +3051,9 @@ function hero(project, compact = false) {
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
       state.busy || state.projectLoading || Boolean(state.projectError)),
     project.is_public ? element('a', {class: 'button secondary', href: `/public.html?book=${project.id}`}, '公开阅读 ↗') : null,
+    !compact && !importedBook() && !readOnlyProject() && project.status !== 'completed'
+      ? button('标记完本', markProjectCompleted, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError))
+      : null,
     // 删除/回收站属于项目管理，导入作品也允许；用普通 button 避免被写操作门禁隐藏。
     button('移入回收站', moveProjectToTrash, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)));
   return element('section', {class: `hero project-hero${compact ? ' compact' : ' overview-hero'}`},
@@ -3123,6 +3126,26 @@ async function togglePublication() {
     notify(publish ? '书籍已发布，后续正文更新将自动同步到公共书架。' : '已取消发布，书籍已从公共书架移除。');
   } catch (error) {
     if (account === requestingAccount) notify(`操作失败：${error.message}`, 'error');
+  } finally {
+    if (account === requestingAccount) { setBusy(); render(); }
+  }
+}
+
+async function markProjectCompleted() {
+  const project = state.project;
+  if (!project || state.busy) return;
+  if (!window.confirm(`确认将《${project.title || '未命名小说'}》标记为完本吗？完本前需要通过当前书级一致性核对。`)) return;
+  const requestingAccount = account;
+  setBusy('正在检查完本条件…');
+  render();
+  try {
+    const updated = await api(`/projects/${project.id}`, {method: 'PATCH', data: {status: 'completed'}});
+    if (account !== requestingAccount) return;
+    state.project = updated;
+    state.projects = (state.projects || []).map(item => item.id === updated.id ? updated : item);
+    notify('作品已标记为完本。');
+  } catch (error) {
+    if (account === requestingAccount) notify(`无法标记完本：${error.message}`, 'error');
   } finally {
     if (account === requestingAccount) { setBusy(); render(); }
   }
@@ -7589,6 +7612,11 @@ function healthPage() {
   for (const row of rows) if (byLevel[row.level] !== undefined) byLevel[row.level] += 1;
   const checks = report.checks || [];
   const kinds = checks.filter(check => check.count > 0);
+  const consistencyInfo = report.consistency || {};
+  const coverage = consistencyInfo.coverage || {};
+  const coverageStale = Number(coverage.stale || 0);
+  const coverageTotal = Number(coverage.total || 0);
+  const coverageCurrent = Number(coverage.current || 0);
 
   const levelChoices = [['all', '全部级别'], ['fix', '必须处理'], ['advise', '建议核对'], ['note', '提示']];
   const levelSelect = element('select', {class: 'health-filter-select', 'aria-label': '按级别筛选',
@@ -7647,6 +7675,12 @@ function healthPage() {
         stats.consistency_checked_at
           ? pill(`已并入一致性核对 ${String(stats.consistency_checked_at).slice(0, 16).replace('T', ' ')}`)
           : null,
+        consistencyInfo.scope === 'book'
+          ? pill(`全书一致性覆盖 ${coverageCurrent}/${coverageTotal} 章`, coverageStale > 0)
+          : null,
+        consistencyInfo.scope === 'book' && coverageStale > 0
+          ? pill(`待复核 ${coverageStale} 章`, true)
+          : null,
         pill(`对话占比 ${stats.dialogue ?? 0}%`),
         diff ? pill(`较上次 ${delta.words >= 0 ? '+' : ''}${Number(delta.words || 0).toLocaleString()} 字`,
           delta.words < 0) : null),
@@ -7689,6 +7723,7 @@ function healthPage() {
         button('保存快照并对比', saveHealthSnapshot, 'primary', state.busy),
         button('导出 Markdown', () => downloadHealthReport('md'), 'secondary', state.busy),
         button('导出 JSON', () => downloadHealthReport('json'), 'secondary', state.busy),
+        button('全书一致性核对', startBookConsistency, 'primary', state.busy),
         button('重新体检', loadHealthReport, 'secondary', state.healthLoading || state.busy),
         button('刷新历史', loadHealthHistory, 'secondary', state.busy))),
     (state.healthSnapshots || []).length ? panel('历史快照', stack(
@@ -7698,6 +7733,22 @@ function healthPage() {
           `必须 ${row.fix_count} / 建议 ${row.advise_count} / 提示 ${row.note_count}`))))) : null
   );
 }
+async function startBookConsistency() {
+  if (!state.project || state.busy) return;
+  setBusy('正在提交全书一致性核对…');
+  try {
+    const job = await post(`/writing/projects/${state.project.id}/consistency/book/tasks`, {});
+    recordJob(job);
+    notify('已提交全书一致性核对，完成后回到全书体检查看覆盖和问题。');
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交全书一致性核对失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
 async function saveHealthSnapshot() {
   if (!state.project || state.busy) return;
   setBusy('正在保存体检快照…');

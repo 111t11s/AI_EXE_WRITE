@@ -20,13 +20,16 @@ from agents.mcp.worldbuilding import NovelToolError
 from api import novel_writing_api as writing
 from api import generation_jobs
 from api import novel_consistency_api as consistency_api
+from api.character_progress import body_hash
 from api.novel_writing_store import load_chapter_check_state
 from api.writing_schemas import (ChapterContentDraft, ChapterConformanceIssue, ChapterConformanceReport,
                                  ConsistencyChunkFact, ConsistencyChunkReport,
                                  ConsistencyIssue, ConsistencyReceipt, ConsistencyReport, EntityDiscoveryReport)
+from api.writing_schemas import WritingInput
 from core.config import Settings
 from core.identity import AUTH_TOKEN
 from db import generation_jobs as job_db
+from db.character_progress import character_progress
 from test_character_generation import novel
 from main import app
 
@@ -1125,3 +1128,122 @@ def test_failed_repair_returns_issue_to_approval_pending(selection, monkeypatch)
     pending = data["client"].get("/api/v1/approvals", headers=data["headers"]["writer"]).json()
     assert any(row["job_id"] == item["job_id"] and row["issue_index"] == 0
                for row in pending["consistency_issues"])
+
+
+def test_book_consistency_covers_all_outlines_and_marks_stale(selection, monkeypatch):
+    data = selection
+    create = data["create"]
+    other_outline = create("outlines", project_id=data["project"], version_no=2,
+                           summary="全书书级核对第二卷", central_conflict="另一卷冲突")
+    other_volume = create("outline-volumes", outline_id=other_outline, volume_number=2,
+                          title="第二卷终点", summary="第二卷摘要")
+    fifth = create("chapters", project_id=data["project"], volume_id=other_volume, chapter_number=5,
+                   title="终点章", summary="终点章摘要", content="第5章正文，用于验证跨大纲覆盖。")
+    with data["engine"].begin() as connection:
+        contents = {int(row["chapter_number"]): row["content"] for row in connection.execute(text(
+            "SELECT chapter_number, content FROM novel_chapter WHERE project_id=:project AND chapter_number IN (1, 2, 5)"),
+            {"project": data["project"]}).mappings().all()}
+        connection.execute(character_progress.insert(), [
+            {"project_id": data["project"], "chapter_id": data["chapter_ids"][number - 1] if number < 5 else fifth,
+             "character_id": data["character"], "content_hash": body_hash(contents[number]),
+             "actions": "林川在渡口", "current_state": "林川在渡口", "relationships": "",
+             "evidence": json.dumps([contents[number]], ensure_ascii=False)}
+            for number in (1, 2, 5)
+        ])
+    blocked = data["client"].patch(
+        f'/api/v1/projects/{data["project"]}', json={"status": "completed"},
+        headers=data["headers"]["writer"])
+    assert blocked.status_code == 409 and "尚无全书一致性基线" in blocked.json()["detail"]
+    direct = data["client"].post(
+        "/api/v1/projects", json={"title": "不能直接完本", "status": "completed"},
+        headers=data["headers"]["writer"])
+    assert direct.status_code == 422
+    seen = {}
+
+    def generate(role, context, profile=None):
+        assert role == agents.CONSISTENCY
+        seen["numbers"] = [row["chapter_number"] for row in context["selected_chapters"]]
+        seen["outline_id"] = context["outline"]["id"]
+        seen["volume_count"] = len(context["volumes"])
+        return ConsistencyReport(verdict="consistent", summary="未发现偏移", limitations=[], issues=[])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    generation_jobs.store.engine_factory = lambda: data["engine"]
+    account_id = data["client"].get("/api/v1/auth/me", headers=data["headers"]["writer"]).json()["id"]
+    token = data["headers"]["writer"]["Authorization"].split()[1]
+
+    async def run():
+        token_context = AUTH_TOKEN.set(token)
+        try:
+            summary = await consistency_api.start_book_consistency(
+                data["project"], WritingInput(), SimpleNamespace(id=account_id), data["engine"])
+            job = generation_jobs.store.jobs[summary["id"]]
+            result = await generation_jobs.store.wait(job)
+            await generation_jobs.store.flush()
+            return job, result
+        finally:
+            AUTH_TOKEN.reset(token_context)
+
+    job, result = asyncio.run(run())
+    assert seen["numbers"] == [1, 2, 3, 4, 5]
+    assert seen["outline_id"] == other_outline and seen["volume_count"] == 2
+    assert job.request["book_scope"] is True
+    assert result["auto_scope"] == "book"
+    assert [row["chapter_number"] for row in result["chapters"]] == [1, 2, 3, 4, 5]
+    assert {str(data["chapter_ids"][0]), str(data["chapter_ids"][1]), str(fifth)} <= set(result["chapter_entities"])
+    assert set(result["audited_chapter_ids"]) == set(data["chapter_ids"]) | {
+        row["id"] for row in data["client"].get(
+            "/api/v1/chapters", params={"project_id": data["project"], "limit": 100},
+            headers=data["headers"]["writer"]).json()["items"] if row["chapter_number"] == 5}
+
+    state = consistency_api.book_consistency_state(data["engine"], data["project"])
+    assert state["available"] and state["coverage"]["current"] == 5
+    assert state["coverage"]["stale"] == 0 and state["coverage"]["never"] == 0
+    endpoint = data["client"].get(
+        f'/api/v1/writing/projects/{data["project"]}/consistency/book',
+        headers=data["headers"]["writer"])
+    assert endpoint.status_code == 200, endpoint.text
+    assert endpoint.json()["baseline"]["job_id"] == job.id
+    assert endpoint.json()["completion"]["ready"] is True
+    canon_ids = []
+    for value in ("甲", "乙"):
+        created_assertion = data["client"].post(
+            f'/api/v1/writing/projects/{data["project"]}/canon/assertions',
+            json={"entity_type": "item", "entity_key": "渡舟令", "attribute": "owner",
+                  "value": value, "valid_from_chapter": 1}, headers=data["headers"]["writer"])
+        assert created_assertion.status_code == 201, created_assertion.text
+        canon_ids.append(created_assertion.json()["id"])
+    canon_block = data["client"].patch(
+        f'/api/v1/projects/{data["project"]}', json={"status": "completed"},
+        headers=data["headers"]["writer"])
+    assert canon_block.status_code == 409 and "正典确定性规则" in canon_block.json()["detail"]
+    for assertion_id in canon_ids:
+        rejected = data["client"].post(
+            f"/api/v1/writing/canon/assertions/{assertion_id}/status",
+            json={"status": "superseded"}, headers=data["headers"]["writer"])
+        assert rejected.status_code == 200, rejected.text
+    completed = data["client"].patch(
+        f'/api/v1/projects/{data["project"]}', json={"status": "completed"},
+        headers=data["headers"]["writer"])
+    assert completed.status_code == 200, completed.text
+    reopened = data["client"].patch(
+        f'/api/v1/projects/{data["project"]}', json={"status": "writing"},
+        headers=data["headers"]["writer"])
+    assert reopened.status_code == 200, reopened.text
+
+    with data["engine"].begin() as connection:
+        connection.execute(text("UPDATE novel_chapter SET content=:content WHERE id=:id"),
+                           {"content": "第1章被改写后，书级基线应把它标记为待复核。",
+                            "id": data["chapter_ids"][0]})
+    state = consistency_api.book_consistency_state(data["engine"], data["project"])
+    assert state["coverage"]["current"] == 2
+    assert state["coverage"]["stale"] == 3 and state["coverage"]["stale_chapter_numbers"] == [1, 2, 5]
+    assert state["coverage"]["dependency_stale_chapter_numbers"] == [2, 5]
+    stale_gate = data["client"].patch(
+        f'/api/v1/projects/{data["project"]}', json={"status": "completed"},
+        headers=data["headers"]["writer"])
+    assert stale_gate.status_code == 409 and "第 1" in stale_gate.json()["detail"]
+    health = asyncio.run(writing.compute_health(data["engine"], data["project"]))
+    assert health["consistency"]["scope"] == "book"
+    assert health["consistency"]["coverage"]["stale"] == 3
+    assert any(row.get("title") == "全书一致性核对已过期" for row in health["findings"])

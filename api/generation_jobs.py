@@ -40,7 +40,7 @@ KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "co
   "creation_entity_rewrite": "characters", "creation_entity_discuss": "characters", "creation_allocation": "outline", "creation_outline": "outline", "creation_outline_batch": "outline", "creation_calibration": "outline",
                  "outline_directions": "outline", "outline_adopt": "outline",
                  "outline_skeleton": "outline", "outline_requirements": "outline",
-                 "outline_brief": "outline",
+                 "outline_brief": "outline", "canon_extract": "other",
     "plan_chapter": "plan", "draft_chapter": "draft", "humanize": "draft", "humanize_batch": "draft", "health_fix": "draft"}
 STATUSES = {"all", "running", "completed", "failed"}
 

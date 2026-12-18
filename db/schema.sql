@@ -522,6 +522,34 @@ CREATE TABLE IF NOT EXISTS novel_character_progress (
     CONSTRAINT fk_progress_character FOREIGN KEY (character_id) REFERENCES novel_character(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='正文人物进展档案表';
 
+CREATE TABLE IF NOT EXISTS novel_canon_assertion (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '正典断言主键',
+    project_id BIGINT UNSIGNED NOT NULL COMMENT '所属小说项目 ID',
+    entity_type VARCHAR(32) NOT NULL COMMENT '实体类型 character/item/place/faction/promise/timeline/fact/term',
+    entity_key VARCHAR(200) NOT NULL COMMENT '实体稳定键：人物 ID 或业务键',
+    entity_name VARCHAR(200) NOT NULL DEFAULT '' COMMENT '实体展示名',
+    attribute VARCHAR(64) NOT NULL COMMENT '属性：life_status/owner/quantity/deadline_chapter/current_state 等',
+    value LONGTEXT NOT NULL COMMENT '属性值；按 attribute 约定语义',
+    valid_from_chapter INT NULL COMMENT '生效起始章号',
+    valid_to_chapter INT NULL COMMENT '失效章号；空表示尚未失效',
+    source_chapter_id BIGINT UNSIGNED NULL COMMENT '证据来源章节 ID',
+    source_quote LONGTEXT NOT NULL COMMENT '证据正文原句',
+    origin VARCHAR(32) NOT NULL DEFAULT 'manual' COMMENT 'blueprint/outline/summary/progress/fact/chapter/manual',
+    validity_kind VARCHAR(32) NOT NULL DEFAULT 'fact' COMMENT 'fact/belief/rumor/plan',
+    status VARCHAR(16) NOT NULL DEFAULT 'candidate' COMMENT 'candidate/established/superseded/rejected',
+    confidence FLOAT NOT NULL DEFAULT 1 COMMENT '抽取置信度',
+    supersedes_id BIGINT UNSIGNED NULL COMMENT '替代的旧断言 ID',
+    fingerprint CHAR(64) NOT NULL COMMENT '幂等指纹',
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_canon_project_fingerprint (project_id, fingerprint),
+    KEY idx_canon_project_entity (project_id, entity_type, entity_key),
+    KEY idx_canon_project_status (project_id, status),
+    CONSTRAINT fk_canon_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE,
+    CONSTRAINT fk_canon_source_chapter FOREIGN KEY (source_chapter_id) REFERENCES novel_chapter(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='全书正典状态账本断言';
+
 CREATE TABLE IF NOT EXISTS app_consistency_approval (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     account_id BIGINT UNSIGNED NOT NULL,
@@ -538,6 +566,33 @@ CREATE TABLE IF NOT EXISTS app_consistency_approval (
     CONSTRAINT fk_consistency_approval_account FOREIGN KEY (account_id) REFERENCES app_account(id) ON DELETE CASCADE,
     CONSTRAINT fk_consistency_approval_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='一致性修复意见审批记录';
+CREATE TABLE IF NOT EXISTS app_consistency_issue (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '一致性问题生命周期主键',
+    project_id BIGINT UNSIGNED NOT NULL COMMENT '所属小说项目 ID',
+    fingerprint CHAR(64) NOT NULL COMMENT '问题去重指纹',
+    source VARCHAR(16) NOT NULL DEFAULT 'model' COMMENT 'model/canon',
+    severity VARCHAR(16) NOT NULL COMMENT 'major/minor',
+    category VARCHAR(64) NOT NULL DEFAULT '' COMMENT '问题类别',
+    title VARCHAR(500) NOT NULL COMMENT '问题标题',
+    payload LONGTEXT NOT NULL COMMENT '完整问题快照 JSON',
+    evidence_chapter_ids LONGTEXT NOT NULL COMMENT '证据章节 ID JSON',
+    status VARCHAR(16) NOT NULL DEFAULT 'open' COMMENT 'open/accepted/fixing/resolved/waived/stale',
+    first_seen_job_id VARCHAR(64) NOT NULL COMMENT '首次发现任务 ID',
+    last_seen_job_id VARCHAR(64) NOT NULL COMMENT '最近验证任务 ID',
+    first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    resolved_at TIMESTAMP NULL,
+    waived_by BIGINT UNSIGNED NULL COMMENT '豁免操作人',
+    waived_reason LONGTEXT NULL COMMENT '豁免原因',
+    waived_at TIMESTAMP NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_consistency_issue_project_fingerprint (project_id, fingerprint),
+    KEY idx_consistency_issue_status (project_id, status, severity),
+    CONSTRAINT fk_consistency_issue_project FOREIGN KEY (project_id) REFERENCES novel_project(id) ON DELETE CASCADE,
+    CONSTRAINT fk_consistency_issue_waiver FOREIGN KEY (waived_by) REFERENCES app_account(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='一致性问题持久化与生命周期';
 CREATE TABLE IF NOT EXISTS app_outline_ledger (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT COMMENT '台账快照主键',
     project_id BIGINT UNSIGNED NOT NULL COMMENT '所属小说项目',

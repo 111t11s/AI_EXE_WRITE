@@ -24,7 +24,9 @@ from agents.outline_skills import OutlineSkillError
 from agents.prose_skills import ProseSkillError
 from api.generation_stream import generation_response
 from api import generation_jobs
+from api.canon_ledger import canon_health, chapter_plan_precheck
 from db import generation_jobs as job_db
+from db import consistency_issues as consistency_issue_db
 from api.account_api import CurrentAccount
 from api.ownership import require_resource
 from agents.mcp.worldbuilding import NovelToolError, call_novel_tool, novel_session
@@ -722,7 +724,7 @@ async def load_context(loader, *args):
             except (HTTPException, NovelToolError) as exc:
                 problem = exc
     except Exception as exc:
-        logger.warning("写作资料连接失败：异常类型=%s", type(exc).__name__)
+        logger.exception("写作资料连接失败：异常类型=%s", type(exc).__name__)
         raise HTTPException(503, "无法连接小说 MCP 服务") from None
     if isinstance(problem, HTTPException):
         raise problem
@@ -1153,8 +1155,12 @@ async def attach_project_facts(engine, context):
 
 @router.post("/chapters/{chapter_id}/draft", response_model=DraftReceipt, summary="生成并保存章节正文初稿")
 async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database,
-                      *, auto_outline=True):
+    *, auto_outline=True):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    precheck = await run_in_threadpool(chapter_plan_precheck, engine, chapter_id)
+    if not precheck["passed"]:
+        reasons = "；".join(str(item.get("message") or item.get("rule_id")) for item in precheck["issues"])
+        raise HTTPException(409, f"章前正典预检未通过：{reasons}")
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
@@ -1639,7 +1645,8 @@ def load_health_chapters(engine, project_id):
     chapter = tables["novel_chapter"]
     with engine.connect() as connection:
         rows = connection.execute(select(
-            chapter.c.id, chapter.c.volume_id, chapter.c.chapter_number, chapter.c.title, chapter.c.content,
+            chapter.c.id, chapter.c.project_id, chapter.c.volume_id, chapter.c.chapter_number, chapter.c.title,
+            chapter.c.summary, chapter.c.content,
             chapter.c.word_count, chapter.c.actual_summary, chapter.c.status, chapter.c.fact_conflicts,
             chapter.c.opening_type, chapter.c.hook_type, chapter.c.check_state,
         ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
@@ -1708,21 +1715,35 @@ async def compute_health(engine, project_id):
                    if isinstance(row.get("word_range"), dict) and row["word_range"].get("min")), default=None)
     if minimum is None:
         minimum = await run_in_threadpool(project_chapter_minimum, engine, project_id)
-    # 把最近一次一致性核对的问题并进体检，体检就是全书健康总览。
-    latest = await run_in_threadpool(job_db.latest_result, engine, project_id, "consistency")
+    # 书级核对优先；旧项目还没有书级结果时退回最近一次章节/卷级一致性任务。
+    latest_book = await run_in_threadpool(job_db.latest_book_result, engine, project_id)
+    latest = latest_book or await run_in_threadpool(job_db.latest_result, engine, project_id, "consistency")
+    issue_statuses = await run_in_threadpool(consistency_issue_db.status_map, engine, project_id)
     consistency = None
     if latest and isinstance(latest.get("result"), dict):
         checked_at = latest["checked_at"]
         # 存快照/导出时会把整份报告 json.dumps，时间先转成字符串。
         if hasattr(checked_at, "isoformat"):
             checked_at = checked_at.isoformat()
-        consistency = {"checked_at": checked_at, "issues": latest["result"].get("issues") or []}
-    return build_health_report(chapters, characters, minimum, consistency)
+        issues = [issue for issue in (latest["result"].get("issues") or [])
+                  if issue_statuses.get(consistency_issue_db.issue_fingerprint(issue))
+                  not in {"resolved", "waived"}]
+        consistency = {"checked_at": checked_at, "issues": issues,
+                       "scope": "book" if latest_book else "chapter",
+                       "job_id": (latest_book or {}).get("job_id") or latest["result"].get("job_id")}
+        if latest_book:
+            from api.novel_consistency_api import book_coverage_snapshot
+            consistency["coverage"] = book_coverage_snapshot(chapters, latest_book["result"])
+        consistency["issue_count"] = len(issues)
+        consistency["major_count"] = sum(1 for issue in issues if issue.get("severity") == "major")
+    canon = await run_in_threadpool(canon_health, engine, project_id)
+    return build_health_report(chapters, characters, minimum, consistency, canon)
 
 
 @router.get("/projects/{project_id}/health", summary="全书确定性体检（不调用模型）")
 async def project_health(project_id: RowId, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    await generation_jobs.store.flush()
     return await compute_health(engine, project_id)
 
 

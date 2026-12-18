@@ -29,7 +29,7 @@ CHECK_NAMES = [
     ("ending", "章末钩子"), ("repeats", "短语重复"), ("summary", "摘要覆盖"),
     ("numbers", "自报数字"), ("shape", "开篇与钩子"), ("fact", "事实矛盾"), ("voice", "人物声音"),
     ("consistency", "一致性核对"), ("self_check", "正文自校验"), ("review", "审读建议"),
-    ("conformance", "章节符合度"),
+    ("conformance", "章节符合度"), ("canon", "正典规则"),
 ]
 LEVEL_ORDER = {"fix": 0, "advise": 1, "note": 2}
 
@@ -328,6 +328,27 @@ def consistency_findings(consistency) -> list[dict]:
         })
     return findings
 
+
+def consistency_coverage_findings(consistency) -> list[dict]:
+    """书级核对后正文又发生变化时，提醒重新核对，而不是继续沿用旧结论。"""
+    if (consistency or {}).get("scope") != "book":
+        return []
+    coverage = consistency.get("coverage") or {}
+    findings = []
+    stale = coverage.get("stale_chapter_numbers") or []
+    never = coverage.get("never_chapter_numbers") or []
+    if stale:
+        numbers = "、".join(str(number) for number in stale[:20])
+        findings.append({"level": "fix", "kind": "consistency", "chapter": None,
+                         "title": "全书一致性核对已过期",
+                         "detail": f"第 {numbers} 章在书级核对后发生变化，需重新运行全书一致性核对。"})
+    if never:
+        numbers = "、".join(str(number) for number in never[:20])
+        findings.append({"level": "fix", "kind": "consistency", "chapter": None,
+                         "title": "章节尚未纳入书级核对",
+                         "detail": f"第 {numbers} 章没有出现在最近一次书级核对中。"})
+    return findings
+
 def _clip(text, limit=200) -> str:
     return str(text or "").strip()[:limit]
 
@@ -402,7 +423,7 @@ def conformance_flags(chapters) -> list[dict]:
     return findings
 
 
-def build_health_report(chapters, characters, minimum: int | None = None, consistency=None) -> dict:
+def build_health_report(chapters, characters, minimum: int | None = None, consistency=None, canon=None) -> dict:
     """chapters 需含 chapter_number/title/content/word_count/actual_summary/status，按章号升序。"""
     chapters = sorted(chapters, key=lambda row: row["chapter_number"])
     written = [row for row in chapters if (row.get("content") or "").strip()]
@@ -439,6 +460,12 @@ def build_health_report(chapters, characters, minimum: int | None = None, consis
     findings.extend(conformance_flags(chapters))
     findings.extend(voice_flags(chapters, characters))
     findings.extend(consistency_findings(consistency))
+    findings.extend(consistency_coverage_findings(consistency))
+    for item in (canon or {}).get("findings") or []:
+        findings.append({"level": item.get("level") or "note", "kind": "canon",
+                         "chapter": item.get("chapter"), "title": item.get("title") or "正典规则",
+                         "detail": item.get("detail") or "", "rule_id": item.get("rule_id"),
+                         "assertion_ids": item.get("assertion_ids") or []})
     findings.extend(shape_flags(chapters))
     findings.extend(rhythm_flags(chapters, minimum))
     findings.extend(ending_flags(chapters))
@@ -480,6 +507,8 @@ def build_health_report(chapters, characters, minimum: int | None = None, consis
         "stats": {"chapters": len(chapters), "written": len(written), "words": sum(words),
                   "median": median_of(words) or 0, "dialogue": round((median_ratio or 0) * 100),
                   "consistency_checked_at": (consistency or {}).get("checked_at")},
+        "consistency": {key: value for key, value in (consistency or {}).items() if key != "issues"},
+        "canon": {key: value for key, value in (canon or {}).items() if key != "findings"},
         "checks": checks,
         "findings": findings,
         "repeats": repeats,

@@ -151,6 +151,9 @@ def add_resource(resource: CrudResource):
             values["account_id"] = user.id
         if resource.session_ids:
             values["id"] = str(uuid4())
+        if (table_name == "novel_project" and values.get("status") == "completed"
+                and not (values.get("imported_from") or "").strip()):
+            raise HTTPException(422, "新项目不能直接以完本状态创建，请先完成全书一致性核对。")
         with transaction(engine) as connection:
             import_guard.ensure_writable(
                 engine, project_id_for_values(connection, table_name, values), connection=connection)
@@ -174,6 +177,19 @@ def add_resource(resource: CrudResource):
         changes = payload.model_dump(exclude_unset=True)
         if not changes:
             raise HTTPException(422, "请提供至少一个要更新的字段")
+        if table_name == "novel_project" and changes.get("status") == "completed":
+            with engine.connect() as check_connection:
+                require_owned(check_connection, table_name, record_id, user.id)
+                current = check_connection.execute(select(
+                    relation.c.status, relation.c.imported_from).where(
+                    relation.c.id == record_id)).mappings().first()
+            if (current and current.get("status") != "completed"
+                    and not (current.get("imported_from") or "").strip()):
+                # 完本门禁在写入事务之前读取书级基线，避免持锁时再开连接造成数据库锁等待。
+                from api.novel_consistency_api import completion_readiness
+                readiness = completion_readiness(engine, record_id)
+                if not readiness["ready"]:
+                    raise HTTPException(409, "尚不满足完本条件：" + "；".join(readiness["blockers"]))
         with transaction(engine) as connection:
             require_owned(connection, table_name, record_id, user.id)
             if table_name != "novel_project":

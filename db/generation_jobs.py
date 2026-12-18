@@ -133,6 +133,27 @@ def latest_auto_result(engine, project_id: int, outline_id: int) -> dict | None:
     return None
 
 
+def latest_book_result(engine, project_id: int) -> dict | None:
+    """取某项目最近一次成功的全书级一致性任务（书级 baseline）。"""
+    with engine.connect() as connection:
+        rows = connection.execute(select(generation_job).where(
+            generation_job.c.project_id == project_id,
+            generation_job.c.kind == "consistency",
+            generation_job.c.status == "completed",
+        ).order_by(generation_job.c.finished_at.desc(),
+                   generation_job.c.created_at.desc()).limit(50)).mappings().all()
+    for row in rows:
+        request = _load(row["request"])
+        if not isinstance(request, dict) or not request.get("book_scope"):
+            continue
+        result = _load(row["result"])
+        if not isinstance(result, dict):
+            continue
+        return {"checked_at": row["finished_at"] or row["created_at"],
+                "result": result, "request": request, "job_id": row["id"]}
+    return None
+
+
 def delete_rows(engine, job_ids) -> int:
     ids = [job_id for job_id in job_ids if job_id]
     if not ids:

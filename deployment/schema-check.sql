@@ -24,9 +24,11 @@
 --   app_setting_expansion                    python -m db.migrate_setting_expansion / deployment/setting-expansion.sql
 --   app_entity_review                        python -m db.migrate_entity_reviews / deployment/entity-reviews.sql
 --   app_consistency_approval                 python -m db.migrate_consistency_approvals / deployment/consistency-approvals.sql
+--   app_consistency_issue                    python -m db.migrate_consistency_issues / deployment/consistency-issues.sql
 --   novel_foreshadow / novel_misc_note       python -m db.migrate_story_notes / deployment/story-notes.sql
 --   novel_foreshadow_chapter                 python -m db.migrate_foreshadow_chapters / deployment/foreshadow-chapters.sql
 --   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
+--   novel_canon_assertion（整表）              python -m db.migrate_canon_ledger / deployment/canon-ledger.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
 --   app_account.preferences                   python -m db.migrate_account_preferences / deployment/account-preferences.sql
 --   app_health_snapshot（整表）                 python -m db.migrate_health_snapshots / deployment/health-snapshots.sql
@@ -111,7 +113,11 @@ SELECT 'app_account' AS t
     UNION ALL
     SELECT 'novel_character_progress' AS t
     UNION ALL
+    SELECT 'novel_canon_assertion' AS t
+    UNION ALL
     SELECT 'app_consistency_approval' AS t
+    UNION ALL
+    SELECT 'app_consistency_issue' AS t
     UNION ALL
     SELECT 'app_creation_plan' AS t
     UNION ALL

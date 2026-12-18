@@ -214,6 +214,8 @@ class ConsistencySuggestion(BaseModel):
     model: str | None = Field(default=None, max_length=40)
     # 正文/依据已变化时也按当前内容修复（前端二次确认后才下发）。
     allow_stale: bool = False
+    # 世界观/项目/大纲等全局修复必须显式确认。
+    confirm_global: bool = False
 
 
 class ConsistencyRepairRequest(BaseModel):
@@ -224,6 +226,7 @@ class ConsistencyRepairRequest(BaseModel):
     issue_indexes: list[int] = Field(min_length=1, max_length=50)
     model: str | None = Field(default=None, max_length=40)
     allow_stale: bool = False
+    confirm_global: bool = False
 
 
 class Generated(BaseModel):
@@ -750,7 +753,8 @@ class ConsistencyChunkReport(Generated):
 class ConsistencyReport(Generated):
     verdict: Literal["consistent", "drifted", "insufficient"]
     summary: Detail
-    issues: list[ConsistencyIssue] = Field(max_length=30)
+    # Book-level reports must not silently lose issues beyond the old 30 cap.
+    issues: list[ConsistencyIssue] = Field(default_factory=list, max_length=300)
     limitations: list[Detail] = Field(default_factory=list, max_length=12)
 
 
@@ -773,9 +777,10 @@ class ConsistencyReceipt(ConsistencyReport):
     chapter_fingerprints: dict[str, str] = Field(default_factory=dict)
     entity_auto_approved: int = 0
     entity_pending: int = 0
-    auto_scope: Literal["full", "incremental"] | None = None
+    auto_scope: Literal["full", "incremental", "book"] | None = None
     audited_chapter_ids: list[RowId] = Field(default_factory=list)
     baseline_job_id: str | None = None
+    chapter_entities: dict[str, list[str]] = Field(default_factory=dict)
 
 
 class EntityEvidence(BaseModel):
