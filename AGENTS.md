@@ -63,6 +63,12 @@ python tools/build_android.py --bootstrap
 > 会报 `schannel: AcquireCredentialsHandle failed: SEC_E_NO_CREDENTIALS`；本地 commit 不受影响。
 > **改表/改模型字段后必须重启 API**：MCP 子进程按磁盘代码启动，与旧 API 进程版本不一致时，`read_*` 工具会报「数据格式与工具定义不符」，任务会莫名失败。
 
+### 3.1 测试生成账号约定
+
+- **端到端、全流程、批量生成测试统一使用已有的 `admin` 账号**（账号名 `admin`），不再为每次验证注册临时普通账号；管理员权限 `is_admin` 是否启用由当前环境决定。
+- 测试项目建在 `admin` 自己的书架下。若该账号启用了管理员权限，它也只能只读查看其他账号的小说、不能修改他人作品，因此不能用 `admin` 去修改其他账号已有的小说来跑生成。
+- `admin` 密码不写入仓库、脚本或日志；需要登录时由用户提供，或复用已授权的浏览器会话。
+
 ## 4. 代码约定（违反会出问题）
 
 - **数据库**：SQLAlchemy Core + 绑定参数，禁止拼接用户输入；异常交给 `api/database.py` 的 `transaction()` 翻译成 HTTP 码，不要自己 try/except 数据库错误；一次函数调用一个事务。
