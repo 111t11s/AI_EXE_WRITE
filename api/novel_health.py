@@ -7,6 +7,7 @@
 所有函数都是纯函数，输入是数据库里已经取好的行，方便单测。
 """
 
+import json
 import re
 from collections import Counter
 
@@ -245,6 +246,13 @@ def fact_conflict_flags(chapters) -> list[dict]:
     findings = []
     for row in chapters:
         conflicts = row.get("fact_conflicts") or []
+        if isinstance(conflicts, str):
+            try:
+                conflicts = json.loads(conflicts)
+            except (TypeError, ValueError):
+                continue
+        if not isinstance(conflicts, list):
+            continue
         if not conflicts:
             continue
         number = row["chapter_number"]

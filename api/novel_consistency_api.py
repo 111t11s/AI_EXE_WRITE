@@ -1116,28 +1116,33 @@ async def _start_auto_consistency_job(project_id: int, chapter_id: int, user: Cu
         outline_id=outline_id, chapter_ids=chapter_ids, model=None, instruction="", thinking=None)
 
     async def operation():
-        report = await check_consistency(
-            project_id, payload, user, engine, auto=True, discover=False,
-            incremental=plan["mode"] == "incremental")
-        if plan["mode"] == "incremental":
-            report = merge_incremental_auto_report(
-                report, baseline_result, chapter_ids, plan["chapter_ids"], baseline_job_id)
-        else:
-            report = report.model_copy(update={
-                "auto_scope": "full", "audited_chapter_ids": chapter_ids, "baseline_job_id": None})
-        report.job_id = job.id
-        await run_in_threadpool(
-            consistency_approval_db.save_issues, engine, user.id, project_id, job.id,
-            [issue.model_dump(mode="json") for issue in report.issues])
-        pending = AUTO_CONSISTENCY_PENDING.pop((int(project_id), int(outline_id)), None)
-        if pending:
-            try:
-                await _start_auto_consistency_job(
-                    project_id, pending["chapter_id"], pending["user"], pending["engine"],
-                    force_full=True)
-            except Exception:
-                logger.exception("自动一致性补跑任务发起失败：项目=%s，大纲=%s", project_id, outline_id)
-        return report
+        try:
+            report = await check_consistency(
+                project_id, payload, user, engine, auto=True, discover=False,
+                incremental=plan["mode"] == "incremental")
+            if plan["mode"] == "incremental":
+                report = merge_incremental_auto_report(
+                    report, baseline_result, chapter_ids, plan["chapter_ids"], baseline_job_id)
+            else:
+                report = report.model_copy(update={
+                    "auto_scope": "full", "audited_chapter_ids": chapter_ids, "baseline_job_id": None})
+            report.job_id = job.id
+            await run_in_threadpool(
+                consistency_approval_db.save_issues, engine, user.id, project_id, job.id,
+                [issue.model_dump(mode="json") for issue in report.issues])
+            pending = AUTO_CONSISTENCY_PENDING.pop((int(project_id), int(outline_id)), None)
+            if pending:
+                try:
+                    await _start_auto_consistency_job(
+                        project_id, pending["chapter_id"], pending["user"], pending["engine"],
+                        force_full=True)
+                except Exception:
+                    logger.exception("自动一致性补跑任务发起失败：项目=%s，大纲=%s", project_id, outline_id)
+            return report
+        except Exception:
+            logger.exception("自动一致性核对失败：项目=%s，大纲=%s，模式=%s",
+                             project_id, outline_id, plan["mode"])
+            raise
 
     job = generation_jobs.store.start(
         account_id=user.id, key=f"consistency:auto:{project_id}:{uuid4().hex}", kind="consistency",

@@ -40,6 +40,14 @@ def test_quote_and_missing_summary_are_reported():
     assert levels["quote"] == "fix" and levels["summary"] == "note"
 
 
+def test_fact_conflicts_json_text_is_reported():
+    row = chapter(1)
+    row["fact_conflicts"] = '[{"name":"末班时间","fact_value":"18:20","conflict":"正文写成20:15"}]'
+    report = build_health_report([row], [])
+    findings = [item for item in report["findings"] if item["kind"] == "fact"]
+    assert findings and "18:20" in findings[0]["detail"] and "20:15" in findings[0]["detail"]
+
+
 def test_rhythm_drift_uses_median():
     rows = [chapter(1, words=3000), chapter(2, words=3000), chapter(3, words=1000),
             chapter(4, words=3000), chapter(5, words=3000)]

@@ -1643,7 +1643,17 @@ def load_health_chapters(engine, project_id):
             chapter.c.word_count, chapter.c.actual_summary, chapter.c.status, chapter.c.fact_conflicts,
             chapter.c.opening_type, chapter.c.hook_type, chapter.c.check_state,
         ).where(chapter.c.project_id == project_id).order_by(chapter.c.chapter_number)).mappings().all()
-    return [dict(row) for row in rows]
+    chapters = []
+    for row in rows:
+        item = dict(row)
+        for key in ("fact_conflicts", "check_state"):
+            if isinstance(item.get(key), str):
+                try:
+                    item[key] = json.loads(item[key])
+                except (TypeError, ValueError):
+                    pass
+        chapters.append(item)
+    return chapters
 
 
 def attach_health_word_ranges(engine, chapters):
