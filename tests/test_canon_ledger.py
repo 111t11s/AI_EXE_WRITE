@@ -1,11 +1,13 @@
 """Canon ledger v1: candidate extraction and deterministic L0 checks."""
 
+import asyncio
 import json
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import text
 
-from api import canon_ledger
+from api import canon_ledger, novel_writing_api
 from api.character_progress import body_hash
 from db.character_progress import character_progress
 from test_character_generation import novel  # noqa: F401 - shared fixture
@@ -80,6 +82,9 @@ def test_extract_candidates_and_l0_detects_death_after_appearance(ledger):
     assert precheck.status_code == 200, precheck.text
     assert precheck.json()["passed"] is False
     assert any(row["rule_id"] == "PLAN.CANON.DEAD_CHARACTER" for row in precheck.json()["issues"])
+    with pytest.raises(HTTPException) as blocked:
+        asyncio.run(novel_writing_api.enforce_chapter_plan_precheck(data["engine"], planned))
+    assert blocked.value.status_code == 409 and "章前正典预检未通过" in blocked.value.detail
     memory = data["create"](
         "chapters", project_id=data["project"], volume_id=data["volume"], chapter_number=4,
         title="旧事重提", summary="林川的回忆里闪过渡口旧事。", status="planned", content="")

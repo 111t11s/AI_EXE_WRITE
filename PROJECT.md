@@ -280,7 +280,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 ## 6. 数据层
 
-### 6.1 表清单（44 张，正源 `db/schema.sql`）
+### 6.1 表清单（45 张，正源 `db/schema.sql`）
 
 | 域 | 表 |
 |---|---|
@@ -291,6 +291,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | 世界观 | `novel_world`（`template` JSON、`is_current`）、`novel_region`、`novel_power_system`、`novel_power_rank`、`novel_cheat_system`、`novel_faction` |
 | 角色 | `novel_character`（含 `gender/age/appearance/speech_style/arc_stage`、`profile_stale`）、`novel_character_relationship`（关系边，`status` active/ended）、`app_character_alias`（别名/称谓）、`novel_volume_character`（分卷戏份）、`novel_chapter_character`（章节出场）、`novel_character_progress`（逐章进展 + 引文 + 正文哈希） |
 | 正典账本 | `novel_canon_assertion`（实体/属性/值、生效章区间、来源章节与逐字引文、origin、validity_kind fact/belief/rumor/plan、status candidate/established/superseded/rejected、confidence、supersedes_id、幂等 fingerprint） |
+| 全书蓝图 | `novel_book_plan`（项目级版本号、自然语言 end_condition、终章必需/禁入短语 JSON；完本门禁读取最新版本） |
 | 项目 | `novel_project`（含 `author` 作者署名、`imported_from` 导入来源、`style_baseline` 全书文风基准、`protagonist_mode` 主角配置、`target_word_count`、`volume_ratio`、`is_public`） |
 | 大纲/章节 | `novel_outline`（多版本）、`novel_outline_volume`（含伏笔/字数规划列、`plan_brief` 规划简报 JSON、`planned_chapter_start/end` 记录章节规划覆盖区间）、`novel_plot_beat`、`novel_chapter`（正文，含 `actual_summary` 事后摘要、`opening_type/hook_type/hook_strength` 开篇钩子形态、`check_state` 保存初稿字数区间/自校验/审读/符合度状态） |
 | 设定/事实词典 | `novel_fact`（年龄、时间线、金额、物品归属、承诺；`project_id` 级，正文生成时注入，自报数字核对） |
@@ -336,7 +337,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 1. 应用账号**有** DDL 权限 → `python -m db.migrate_<feature>`（幂等，用 `inspect(engine).get_columns()/has_table()` 判断；注意入口函数名不统一，有 `ensure()` / `migrate()` / `migrate_schema()` / `main()` 四种，多在文件第 8 行附近）。**只有 `migrate_expected_words` 会在启动时自动执行**，其余都要手工跑。
 2. 应用账号**没有** DDL 权限（生产常态）→ 由 DBA 导入 `deployment/*.sql`（与迁移脚本基本一一对应）。注意部分 SQL 是裸 `ALTER TABLE`，只能执行一次。`deployment/schema-check.sql` 是只读体检脚本，随时可跑。
 
-60 个迁移脚本、58 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
+61 个迁移脚本、59 个迁移 SQL、4 项只有脚本没有 SQL（`migrate_accounts` 由 schema.sql 覆盖；`migrate_project_trash`、`migrate_public_library`、`migrate_volume_characters` 需临时 DDL 权限）。另有只读体检脚本 `deployment/schema-check.sql`（不建不改，只查出缺哪些表和列）。`migrate_widen_text_limits`（`deployment/widen-text-limits.sql`）只放宽角色/势力/任务消息等文本列，可重复执行。
 
 **交付约定**：任何改动都要明确说"本轮有没有数据库操作"；有则按 `AGENTS.md` §5 给「执行 / 验证 / 回滚」三联单，验证可直接用 `mysql … < deployment/schema-check.sql`（返回空结果集＝结构齐全）。
 
@@ -493,7 +494,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - `POST /writing/projects/{id}/canon/extract/tasks` 异步回填候选：读取当前正文哈希匹配的 `novel_character_progress` 和 active `novel_fact`，生成 `current_state`、`life_status`、`presence` 及事实候选；同章节/人物/属性/来源/指纹去重。抽取只产生 candidate（`presence` 为 structural established），不自动确认成 canon。
 - `GET /writing/projects/{id}/canon/assertions`、`POST .../canon/assertions`（手工断言；有来源章节时引文必须逐字命中正文）、`POST /writing/canon/assertions/{id}/status`（确认/废弃/拒绝）；`GET .../canon/check` 运行 L0；体检把结果并入 `canon` 检查项，未初始化时给出 note 级“正典账本未初始化”。
 - L0 v1 只使用 `status=established` 且 `validity_kind=fact` 的客观断言：`L0.CANON.DEAD_APPEARS_LATER`（死亡确认后，后续章节出现且非回忆/幻象/传闻等标记的人物进展）、`L0.ITEM.OWNER_CONFLICT`、`L0.ITEM.QUANTITY_CONFLICT`、`L0.DEADLINE.CONFLICT`、`L0.IDENTITY.CONFLICT`（同实体同属性同章/重叠区间的已确认客观值冲突）、`L0.CANON.IDENTITY_PROFILE_MISMATCH`（性别/姓名与人物档案不符）、`L0.CANON.DEADLINE_OVERDUE`（`deadline_chapter/deadline_at` 过期且无结清断言）。belief/rumor/plan 不参与硬冲突；`completion_readiness` 会把这些 fix 级问题计入完本门禁（未初始化只记 note，不阻塞旧项目）。
-- v1 限制：抽取只覆盖人物进展与事实词典，暂不做 LLM 全文正典抽取；物品归属/期限/数量等结构化规则值需要手工断言或后续抽取；retcon/作者 UI 页仍待后续。
+- v1 限制：抽取只覆盖人物进展与事实词典，暂不做 LLM 全文正典抽取；物品归属/期限/数量等结构化规则值需要手工断言或后续抽取；页面已提供补记/废弃断言，但不是原子 retcon，也没有影响范围预览。
 
 **依赖失效与问题生命周期（P2）**
 
@@ -501,14 +502,17 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 新增 `app_consistency_issue` 持久问题表；书级核对完成后把本次问题按指纹（severity/category/title/证据/basis）upsert，保留 open/accepted/fixing/waived 状态；上次未再出现且非 waived/resolved 的问题标 resolved，已 resolved 的问题再次出现时重新 open。
 - `GET /writing/projects/{id}/consistency/issues` 分页列出问题，可按 status/severity/category 过滤；根据当前书级覆盖返回 `effective_status=stale` 和 `stale_chapter_ids`。`POST /writing/projects/{id}/consistency/issues/{issue_id}/status` 支持 open/accepted/fixing/resolved/waived/stale；豁免必须填原因并记录 `waived_by/waived_at`。问题接口不截断 30 条；`ConsistencyReport.issues` 上限从 30 提到 300，增量合并也不再丢弃第 30 条以后的问题。
 - 完本门禁改用问题生命周期表判断 major：仍有 open/accepted/fixing/stale 的 major 时阻塞；resolved/waived 放行；没有生命周期记录的旧项目回退到 baseline `major_count`。健康体检会把已 resolved/waived 的问题从当前一致性结论中过滤。
-- 当前仍未实现书级“全书一致性”独立页面、覆盖矩阵 UI、作者 retcon/覆盖页和依赖变更自动升级书级任务；依赖失效通过书级 baseline/覆盖与门禁阻塞体现，重查仍由“全书一致性核对”触发。
+- `GET /writing/projects/{id}/consistency/coverage` 返回卷→章节矩阵（含 current/stale/never 与 stale 原因）；前端新增“全书一致性”项目页：顶部显示书级 baseline/覆盖/问题/正典计数与完本阻断，提供“全书核对”“最终核对”“刷新”、覆盖矩阵、一致性问题分页及接受/修复/豁免操作、正典断言确认/废弃、回填正典和手工补记断言。导入作品隐藏该页；只读账号隐藏写操作。
+- 当前仍缺原子 retcon（补记新断言与废弃旧断言分开操作）和依赖变更自动升级书级任务；书级重查仍由“全书核对/最终核对”按钮触发。
 
 **章前正典预检与修复范围门禁（P3）**
 
 - `chapter_plan_precheck()` 读取已确认的客观正典断言：若后续章节计划仍让已确认死亡的角色在无回忆/幻象等标记的情况下出场，或推进已过期且未结的明确期限，则预检失败；正典账本未初始化时预检直接通过并标记 skipped。
-- 新增 `GET /writing/chapters/{chapter_id}/plan/precheck`；`write_draft` 在调用模型前执行同一预检，失败直接 409，不进入正文生成；批量写作的子任务失败会按现有批量逻辑记 warning 并跳过该章。
+- 新增 `GET /writing/chapters/{chapter_id}/plan/precheck`；`write_draft`、`rewrite`、`polish`、`continue` 在调用模型前执行同一预检（路由统一调用 `enforce_chapter_plan_precheck`），失败直接 409，不进入正文生成；批量写作的子任务失败会按现有批量逻辑记 warning 并跳过该章。预检针对章节计划摘要/标题，不按当前正文单独判断；死亡断言与计划同章时不按“死亡后”阻断，后续章节才阻断。
 - 一致性修复按问题 `basis.kind` / category 分类：`project/world/region/power_system/power_rank/cheat_system/faction/outline/volume/plot_beat` 或 `category=world` 属全局修复，其余（如 character/chapter）属局部修复。`POST /writing/projects/{id}/consistency/{job_id}/issues/{index}/repair/plan` 返回 scope、requires_confirmation 和现有修复建议，不调用模型也不改正文；单条/批量修复对全局问题要求 `confirm_global=true`，否则 409；局部修复保持原流程。
-- 当前全局“方案”仍复用问题自带的 suggestion，没有单独生成多步修复方案或预览 diff；重写、续写、润色尚未接入章前预检；蓝图完结条件、强模型最终核对仍待后续 P3。
+- `POST /writing/projects/{id}/consistency/book/final/tasks` 运行两轮独立全书核对，按问题指纹合并去重（同指纹保留更严格 severity），结果标记 `audit_mode=final`、`audit_passes=2`；issues 上限提高到 600，合并结果保存审批记录/问题生命周期并更新书级 baseline。
+- 新增版本化全书蓝图 `novel_book_plan`：`GET/POST /writing/projects/{id}/book-plan` 读取最新版本、每次 POST 创建新版本；字段 `end_condition`、`required_end_phrases`、`forbidden_end_phrases`。完本门禁读取最新版本：终章正文缺少必需短语或出现禁入短语均拒绝 completed；原项目没有蓝图时不额外阻塞。前端“全书一致性”页提供“完结约束”按钮，弹窗按行填写必需/禁入短语。终章按“最后一章有正文”的章节判断，短语按原文逐字匹配。
+- 当前全局“方案”仍复用问题自带的 suggestion，没有单独生成多步修复方案或预览 diff。
 
 **其他**
 
@@ -685,7 +689,7 @@ description: <中文一句话>
 - 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检已是独立页签（`healthPage()`），正文页工具条的「全书体检」只负责切页arkdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
 - 章节右栏顶部用「章节规划 / 事后摘要」两个按钮展示，点击后在只读弹窗中查看全文；不再在正文上方展开折叠块。操作行有「生成事后摘要」按钮（`POST /writing/chapters/{id}/summary/tasks`），完成后自动刷新章节列表；审读结果里先列机器检查（`check.level === 'fix'` 显示"必须处理"）。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文页时自动补齐。
-- 一致性核对不再有手动选章页签入口。单章生成后先做自校验和单章实体发现；完整一致性在批量结束、章节变更累计到阈值或手动触发时自动发起，并优先做增量重查；在任务中心查看报告，任务结果里的「打开小说查看结果」进入全书体检，体检会合并最近一次一致性核对结论。全书体检提供「全书一致性核对」按钮并显示书级覆盖（当前/待复核章数）；作品概览提供「标记完本」并通过书级门禁。`consistencyView()` / `consistencyDialog()` 及 `/consistency` 路由作为旧代码/兼容接口保留，但当前界面没有入口。版本串 `completion-gate-20261218`。
+- 一致性核对不再有手动选章页签入口。单章生成后先做自校验和单章实体发现；完整一致性在批量结束、章节变更累计到阈值或手动触发时自动发起，并优先做增量重查；在任务中心查看报告，任务结果里的「打开小说查看结果」进入全书体检，体检会合并最近一次一致性核对结论。全书体检提供「全书一致性核对」按钮并显示书级覆盖（当前/待复核章数）；作品概览提供「标记完本」并通过书级门禁；“全书一致性”项目页提供覆盖矩阵、问题生命周期、正典断言、手工补记/废弃与完结约束操作。`consistencyView()` / `consistencyDialog()` 及 `/consistency` 路由作为旧代码/兼容接口保留，但当前界面没有入口。版本串 `book-plan-20261219`。
 - 章节大纲**复用同一套两栏类**（`.chapter-layout/.chapter-side/.chapter-list/.chapter-main`）：左栏分卷目录（卷号/标题/字数区间，`loadVolume()` 点选），右栏 `outlineVolumePane()` 的吸顶头是「第 N 卷 · 标题 + 字数区间/节点数/角色数 + 生成本卷配角、角色阶段档案、规划章节」，正文区依次是分卷摘要与规划、剧情节点、本卷角色阶段档案、大纲总览；`loadOutline()` 会自动选中 `preferredVolume` 或第一卷，卷内动作不再走弹窗；标题区的「章节规划：第 X–Y 章」由该卷已生成章节的章号范围**推导**（旧数据同样适用，不需要新增列或回填）。
 - `$('id').onclick = ...` 在模块加载时绑定，id 改名会静默失效（`$()` 返回 null 时后续赋值会抛错，整页起不来）。
 

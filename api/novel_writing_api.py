@@ -1154,13 +1154,18 @@ async def attach_project_facts(engine, context):
 
 
 @router.post("/chapters/{chapter_id}/draft", response_model=DraftReceipt, summary="生成并保存章节正文初稿")
+async def enforce_chapter_plan_precheck(engine, chapter_id: int) -> None:
+    precheck = await run_in_threadpool(chapter_plan_precheck, engine, chapter_id)
+    if not precheck["passed"]:
+        reasons = "；".join(str(item.get("message") or item.get("rule_id"))
+                            for item in precheck["issues"])
+        raise HTTPException(409, f"章前正典预检未通过：{reasons}")
+
+
 async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database,
     *, auto_outline=True):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
-    precheck = await run_in_threadpool(chapter_plan_precheck, engine, chapter_id)
-    if not precheck["passed"]:
-        reasons = "；".join(str(item.get("message") or item.get("rule_id")) for item in precheck["issues"])
-        raise HTTPException(409, f"章前正典预检未通过：{reasons}")
+    await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
@@ -1522,6 +1527,7 @@ async def rewrite_outline(outline_id: RowId, payload: OutlineRequest, user: Curr
 @router.post("/chapters/{chapter_id}/rewrite", response_model=DraftReceipt, summary="重写章节正文并保存为草稿")
 async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
@@ -1548,6 +1554,7 @@ async def continue_chapter(chapter_id: RowId, payload: DraftRequest, user: Curre
 
 async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
@@ -1564,6 +1571,7 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
 
 async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
+    await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)

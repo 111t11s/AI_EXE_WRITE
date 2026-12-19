@@ -2,6 +2,7 @@
 
 import json
 import re
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -754,7 +755,7 @@ class ConsistencyReport(Generated):
     verdict: Literal["consistent", "drifted", "insufficient"]
     summary: Detail
     # Book-level reports must not silently lose issues beyond the old 30 cap.
-    issues: list[ConsistencyIssue] = Field(default_factory=list, max_length=300)
+    issues: list[ConsistencyIssue] = Field(default_factory=list, max_length=600)
     limitations: list[Detail] = Field(default_factory=list, max_length=12)
 
 
@@ -781,6 +782,8 @@ class ConsistencyReceipt(ConsistencyReport):
     audited_chapter_ids: list[RowId] = Field(default_factory=list)
     baseline_job_id: str | None = None
     chapter_entities: dict[str, list[str]] = Field(default_factory=dict)
+    audit_mode: Literal["book", "final"] | None = None
+    audit_passes: int = 1
 
 
 class EntityEvidence(BaseModel):
@@ -870,6 +873,32 @@ class MiscNoteUpdate(BaseModel):
 
 
 EntityDiscoveryReport.model_rebuild()
+
+
+class BookPlanRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    end_condition: str = Field(default="", max_length=4000)
+    required_end_phrases: list[str] = Field(default_factory=list, max_length=50)
+    forbidden_end_phrases: list[str] = Field(default_factory=list, max_length=50)
+
+    @field_validator("required_end_phrases", "forbidden_end_phrases")
+    @classmethod
+    def clean_phrases(cls, values):
+        return list(dict.fromkeys(value.strip() for value in values if value.strip()))[:50]
+
+
+class BookPlanReceipt(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    version_no: int
+    end_condition: str
+    required_end_phrases: list[str]
+    forbidden_end_phrases: list[str]
+    created_at: datetime
+    updated_at: datetime
 
 
 class ExistingEntityRequest(BaseModel):

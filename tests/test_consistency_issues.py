@@ -26,6 +26,17 @@ def test_report_keeps_more_than_thirty_issues():
     assert len(report.issues) == 31
 
 
+def test_final_book_reports_merge_by_issue_fingerprint():
+    other = issue().model_copy(update={"title": "另一处林川凭空造水"})
+    third = issue().model_copy(update={"title": "第三处林川凭空造水"})
+    first = ConsistencyReport(verdict="drifted", summary="第一轮", issues=[issue(), other])
+    second = ConsistencyReport(verdict="drifted", summary="第二轮", issues=[issue(), third])
+    merged = consistency_api.merge_final_book_reports([first, second])
+    assert len(merged.issues) == 3 and merged.audit_mode == "final" and merged.audit_passes == 2
+    assert merged.verdict == "drifted"
+    assert any("2 轮独立采样" in row for row in merged.limitations)
+
+
 def test_issue_waiver_lifecycle_and_gate(selection):
     data = selection
     client, headers = data["client"], data["headers"]["writer"]
@@ -69,6 +80,22 @@ def test_issue_waiver_lifecycle_and_gate(selection):
     book = client.get(path + "/book", headers=headers)
     assert book.status_code == 200, book.text
     assert book.json()["completion"]["ready"] is True
+    plan = client.post(f'/api/v1/writing/projects/{data["project"]}/book-plan', headers=headers,
+                       json={"end_condition": "终章完成渡口旧案", "required_end_phrases": [],
+                             "forbidden_end_phrases": ["第4章正文"]})
+    assert plan.status_code == 201, plan.text
+    assert plan.json()["version_no"] == 1
+    blocked_by_plan = client.patch(f'/api/v1/projects/{data["project"]}',
+                                   json={"status": "completed"}, headers=headers)
+    assert blocked_by_plan.status_code == 409 and "蓝图禁入短语" in blocked_by_plan.json()["detail"]
+    plan2 = client.post(f'/api/v1/writing/projects/{data["project"]}/book-plan', headers=headers,
+                        json={"end_condition": "终章完成渡口旧案", "required_end_phrases": ["第4章正文"],
+                              "forbidden_end_phrases": ["五年之约", "新的远征"]})
+    assert plan2.status_code == 201 and plan2.json()["version_no"] == 2
+    latest = client.get(f'/api/v1/writing/projects/{data["project"]}/book-plan', headers=headers)
+    assert latest.json()["version_no"] == 2
+    book = client.get(path + "/book", headers=headers)
+    assert book.json()["completion"]["ready"] is True and book.json()["completion"]["book_plan_version"] == 2
     health = client.get(f'/api/v1/writing/projects/{data["project"]}/health', headers=headers)
     assert health.status_code == 200, health.text
     assert health.json()["consistency"]["major_count"] == 0

@@ -1191,6 +1191,12 @@ def test_book_consistency_covers_all_outlines_and_marks_stale(selection, monkeyp
     assert result["auto_scope"] == "book"
     assert [row["chapter_number"] for row in result["chapters"]] == [1, 2, 3, 4, 5]
     assert {str(data["chapter_ids"][0]), str(data["chapter_ids"][1]), str(fifth)} <= set(result["chapter_entities"])
+    matrix = data["client"].get(
+        f'/api/v1/writing/projects/{data["project"]}/consistency/coverage',
+        headers=data["headers"]["writer"])
+    assert matrix.status_code == 200, matrix.text
+    assert matrix.json()["coverage"]["current"] == 5
+    assert len(matrix.json()["volumes"]) == 2
     assert set(result["audited_chapter_ids"]) == set(data["chapter_ids"]) | {
         row["id"] for row in data["client"].get(
             "/api/v1/chapters", params={"project_id": data["project"], "limit": 100},

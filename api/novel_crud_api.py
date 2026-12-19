@@ -183,8 +183,7 @@ def add_resource(resource: CrudResource):
                 current = check_connection.execute(select(
                     relation.c.status, relation.c.imported_from).where(
                     relation.c.id == record_id)).mappings().first()
-            if (current and current.get("status") != "completed"
-                    and not (current.get("imported_from") or "").strip()):
+            if current and not (current.get("imported_from") or "").strip():
                 # 完本门禁在写入事务之前读取书级基线，避免持锁时再开连接造成数据库锁等待。
                 from api.novel_consistency_api import completion_readiness
                 readiness = completion_readiness(engine, record_id)

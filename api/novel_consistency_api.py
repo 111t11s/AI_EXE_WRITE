@@ -9,7 +9,7 @@ from uuid import uuid4
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Query
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
@@ -29,7 +29,7 @@ from api.consistency_scope import (ConsistencyContextError, build_consistency_sc
 from api.writing_schemas import (ConsistencyReceipt, ConsistencyRepairRequest, ConsistencyRequest,
                                  ConsistencyChunkReport, ConsistencyIssue, ConsistencyReport,
                                  ConsistencySuggestion, EntityDiscoveryReport,
-                                 ExistingEntityRequest, WritingInput)
+                                  ExistingEntityRequest, WritingInput, BookPlanRequest, BookPlanReceipt)
 from db.connection import legacy_json_columns
 from db import entity_reviews as review_db
 from db import character_aliases as alias_db
@@ -295,6 +295,35 @@ def merge_incremental_auto_report(report, baseline, audited_ids, all_ids, baseli
         "baseline_job_id": baseline_job_id,
     })
     return ConsistencyReceipt.model_validate(values)
+
+
+def merge_final_book_reports(reports):
+    """Merge independent book-audit passes by issue fingerprint, keeping the stricter finding."""
+    if not reports:
+        raise HTTPException(500, "最终核对缺少报告")
+    merged, order = {}, []
+    rank = {"minor": 1, "major": 2}
+    for report in reports:
+        for issue in report.issues:
+            payload = issue.model_dump(mode="json")
+            fingerprint = consistency_issue_db.issue_fingerprint(payload)
+            if fingerprint not in merged:
+                merged[fingerprint] = issue
+                order.append(fingerprint)
+            elif rank.get(issue.severity, 0) > rank.get(merged[fingerprint].severity, 0):
+                merged[fingerprint] = issue
+    issues = [merged[key] for key in order]
+    first = reports[0]
+    limitations = list(dict.fromkeys([
+        *(first.limitations or []),
+        f"最终核对使用 {len(reports)} 轮独立采样并按问题指纹合并；重复问题只保留更严格的一条。",
+    ]))
+    verdict = "drifted" if issues else (
+        "insufficient" if any(report.verdict == "insufficient" for report in reports) else "consistent")
+    return first.model_copy(update={
+        "issues": issues, "verdict": verdict, "limitations": limitations[:20],
+        "audit_mode": "final", "audit_passes": len(reports),
+    })
 
 
 def chapter_outline_representatives(engine, project_id, chapter_ids):
@@ -1246,6 +1275,103 @@ def book_consistency_state(engine, project_id: int) -> dict:
     }
 
 
+def book_coverage_matrix(engine, project_id: int) -> dict:
+    """Volume -> chapter current/stale/never matrix for the book-level UI."""
+    latest = job_db.latest_book_result(engine, project_id)
+    chapters = written_chapter_rows(engine, project_id)
+    result = (latest or {}).get("result") if latest else None
+    coverage = book_coverage_snapshot(chapters, result)
+    states = {int(row["chapter_id"]): row for row in coverage["chapters"]}
+    volume_ids = sorted({int(row["volume_id"]) for row in chapters if row.get("volume_id") is not None})
+    volume_rows = {}
+    if volume_ids:
+        volume = tables["novel_outline_volume"]
+        with engine.connect() as connection:
+            volume_rows = {int(row["id"]): dict(row) for row in connection.execute(select(
+                volume.c.id, volume.c.volume_number, volume.c.title,
+                volume.c.outline_id).where(volume.c.id.in_(volume_ids))).mappings().all()}
+    grouped = {}
+    for chapter in chapters:
+        key = int(chapter["volume_id"]) if chapter.get("volume_id") is not None else None
+        row = states.get(int(chapter["id"]))
+        if row is None:
+            continue
+        grouped.setdefault(key, []).append({**row, "volume_id": key,
+                                             "stale_reason": row.get("stale_reason")})
+    volumes = []
+    for volume_id, rows in grouped.items():
+        if volume_id is None:
+            continue
+        meta = volume_rows.get(volume_id, {})
+        volumes.append({"volume_id": volume_id, "volume_number": meta.get("volume_number"),
+                        "title": meta.get("title") or "未命名分卷",
+                        "outline_id": meta.get("outline_id"),
+                        "chapters": sorted(rows, key=lambda row: row["chapter_number"])})
+    volumes.sort(key=lambda item: (item.get("volume_number") or 10 ** 6, item["volume_id"]))
+    unassigned = sorted(grouped.get(None) or [], key=lambda row: row["chapter_number"])
+    if unassigned:
+        volumes.append({"volume_id": None, "volume_number": None, "title": "未分卷", "chapters": unassigned})
+    return {"project_id": int(project_id), "available": bool(latest),
+            "baseline": {"job_id": (latest or {}).get("job_id"),
+                         "checked_at": (latest or {}).get("checked_at").isoformat()
+                         if latest and hasattr(latest.get("checked_at"), "isoformat")
+                         else (latest or {}).get("checked_at"),
+                         "audit_mode": (result or {}).get("audit_mode")} if latest else None,
+            "coverage": coverage, "volumes": volumes}
+
+
+def _json_list(value):
+    if isinstance(value, list):
+        return value
+    if not value:
+        return []
+    try:
+        parsed = json.loads(value)
+    except (TypeError, ValueError):
+        return []
+    return parsed if isinstance(parsed, list) else []
+
+
+def _book_plan_row(row) -> dict | None:
+    if row is None:
+        return None
+    values = dict(row)
+    values["required_end_phrases"] = _json_list(values.get("required_end_phrases"))
+    values["forbidden_end_phrases"] = _json_list(values.get("forbidden_end_phrases"))
+    return values
+
+
+def latest_book_plan(engine, project_id: int) -> dict | None:
+    with engine.connect() as connection:
+        row = connection.execute(text(
+            "SELECT id, project_id, version_no, end_condition, required_end_phrases, "
+            "forbidden_end_phrases, created_at, updated_at FROM novel_book_plan "
+            "WHERE project_id = :project_id ORDER BY version_no DESC LIMIT 1"),
+            {"project_id": project_id}).mappings().first()
+    return _book_plan_row(row)
+
+
+def save_book_plan(engine, project_id: int, payload: dict) -> dict:
+    with transaction(engine) as connection:
+        version = connection.execute(text(
+            "SELECT COALESCE(MAX(version_no), 0) + 1 FROM novel_book_plan WHERE project_id = :project_id"),
+            {"project_id": project_id}).scalar_one()
+        result = connection.execute(text(
+            "INSERT INTO novel_book_plan (project_id, version_no, end_condition, "
+            "required_end_phrases, forbidden_end_phrases) VALUES (:project_id, :version_no, "
+            ":end_condition, :required_end_phrases, :forbidden_end_phrases)"), {
+                "project_id": project_id, "version_no": version,
+                "end_condition": payload.get("end_condition") or "",
+                "required_end_phrases": json.dumps(payload.get("required_end_phrases") or [], ensure_ascii=False),
+                "forbidden_end_phrases": json.dumps(payload.get("forbidden_end_phrases") or [], ensure_ascii=False),
+            })
+        row = connection.execute(text(
+            "SELECT id, project_id, version_no, end_condition, required_end_phrases, "
+            "forbidden_end_phrases, created_at, updated_at FROM novel_book_plan WHERE id = :id"),
+            {"id": result.lastrowid}).mappings().first()
+    return _book_plan_row(row)
+
+
 def completion_readiness(engine, project_id: int, state: dict | None = None) -> dict:
     """完本门禁：书级基线必须覆盖当前正文，且没有未处理的 major 一致性问题。"""
     state = state or book_consistency_state(engine, project_id)
@@ -1286,11 +1412,25 @@ def completion_readiness(engine, project_id: int, state: dict | None = None) -> 
             blockers.append(f"正典确定性规则有 {len(canon_fix)} 条必须处理问题：" +
                             "、".join(dict.fromkeys(str(row.get("title") or row.get("rule_id"))
                                                      for row in canon_fix)))
+    plan = latest_book_plan(engine, project_id)
+    written = [row for row in rows if (row.get("content") or "").strip()]
+    if plan and written:
+        final = written[-1]
+        final_text = final.get("content") or ""
+        missing_phrases = [phrase for phrase in plan.get("required_end_phrases") or []
+                           if phrase not in final_text]
+        if missing_phrases:
+            blockers.append("终章缺少蓝图必需短语：" + "、".join(missing_phrases[:10]))
+        forbidden = [phrase for phrase in plan.get("forbidden_end_phrases") or []
+                     if phrase in final_text]
+        if forbidden:
+            blockers.append(f"终章出现蓝图禁入短语：{'、'.join(forbidden[:10])}")
     return {"ready": not blockers, "blockers": blockers,
             "baseline_job_id": (state.get("baseline") or {}).get("job_id"),
             "coverage": state.get("coverage"),
             "major_count": (state.get("baseline") or {}).get("major_count", 0),
-            "canon_fix_count": len(canon_fix)}
+            "canon_fix_count": len(canon_fix),
+            "book_plan_version": (plan or {}).get("version_no")}
 
 
 @router.get("/projects/{project_id}/consistency/book", summary="读取全书一致性基线与覆盖")
@@ -1300,6 +1440,28 @@ async def get_book_consistency(project_id: RowId, user: CurrentAccount, engine: 
     data = await run_in_threadpool(book_consistency_state, engine, project_id)
     data["completion"] = await run_in_threadpool(completion_readiness, engine, project_id, data)
     return data
+
+
+@router.get("/projects/{project_id}/consistency/coverage", summary="读取卷→章节覆盖矩阵")
+async def get_book_coverage(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    await generation_jobs.store.flush()
+    return await run_in_threadpool(book_coverage_matrix, engine, project_id)
+
+
+@router.get("/projects/{project_id}/book-plan", response_model=BookPlanReceipt | None,
+            summary="读取最新全书蓝图（完结条件与终章短语约束）")
+async def get_book_plan(project_id: RowId, user: CurrentAccount, engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return await run_in_threadpool(latest_book_plan, engine, project_id)
+
+
+@router.post("/projects/{project_id}/book-plan", status_code=201, response_model=BookPlanReceipt,
+             summary="创建新版全书蓝图")
+async def create_book_plan(project_id: RowId, payload: BookPlanRequest, user: CurrentAccount,
+                           engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    return await run_in_threadpool(save_book_plan, engine, project_id, payload.model_dump())
 
 
 @router.post("/projects/{project_id}/consistency/book/tasks", status_code=202,
@@ -1352,6 +1514,62 @@ async def start_book_consistency(project_id: RowId, payload: WritingInput, user:
         account_id=user.id, key=f"consistency:book:{project_id}", kind="consistency",
         title=f"全书一致性核对 · {len(chapter_ids)} 章", project_id=project_id, resource_id=project_id,
         request=request_context, operation=operation)
+    return job.summary()
+
+
+@router.post("/projects/{project_id}/consistency/book/final/tasks", status_code=202,
+             summary="后台发起全书最终一致性核对（两轮独立采样）")
+async def start_final_book_consistency(project_id: RowId, payload: WritingInput, user: CurrentAccount,
+                                       engine: Database):
+    await run_in_threadpool(require_resource, engine, "novel_project", project_id, user.id)
+    chapters = await run_in_threadpool(written_chapter_rows, engine, project_id)
+    if not chapters:
+        raise HTTPException(409, "这本小说还没有已写正文的章节，无法发起全书最终一致性核对")
+    outline_id = await run_in_threadpool(latest_outline_id, engine, project_id)
+    if outline_id is None:
+        raise HTTPException(409, "这本小说还没有大纲，请先生成大纲再核对")
+    chapter_ids = [int(row["id"]) for row in chapters]
+    request_context = {"book_scope": True, "final": True, "outline_id": outline_id,
+                       "chapter_ids": chapter_ids, "model": payload.model,
+                       "instruction": payload.instruction, "thinking": payload.thinking}
+
+    async def operation():
+        current = await run_in_threadpool(written_chapter_rows, engine, project_id)
+        if not current:
+            raise HTTPException(409, "这本小说还没有已写正文的章节，无法完成全书最终一致性核对")
+        current_ids = [int(row["id"]) for row in current]
+        current_outline = await run_in_threadpool(latest_outline_id, engine, project_id)
+        if current_outline is None:
+            raise HTTPException(409, "这本小说还没有大纲，请先生成大纲再核对")
+        previous = await run_in_threadpool(job_db.latest_book_result, engine, project_id)
+        scope = ConsistencyRequest.model_construct(
+            outline_id=current_outline, chapter_ids=current_ids, model=payload.model,
+            instruction=payload.instruction, thinking=payload.thinking)
+        reports = []
+        for pass_number in range(2):
+            emit_generation_event("status", message=f"最终核对待第 {pass_number + 1}/2 轮独立复核…")
+            reports.append(await check_consistency(
+                project_id, scope, user, engine, auto=True, discover=False, book=True))
+        report = merge_final_book_reports(reports)
+        from api.canon_ledger import chapter_entity_index
+        entity_index = await run_in_threadpool(chapter_entity_index, engine, project_id)
+        report = report.model_copy(update={
+            "auto_scope": "book", "audit_mode": "final", "audit_passes": 2,
+            "audited_chapter_ids": current_ids,
+            "baseline_job_id": (previous or {}).get("job_id"),
+            "chapter_entities": entity_index})
+        report.job_id = job.id
+        issues = [issue.model_dump(mode="json") for issue in report.issues]
+        await run_in_threadpool(
+            consistency_approval_db.save_issues, engine, user.id, project_id, job.id, issues)
+        await run_in_threadpool(
+            consistency_issue_db.sync_book_issues, engine, project_id, job.id, issues)
+        return report
+
+    job = generation_jobs.store.start(
+        account_id=user.id, key=f"consistency:book:final:{project_id}", kind="consistency",
+        title=f"全书最终一致性核对 · {len(chapter_ids)} 章", project_id=project_id,
+        resource_id=project_id, request=request_context, operation=operation)
     return job.summary()
 
 

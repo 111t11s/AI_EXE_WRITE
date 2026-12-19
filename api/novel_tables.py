@@ -23,3 +23,7 @@ tables = {
 tables["novel_outline_volume"].append_column(column("plan_brief", JSON()))
 # 章节的检查状态不在 CRUD create schema 里，由正文生成/审读/体检直接读写。
 tables["novel_chapter"].append_column(column("check_state", JSON()))
+tables["novel_book_plan"] = table(
+    "novel_book_plan", column("id"), column("project_id"), column("version_no"),
+    column("end_condition"), column("required_end_phrases", JSON()),
+    column("forbidden_end_phrases", JSON()), column("created_at"), column("updated_at"))

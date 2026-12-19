@@ -91,6 +91,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   tasksLoaded: false, tasksError: null, taskSelection: new Set(),
   taskMeta: null, completedTotal: 0,
   healthReport: null, healthLoading: false, healthSelected: new Set(), healthIgnored: new Set(), healthPage: 1,
+  bookConsistency: null, bookConsistencyLoading: false, bookConsistencyError: null, bookConsistencyIssuePage: 1,
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
   humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true, humanizePage: 1,
@@ -2997,6 +2998,7 @@ async function openProject(projectId, options = {}) {
     consistencyPage: null, consistencyLoading: false, consistencyError: null, consistencySelection: new Map(),
     volumeIndex: null, consistencyReport: null, overviewPage: 1, chapterReadPage: 1,
     healthReport: null, healthDiff: null, healthSnapshots: [], healthLoading: false, healthPage: 1,
+    bookConsistency: null, bookConsistencyLoading: false, bookConsistencyError: null, bookConsistencyIssuePage: 1,
     healthSelected: new Set(), healthIgnored: new Set(),
     healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
     foreshadowPane: 'foreshadows', factsPage: 1,
@@ -3045,7 +3047,7 @@ function selectedRow(label, sub, isCurrent, click) {
 }
 
 function hero(project, compact = false) {
-  const pageNames = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', humanize: 'AI 消痕', consistency: '一致性核对'};
+  const pageNames = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
@@ -3075,6 +3077,7 @@ const projectPages = [
   ['workshop', '创作工作台', '世界观、势力、角色与剧情分配'],
   ['chapters', '正文创作', '章节目录与正文编辑'],
   ['health', '全书体检', '筛选检查项并逐条处理'],
+  ['bookconsistency', '全书一致性', '书级覆盖、问题生命周期与正典状态'],
   ['humanize', 'AI 消痕', '批量扫描并改写 AI 痕迹'],
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
@@ -3082,6 +3085,7 @@ const projectPages = [
 const projectPageIcons = {
   overview: '⌂', characters: '◉', workshop: '◇', chapters: '✎', health: '✚',
   humanize: '✦', foreshadows: '⚑', misc: '✧', outline: '▤', consistency: '✓',
+  bookconsistency: '◎',
 };
 
 function renderProjectNavigation() {
@@ -3100,7 +3104,7 @@ function renderProjectNavigation() {
       selected: String(project.id) === String(state.project.id)},
     `${project.title || '未命名小说'}${account?.is_admin && String(project.account_id) !== String(account.id) ? ` · ${projectOwner(project)}` : ''}`)));
   nav.replaceChildren(switcher,
-    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'health', 'humanize'].includes(page))).map(([page, title, description]) =>
+    ...projectPages.filter(([page]) => (page !== 'consistency' || !readOnlyProject()) && (!importedBook() || !['consistency', 'bookconsistency', 'health', 'humanize'].includes(page))).map(([page, title, description]) =>
       element('button', {type: 'button', class: 'project-page-link', 'aria-current': String(state.tab === page),
         title: description, disabled: state.busy || state.projectLoading, click: () => void activate(page)},
       element('span', {class: 'project-page-icon', 'aria-hidden': 'true'},
@@ -3447,6 +3451,7 @@ function renderView() {
   else if (state.tab === 'outline') content = outlineView();
   else if (state.tab === 'chapters') content = chapterView();
   else if (state.tab === 'health') content = healthPage();
+  else if (state.tab === 'bookconsistency') content = bookConsistencyView();
   else if (state.tab === 'humanize') content = humanizePage();
   else if (state.tab === 'characters') content = characterView();
   else if (state.tab === 'consistency') content = consistencyView();
@@ -3471,6 +3476,7 @@ async function activate(tab) {
   if (tab === 'outline' && !state.outline && state.outlines[0]) await loadOutline(state.outlines[0].id);
   if (tab === 'chapters' && !state.page && !state.chapterLoading) await loadChapters();
   if (tab === 'health' && !state.healthReport && !state.healthLoading) await loadHealthReport();
+  if (tab === 'bookconsistency' && !state.bookConsistency && !state.bookConsistencyLoading) await loadBookConsistency();
   if (tab === 'humanize' && !state.humanizeRows && !state.humanizeLoading) await loadHumanizeScan();
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
   if (tab === 'consistency' && !state.consistencyPage && !state.consistencyLoading) await loadConsistencyChapters();
@@ -7747,6 +7753,280 @@ async function startBookConsistency() {
     setBusy();
     render();
   }
+}
+
+async function startFinalBookConsistency() {
+  if (!state.project || state.busy) return;
+  setBusy('正在提交最终全书核对…');
+  try {
+    const job = await post(`/writing/projects/${state.project.id}/consistency/book/final/tasks`, {});
+    recordJob(job);
+    notify('已提交最终全书核对（两轮采样），完成后回到全书一致性页查看结果。');
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交最终全书核对失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
+async function loadBookConsistency() {
+  const project = state.project;
+  if (!project) return;
+  const projectId = project.id;
+  state.bookConsistencyLoading = true;
+  state.bookConsistencyError = null;
+  render();
+  try {
+    const [book, coverage, issues, canon, check, bookPlan] = await Promise.all([
+      api(`/writing/projects/${projectId}/consistency/book`),
+      api(`/writing/projects/${projectId}/consistency/coverage`),
+      api(`/writing/projects/${projectId}/consistency/issues`, {filters: {limit: 60}}),
+      api(`/writing/projects/${projectId}/canon/assertions`, {filters: {limit: 60}}),
+      api(`/writing/projects/${projectId}/canon/check`),
+      api(`/writing/projects/${projectId}/book-plan`),
+    ]);
+    if (!state.project || state.project.id !== projectId) return;
+    state.bookConsistency = {book, coverage, issues, canon, check, bookPlan};
+  } catch (error) {
+    if (state.project?.id === projectId) state.bookConsistencyError = error.message;
+  } finally {
+    if (state.project?.id === projectId) {
+      state.bookConsistencyLoading = false;
+      render();
+    }
+  }
+}
+
+async function setBookIssueStatus(issue, status) {
+  if (!state.project || state.busy || readOnlyProject()) return;
+  let reason = '';
+  if (status === 'waived') {
+    reason = (window.prompt('请输入豁免原因（必须填写，会记录操作人和时间）') || '').trim();
+    if (!reason) return;
+  }
+  setBusy('正在更新一致性问题状态…');
+  try {
+    await post(`/writing/projects/${state.project.id}/consistency/issues/${issue.id}/status`,
+      reason ? {status, reason} : {status});
+    notify('一致性问题状态已更新。');
+    await loadBookConsistency();
+  } catch (error) {
+    notify(`更新问题状态失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
+async function setCanonStatus(item, status) {
+  if (!state.project || state.busy || readOnlyProject()) return;
+  setBusy(status === 'established' ? '正在确认正典断言…' : '正在废弃正典断言…');
+  try {
+    await post(`/writing/canon/assertions/${item.id}/status`, {status});
+    notify(status === 'established' ? '正典断言已确认。' : '正典断言已废弃。');
+    await loadBookConsistency();
+  } catch (error) {
+    notify(`更新正典状态失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
+function setBookPlanDialog() {
+  if (!state.project || state.busy || readOnlyProject()) return;
+  const plan = state.bookConsistency?.bookPlan;
+  openAction({
+    title: '全书完结约束',
+    description: '每次保存创建新版本。终章必须包含必需短语，不能出现禁入短语；短语按原文逐字匹配。',
+    submit: '保存新版本',
+    fields: [
+      {name: 'end_condition', label: '完结条件', type: 'textarea', rows: 3,
+        value: plan?.end_condition || '', placeholder: '例如：终章完成旧案真相并归还信物，不再开启新约定。'},
+      {name: 'required_end_phrases', label: '终章必需短语（每行一条）', type: 'textarea', rows: 3,
+        value: (plan?.required_end_phrases || []).join('\n')},
+      {name: 'forbidden_end_phrases', label: '终章禁入短语（每行一条）', type: 'textarea', rows: 3,
+        value: (plan?.forbidden_end_phrases || []).join('\n')},
+    ],
+    send: data => {
+      const split = text => String(text || '').split(/\r?\n/).map(item => item.trim()).filter(Boolean);
+      return post(`/writing/projects/${state.project.id}/book-plan`, {
+        end_condition: data.end_condition || '',
+        required_end_phrases: split(data.required_end_phrases),
+        forbidden_end_phrases: split(data.forbidden_end_phrases),
+      });
+    },
+    success: () => '全书完结约束新版本已保存。',
+    after: () => loadBookConsistency(),
+  });
+}
+
+async function startCanonBackfill() {
+  if (!state.project || state.busy || readOnlyProject()) return;
+  setBusy('正在回填正典候选…');
+  try {
+    const job = await post(`/writing/projects/${state.project.id}/canon/extract/tasks`, {});
+    recordJob(job);
+    notify('已提交正典回填，完成后刷新本页查看候选断言。');
+    void openProgress(job.id);
+  } catch (error) {
+    notify(`提交正典回填失败：${error.message}`, 'error');
+  } finally {
+    setBusy();
+    render();
+  }
+}
+
+function addCanonAssertionDialog() {
+  openAction({
+    title: '补记正典断言',
+    description: '作者手工补记正典或作为 retcon 的新证据；有来源章节时引文必须逐字匹配正文。',
+    submit: '保存断言',
+    fields: [
+      {name: 'entity_type', label: '实体类型', type: 'select', value: 'character',
+        choices: [['character', '人物'], ['item', '物品'], ['place', '地点'], ['faction', '势力'],
+          ['promise', '约定'], ['timeline', '时间线'], ['fact', '事实'], ['term', '术语']]
+          .map(([value, label]) => ({value, label}))},
+      {name: 'entity_key', label: '实体键（如人物 ID）', type: 'text', required: true, maxlength: 200},
+      {name: 'entity_name', label: '展示名', type: 'text', maxlength: 200},
+      {name: 'attribute', label: '属性', type: 'text', required: true, value: 'life_status', maxlength: 64},
+      {name: 'value', label: '值', type: 'text', required: true, maxlength: 1000},
+      {name: 'status', label: '状态', type: 'select', value: 'established',
+        choices: [{value: 'established', label: '确认'}, {value: 'candidate', label: '候选'}]},
+      {name: 'validity_kind', label: '有效性', type: 'select', value: 'fact',
+        choices: [['fact', '客观事实'], ['belief', '角色认知'], ['rumor', '公开传闻'], ['plan', '计划']]
+          .map(([value, label]) => ({value, label}))},
+      {name: 'valid_from_chapter', label: '生效起始章号（可选）', type: 'number', min: 1},
+      {name: 'source_chapter_id', label: '来源章节 ID（可选）', type: 'number', min: 1},
+      {name: 'source_quote', label: '来源原文（有来源章节时必填）', type: 'textarea', rows: 2, maxlength: 4000},
+    ],
+    send: data => {
+      const payload = {
+        entity_type: data.entity_type, entity_key: data.entity_key.trim(),
+        entity_name: data.entity_name.trim(), attribute: data.attribute.trim(), value: data.value,
+        status: data.status, validity_kind: data.validity_kind, origin: 'manual',
+        valid_from_chapter: data.valid_from_chapter ? Number(data.valid_from_chapter) : null,
+        source_chapter_id: data.source_chapter_id ? Number(data.source_chapter_id) : null,
+        source_quote: data.source_quote || '',
+      };
+      if (!payload.entity_key || !payload.attribute || !payload.value) throw new Error('请填写实体键、属性和值');
+      return post(`/writing/projects/${state.project.id}/canon/assertions`, payload);
+    },
+    success: () => '正典断言已保存。',
+    after: () => loadBookConsistency(),
+  });
+}
+
+function bookCoveragePill(chapter) {
+  const name = chapter.state === 'current' ? '当前'
+    : chapter.state === 'stale' ? '待复核' : '未纳入';
+  return element('span', {class: 'pill' + (chapter.state === 'current' ? '' : ' warm'),
+    title: chapter.stale_reason || ''}, `第 ${chapter.chapter_number} 章 ${name}`);
+}
+
+function bookConsistencyView() {
+  if (state.bookConsistencyLoading && !state.bookConsistency) {
+    return panel('全书一致性', muted('正在读取书级基线、覆盖矩阵、问题与正典状态…'));
+  }
+  if (state.bookConsistencyError && !state.bookConsistency) {
+    return panel('全书一致性', stack(
+      muted(`读取失败：${state.bookConsistencyError}`),
+      actions(button('重试', loadBookConsistency, 'primary', state.bookConsistencyLoading))));
+  }
+  const data = state.bookConsistency;
+  if (!data) {
+    return panel('全书一致性', stack(
+      muted('还没有书级一致性数据。先运行全书核对，再查看覆盖矩阵、问题生命周期与正典状态。'),
+      actions(button('读取', loadBookConsistency, 'primary', state.bookConsistencyLoading))));
+  }
+  const {book, coverage, issues, canon, check, bookPlan} = data;
+  const summary = coverage.coverage || book.coverage || {};
+  const baseline = book.baseline || {};
+  const completion = book.completion || {};
+  const issueItems = issues.items || [];
+  const canonItems = canon.items || [];
+  const blockers = completion.blockers || [];
+  const issuePageSize = 6;
+  const issuePage = Math.max(1, Math.min(Number(state.bookConsistencyIssuePage) || 1,
+    Math.max(1, Math.ceil(issueItems.length / issuePageSize))));
+  const issueRows = issueItems.slice((issuePage - 1) * issuePageSize, issuePage * issuePageSize);
+  const issueTotalPages = Math.max(1, Math.ceil(issueItems.length / issuePageSize));
+
+  const top = panel('全书一致性', stack(
+    actions(
+      button('全书核对', startBookConsistency, 'primary', state.busy || readOnlyProject()),
+      button('最终核对', startFinalBookConsistency, 'secondary', state.busy || readOnlyProject()),
+      button('完结约束', setBookPlanDialog, 'secondary', state.busy || readOnlyProject()),
+      button('刷新', loadBookConsistency, 'secondary', state.bookConsistencyLoading)),
+    element('div', {class: 'hero-meta'},
+      pill(`书级基线 ${baseline.checked_at ? new Date(baseline.checked_at).toLocaleString() : '无'}`),
+      pill(`覆盖 ${summary.current || 0}/${summary.total || 0}`, Number(summary.stale || 0) > 0 || Number(summary.never || 0) > 0),
+      pill(`待复核 ${summary.stale || 0}`, Number(summary.stale || 0) > 0),
+      pill(`未纳入 ${summary.never || 0}`, Number(summary.never || 0) > 0),
+      pill(`问题 ${issues.total || 0}`),
+      pill(`正典 ${check.assertion_count || 0}`),
+      pill(bookPlan ? `蓝图 v${bookPlan.version_no}` : '未设完结约束', !bookPlan),
+      pill(completion.ready ? '可完本' : `阻断 ${blockers.length} 项`, !completion.ready)),
+    bookPlan ? muted(`完结条件：${bookPlan.end_condition || '未填写'}`) : muted('尚未设置全书完结约束。'),
+    completion.ready ? muted('当前书级基线与生命周期满足完本门禁。')
+      : muted(`完本阻断：${blockers.join('；')}`),
+    state.bookConsistencyError ? muted(`刷新失败：${state.bookConsistencyError}`) : null),
+    '书级覆盖、问题生命周期与正典状态');
+
+  const matrix = panel('覆盖矩阵', stack(
+    ...(coverage.volumes || []).map(volume => element('div', {class: 'report-issue'},
+      element('div', {class: 'health-issue-head'},
+        element('strong', {}, `${volume.volume_number ? `第 ${volume.volume_number} 卷` : '未分卷'} ${volume.title || ''}`),
+        pill(`${(volume.chapters || []).length} 章`)),
+      element('div', {class: 'hero-meta'}, ...(volume.chapters || []).map(bookCoveragePill)))),
+    !(coverage.volumes || []).length ? muted('还没有可展示的章节覆盖。') : null),
+    'current / stale / never 由当前正文与最近书级 baseline 计算');
+
+  const canonPanel = panel('正典断言', stack(
+    readOnlyProject() ? null : actions(
+      button('回填正典', startCanonBackfill, 'secondary', state.busy),
+      button('补记正典', addCanonAssertionDialog, 'secondary', state.busy)),
+    ...canonItems.slice(0, 12).map(item => element('div', {class: 'report-issue'},
+      element('div', {class: 'health-issue-head'},
+        pill(item.entity_name || item.entity_key), pill(item.attribute), pill(item.status),
+        item.validity_kind && item.validity_kind !== 'fact' ? pill(item.validity_kind, true) : null),
+      muted(`${item.entity_type} · ${String(item.value || '').slice(0, 220)}`),
+      readOnlyProject() ? null : actions(
+        item.status === 'candidate' ? button('确认', () => setCanonStatus(item, 'established'), 'secondary', state.busy) : null,
+        ['candidate', 'established'].includes(item.status)
+          ? button('废弃', () => setCanonStatus(item, 'superseded'), 'secondary', state.busy) : null))),
+    check.findings?.length ? muted(`L0 规则问题：${check.findings.map(row => row.title).join('；')}`)
+      : muted(check.initialized ? 'L0 确定性规则未发现问题。' : '正典账本尚未初始化，确定性规则暂不可用。'),
+    canonItems.length > 12 ? muted(`仅显示前 12 条；共 ${canon.items?.length ?? canonItems.length} 条。`) : null),
+    '候选断言需确认后才作为客观正典；可用“补记正典/废弃”手工覆盖，原子 retcon 与影响范围预览后续补充');
+
+  const issuesPanel = panel(`一致性问题（${issueItems.length} / ${issues.total || 0}）`, stack(
+    ...issueRows.map(issue => element('div', {class: 'report-issue'},
+      element('div', {class: 'health-issue-head'},
+        pill(issue.severity === 'major' ? '必须处理' : '建议核对', issue.severity === 'major'),
+        pill(issue.effective_status || issue.status),
+        pill(issue.category || 'other'),
+        element('strong', {}, issue.title || '未命名问题')),
+      prose(String(issue.issue?.explanation || issue.issue?.suggestion || '').slice(0, 360)),
+      issue.issue?.evidence?.length
+        ? element('blockquote', {class: 'prose consistency-quote'}, issue.issue.evidence[0].quote || '') : null,
+      readOnlyProject() ? null : actions(
+        ['open', 'accepted', 'fixing', 'stale'].includes(issue.status)
+          ? button('接受', () => setBookIssueStatus(issue, 'accepted'), 'secondary', state.busy) : null,
+        ['resolved', 'waived'].includes(issue.status)
+          ? button('重新打开', () => setBookIssueStatus(issue, 'open'), 'secondary', state.busy)
+          : button('标记已修复', () => setBookIssueStatus(issue, 'resolved'), 'secondary', state.busy),
+        ['resolved', 'waived'].includes(issue.status) ? null
+          : button('豁免', () => setBookIssueStatus(issue, 'waived'), 'secondary', state.busy)))),
+    !issueItems.length ? muted('当前没有问题记录。') : null,
+    issueItems.length > issuePageSize
+      ? localPaging(issuePage, issueTotalPages, page => { state.bookConsistencyIssuePage = page; render(); })
+      : null),
+    '问题按指纹去重，保留 open/accepted/fixing/resolved/waived/stale；豁免需要原因');
+
+  return stack(top, element('div', {class: 'layout'}, matrix, canonPanel), issuesPanel);
 }
 
 async function saveHealthSnapshot() {

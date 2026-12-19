@@ -29,6 +29,7 @@
 --   novel_foreshadow_chapter                 python -m db.migrate_foreshadow_chapters / deployment/foreshadow-chapters.sql
 --   novel_character_progress                 python -m db.migrate_character_progress / deployment/character-progress.sql
 --   novel_canon_assertion（整表）              python -m db.migrate_canon_ledger / deployment/canon-ledger.sql
+--   novel_book_plan（整表）                    python -m db.migrate_book_plan / deployment/book-plan.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
 --   app_account.preferences                   python -m db.migrate_account_preferences / deployment/account-preferences.sql
 --   app_health_snapshot（整表）                 python -m db.migrate_health_snapshots / deployment/health-snapshots.sql
@@ -60,6 +61,8 @@ SELECT 'app_account' AS t
     SELECT 'app_setting_expansion' AS t
     UNION ALL
     SELECT 'novel_project' AS t
+    UNION ALL
+    SELECT 'novel_book_plan' AS t
     UNION ALL
     SELECT 'novel_design_session' AS t
     UNION ALL
