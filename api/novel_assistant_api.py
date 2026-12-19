@@ -3,7 +3,7 @@
 import json
 from uuid import uuid4
 
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -87,7 +87,14 @@ class StageChatRequest(BaseModel):
     title: str = Field(default="", max_length=160)
     genre: str = Field(default="", max_length=200)
     styles: str = Field(default="", max_length=200)
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    audience: Literal["male", "female", "neutral"] = "neutral"
+    perspective: Literal["first", "third"] = "third"
+    words: str = Field(default="", max_length=20)
+    ratio: str = Field(default="", max_length=20)
+    requirements: str = Field(default="", max_length=5000)
     selected_names: list[str] = Field(default_factory=list, max_length=30)
+    selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
     messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
     model: str | None = Field(default=None, max_length=40)
 
@@ -168,7 +175,14 @@ async def stage_chat(request: StageChatRequest, user: CurrentAccount):
         "title": request.title,
         "genre": request.genre,
         "styles": request.styles,
+        "tags": request.tags,
+        "audience": request.audience,
+        "perspective": request.perspective,
+        "words": request.words,
+        "ratio": request.ratio,
+        "requirements": request.requirements,
         "selected_names": request.selected_names,
+        "selected_templates": request.selected_templates,
         "messages": [message.model_dump() for message in request.messages],
     }
     result = await generate(agents.CREATION_STAGE_CHAT, context, WritingInput(model=request.model))
@@ -187,7 +201,14 @@ async def stage_summary(request: StageChatRequest, user: CurrentAccount):
         "title": request.title,
         "genre": request.genre,
         "styles": request.styles,
+        "tags": request.tags,
+        "audience": request.audience,
+        "perspective": request.perspective,
+        "words": request.words,
+        "ratio": request.ratio,
+        "requirements": request.requirements,
         "selected_names": request.selected_names,
+        "selected_templates": request.selected_templates,
         "messages": [message.model_dump() for message in request.messages],
     }
     result = await generate(agents.CREATION_STAGE_SUMMARY, context, WritingInput(model=request.model))

@@ -240,6 +240,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-center{display:flex;flex-direction:column;flex:1;min-height:0}
 .new-novel-center>.new-novel-scroll{flex:1;min-height:0}
 .new-novel-center>.new-novel-create-bar{position:static;flex:none;margin-top:6px;padding:8px 0 0}
+.new-novel-page.chat-stage .new-novel-grid{grid-template-columns:minmax(210px,.55fr) minmax(0,1.65fr)}
+.new-novel-page.chat-stage .new-novel-grid>.panel:last-child{display:none}
+.new-novel-page.chat-stage .new-novel-grid>.panel:nth-child(2)>.panel-head{display:none}
+.new-novel-page.chat-stage .new-novel-page-head h2,
+.new-novel-page.chat-stage .new-novel-page-head>.muted,
+.new-novel-page.chat-stage .new-novel-page-head .muted{display:none}
+.new-novel-page.chat-stage .new-novel-page-head{align-items:center}
 
 /* 卡片、作品页与对话 */
 .panel{background:#fff;border:1px solid #eaeaea;border-radius:5px;box-shadow:none;padding:20px 22px}

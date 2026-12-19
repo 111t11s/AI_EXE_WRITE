@@ -382,20 +382,30 @@ CREATION_STAGE_SUMMARY = WritingRole(
     "用户已经通过 context.messages 完成 context.stage 阶段的确认对话。"
     "请把对话中已经确认或可以合理落地的内容，总结成这本书该阶段的正式构造，"
     "不再给新选项、不再提问、不要重复寒暄。context.title、context.genre、context.styles、"
-    "context.selected_names 是作品与模板背景。summary 写 300—600 字的阶段构造结论，"
-    "key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、剧情节点等按阶段取舍）。"
+    "context.tags、context.audience、context.perspective、context.words、context.ratio、"
+    "context.requirements 是第一轮填写的作品基础；context.selected_names 是参考模板名，"
+    "context.selected_templates 是这些模板的可见内容。summary 写 300—600 字的阶段构造结论，"
+    "必须说明这套构造为什么适合本书（至少引用作品基础中的题材/文风/标签/受众/视角/字数/额外要求两项），"
+    "以及使用了哪些已选参考模板、借用了其规则或结构；没有选模板时写明“无参考模板，基于作品基础原创”，"
+    "不得虚构未选择的模板名称或来源。key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、"
+    "剧情节点等按阶段取舍），其中至少一条写清“参考依据”。"
     "输出 StageConstruction JSON。",
     StageConstruction, (),
     )
 
 CREATION_STAGE_CHAT = WritingRole(
     "新建小说·阶段确认助手",
-    "用户正在新建小说，进入 context.stage 阶段。书名 context.title、题材 context.genre、文风 context.styles，"
-    "已选参考模板 context.selected_names，context.messages 是完整对话。"
+    "用户正在新建小说，进入 context.stage 阶段。context 中的 title、genre、styles、tags、audience、"
+    "perspective、words、ratio、requirements 是第一轮填写的作品基础；context.selected_names 是参考模板名，"
+    "context.selected_templates 是这些模板的可见内容（可能为空）；context.messages 是完整对话。"
     "你要和用户反复确认这一阶段怎么落地：不要只总结后再把问题问回来。"
     "每次回复必须先给出 2—3 个明确、可执行的候选方案，用「选项1：…」「选项2：…」「选项3：…」编号，"
-    "每个选项写清具体设定与代价/影响；最后只问用户选哪一个或怎么组合。"
-    "每次回复 200—400 字，不要催用户进入下一阶段，也不要在用户未确认前替用户做最终决定。"
+    "每个选项必须按「选项N：具体设定与代价/影响。依据：为什么适合这本书，至少引用作品基础中的题材、文风、"
+    "标签、受众、视角、字数、分卷比例或额外要求中的两项。灵感来源：引用已选参考模板名及借用的规则/结构。」"
+    "的固定结构书写；没有选模板时“灵感来源”必须写“无参考模板，基于作品基础原创”，不得虚构模板名称、"
+    "作者或来源。"
+    "不要给脱离这本书的通用模板答案；最后只问用户选哪一个或怎么组合。"
+    "每次回复 350—600 字，不要催用户进入下一阶段，也不要在用户未确认前替用户做最终决定。"
     "世界阶段聚焦规则/力量代价/势力生态；"
     "角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
     "输出 CreationDiscussionReply JSON。",

@@ -865,15 +865,29 @@ def test_character_appearance_validation():
 
 
 def test_novel_stage_chat_returns_reply(novel, monkeypatch):
-    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: CreationDiscussionReply(
-        reply="先定力量代价：每次使用灵脉都会失去一段记忆。", questions=["代价由谁承担？"]))
+    seen = {}
+
+    def generate(role, context, profile=None):
+        seen.update(context)
+        return CreationDiscussionReply(reply="先定力量代价：每次使用灵脉都会失去一段记忆。",
+                                       questions=["代价由谁承担？"])
+
+    monkeypatch.setattr(agents, "generate", generate)
     response = novel["client"].post(
         "/api/v1/novel-assistant/stage-chat",
         json={"stage": "world", "title": "星星点灯", "genre": "东方玄幻", "styles": "平实自然",
-              "selected_names": [], "messages": [{"role": "user", "content": "先定力量代价"}]},
+              "tags": ["升级流", "群像"], "audience": "male", "perspective": "first",
+              "words": "300000", "ratio": "3223", "requirements": "主角必须还清师门债务",
+              "selected_names": ["灵脉模板"], "selected_templates": [
+                  {"name": "灵脉模板", "power_core": "灵脉以记忆为燃料", "costs": "失去记忆"}],
+              "messages": [{"role": "user", "content": "先定力量代价"}]},
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert "灵脉" in response.json()["reply"]
+    assert seen["tags"] == ["升级流", "群像"] and seen["audience"] == "male"
+    assert seen["perspective"] == "first" and seen["requirements"] == "主角必须还清师门债务"
+    assert seen["selected_templates"][0]["costs"] == "失去记忆"
+    assert "灵感来源" in agents.CREATION_STAGE_CHAT.task and "作品基础" in agents.CREATION_STAGE_CHAT.task
 
 
 def test_novel_stage_summary_returns_construction(novel, monkeypatch):
