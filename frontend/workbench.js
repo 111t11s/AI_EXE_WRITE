@@ -100,6 +100,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
+let routeReady = false;
+let routeSuppressPush = false;
 const sequence = {};
 const view = $('view');
 
@@ -585,6 +587,92 @@ function openLibrary() {
   state.projectError = null;
   renderLibrary();
   render();
+}
+
+const projectRouteTabs = ['overview', 'characters', 'workshop', 'chapters', 'outline', 'health',
+  'bookconsistency', 'humanize', 'foreshadows', 'misc', 'consistency'];
+
+function parseAppRoute(pathname = location.pathname) {
+  const parts = pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
+    .map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+  if (!parts.length || parts[0] === 'library') return {kind: 'library'};
+  if (parts[0] === 'project' && /^\d+$/.test(parts[1] || '')) {
+    return {kind: 'project', projectId: Number(parts[1]),
+      tab: projectRouteTabs.includes(parts[2]) ? parts[2] : 'overview'};
+  }
+  if (parts[0] === 'tasks' && parts[1] === 'progress' && parts[2]) {
+    return {kind: 'progress', jobId: parts[2]};
+  }
+  if (parts[0] === 'tasks') return {kind: 'tasks'};
+  if (parts[0] === 'approvals') return {kind: 'approvals'};
+  if (parts[0] === 'trash') return {kind: 'trash'};
+  if (parts[0] === 'new-novel') return {kind: 'new-novel'};
+  if (parts[0] === 'templates') return {kind: 'template', template: parts[1] || 'characters'};
+  if (parts[0] === 'files') return {kind: 'files', section: parts[1] || 'compose'};
+  return {kind: 'library'};
+}
+
+function routePathForState() {
+  if (!account) return null;
+  if (state.screen === 'project') {
+    return state.project ? `/project/${state.project.id}/${state.tab || 'overview'}` : '/library';
+  }
+  if (state.screen === 'tasks') return '/tasks';
+  if (state.screen === 'progress') return progressId ? `/tasks/progress/${encodeURIComponent(progressId)}` : '/tasks';
+  if (state.screen === 'approvals') return '/approvals';
+  if (state.screen === 'trash') return '/trash';
+  if (state.screen === 'new-novel') return '/new-novel';
+  if (state.screen === 'templates') return '/templates/characters';
+  if (state.screen === 'plot-templates') return '/templates/plots';
+  if (state.screen === 'world-templates') return '/templates/worlds';
+  if (state.screen === 'faction-templates') return '/templates/factions';
+  if (state.screen === 'trends') return `/files/${state.fileSection || 'compose'}`;
+  if (state.screen === 'document-report') return '/files/history';
+  if (state.screen === 'setting-report') return '/files/setting';
+  return null;
+}
+
+function syncBrowserRoute() {
+  if (!account || !routeReady || routeSuppressPush) return;
+  const path = routePathForState();
+  if (!path || path === location.pathname) return;
+  history.pushState({}, '', path);
+}
+
+async function applyAppRoute(route, options = {}) {
+  if (!account) return;
+  if (route.kind === 'project') {
+    if (!state.projects.some(project => project.id === route.projectId)) {
+      if (!options.initial) notify('这部小说不存在，已返回项目书架。', 'error');
+      openLibrary();
+      return;
+    }
+    if (state.screen === 'project' && state.project?.id === route.projectId) {
+      if (state.tab !== route.tab) await activate(route.tab);
+      return;
+    }
+    await openProject(route.projectId, {forceTab: route.tab});
+    return;
+  }
+  if (route.kind === 'progress') {
+    if (route.jobId) await openProgress(route.jobId);
+    else openTasks();
+    return;
+  }
+  if (route.kind === 'tasks') { openTasks(); return; }
+  if (route.kind === 'approvals') { openApprovals(); return; }
+  if (route.kind === 'trash') { openTrash(); return; }
+  if (route.kind === 'new-novel') { openWizard(); return; }
+  if (route.kind === 'template') {
+    const open = {characters: openCharacterTemplateLibrary, plots: openPlotTemplateLibrary,
+      worlds: openWorldTemplateLibrary, factions: openFactionTemplateLibrary}[route.template];
+    if (open) open();
+    else openLibrary();
+    return;
+  }
+  if (route.kind === 'files') { openFileSection(['compose', 'history', 'setting'].includes(route.section)
+    ? route.section : 'compose'); return; }
+  openLibrary();
 }
 
 function libraryView() {
@@ -2964,6 +3052,7 @@ async function loadLibrary(preferred = state.project?.id ?? rememberedProject(),
   const previousChapterId = state.chapterId;
   const previousCharacterOutlineId = state.characterOutlineId;
   const preserveScreen = options.preserveScreen ?? ['tasks', 'progress', 'trash'].includes(previousScreen);
+  const openTarget = options.openTarget !== false;
   connection('连接中', 'waiting');
   try {
     const projects = await allRows('/projects');
@@ -2973,7 +3062,10 @@ async function loadLibrary(preferred = state.project?.id ?? rememberedProject(),
     connection('数据已连接', 'ready');
     renderLibrary();
     const target = state.projects.find((project) => project.id === preferred) ?? state.projects[0];
-    if (preserveScreen) {
+    if (!openTarget) {
+      state.project = null;
+      render();
+    } else if (preserveScreen) {
       if (previousProjectId && state.projects.some(project => project.id === previousProjectId)) {
         state.project = state.projects.find(project => project.id === previousProjectId);
       } else {
@@ -2982,7 +3074,8 @@ async function loadLibrary(preferred = state.project?.id ?? rememberedProject(),
       render();
     } else if (target) {
       await openProject(target.id, {preserveView: target.id === previousProjectId && previousScreen === 'project',
-        tab: previousTab, chapterId: previousChapterId, characterOutlineId: previousCharacterOutlineId});
+        tab: previousTab, forceTab: options.initialTab, chapterId: previousChapterId,
+        characterOutlineId: previousCharacterOutlineId});
     }
     else { state.project = null; render(); }
   } catch (error) {
@@ -3002,7 +3095,8 @@ async function openProject(projectId, options = {}) {
   const token = key('project');
   for (const name of ['outline', 'volume', 'chapters', 'chapter', 'characters', 'consistency']) key(name);
   Object.assign(state, {project: state.projects.find((item) => item.id === projectId) ?? null, worlds: [], outlines: [],
-    tab: preserveView ? (options.tab || 'overview') : 'overview', outline: null, volumes: null, volume: null, beats: null, page: null,
+    tab: options.forceTab || (preserveView ? (options.tab || 'overview') : 'overview'),
+    outline: null, volumes: null, volume: null, beats: null, page: null,
     chapter: null, chapterId: preserveView ? options.chapterId ?? null : null, chapterLoading: false, chapterListError: null, outlineError: null,
     volumeError: null, projectLoading: true, projectError: null, projectStats: null,
     characters: null, characterProfiles: null, characterProgress: null, characterError: null, characterLoading: false,
@@ -3355,6 +3449,7 @@ function render() {
   const chapterListTop = samePage
     ? (document.querySelector('.chapter-list')?.scrollTop ?? null) : null;
   renderView();
+  syncBrowserRoute();
   if (!workspace || !scrollKey) {
     renderedWorkspaceKey = '';
     pendingWorkspaceScroll = null;
@@ -3386,7 +3481,7 @@ function renderView() {
   $('workspace').classList.toggle('project-workspace', state.screen === 'project' && Boolean(state.project));
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen || (state.screen === 'project' && !state.project);
-  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
+  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'new-novel' ? '新建小说' : state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
@@ -11287,8 +11382,21 @@ async function enterAccount(user) {
   $('account-password-change').disabled = false;
   notify();
   clearInterval(jobsTimer);
-  jobsTimer = setInterval(() => { void loadJobs(); }, 4000);
-  await Promise.all([loadLibrary(), loadJobs(), loadModels(), loadApprovals(), loadPreferences()]);
+  jobsTimer = setInterval(() => {
+    if (document.hidden) return;
+    // 空闲项目页/书架页不再每 4 秒拉任务列表；任务页或仍有运行中任务时才轮询。
+    if (['tasks', 'progress'].includes(state.screen) || Number(state.taskMeta?.running || 0) > 0) void loadJobs();
+  }, 5000);
+  const route = parseAppRoute(location.pathname);
+  const initialProject = route.kind === 'project' ? route.projectId : null;
+  await Promise.all([
+    loadLibrary(initialProject, {openTarget: route.kind === 'project', initialTab: route.tab}),
+    loadJobs(), loadModels(), loadApprovals(), loadPreferences(),
+  ]);
+  await applyAppRoute(route, {initial: true});
+  routeReady = true;
+  const canonical = routePathForState();
+  if (canonical) history.replaceState({}, '', canonical);
 }
 
 function setRegistrationMode(value) {
@@ -11338,6 +11446,15 @@ $('account-logout').onclick = async () => {
 };
 
 window.addEventListener('aitxt:unauthorized', () => resetAccount('登录已过期，请重新登录。'));
+
+window.addEventListener('popstate', () => {
+  if (!account || !routeReady) return;
+  routeSuppressPush = true;
+  void (async () => {
+    try { await applyAppRoute(parseAppRoute(location.pathname)); }
+    finally { routeSuppressPush = false; }
+  })();
+});
 
 $('account-password-change').onclick = () => {
   if (!account || state.busy || session.busy || passwordBusy) return;
