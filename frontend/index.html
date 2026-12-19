@@ -5,16 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=book-plan-20261219">
-  <script src="/runtime-config.js?v=book-plan-20261219"></script>
+  <link rel="stylesheet" href="/workbench.css?v=qidian-ui-20261219">
+  <link rel="stylesheet" href="/qidian.css?v=qidian-ui-20261219">
+  <script src="/runtime-config.js?v=qidian-ui-20261219"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=book-plan-20261219",
-      "/api-client.js": "/api-client.js?v=book-plan-20261219",
-      "/generation-stream.js": "/generation-stream.js?v=book-plan-20261219"
+      "/workbench.js": "/workbench.js?v=qidian-ui-20261219",
+      "/api-client.js": "/api-client.js?v=qidian-ui-20261219",
+      "/generation-stream.js": "/generation-stream.js?v=qidian-ui-20261219"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=book-plan-20261219"></script>
+  <script defer src="/bootstrap.js?v=qidian-ui-20261219"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -25,36 +26,37 @@
     <noscript><p>请在浏览器中启用 JavaScript 后刷新页面。</p></noscript>
   </section>
   <div class="shell" id="app-shell" hidden>
-    <aside class="rail" aria-label="项目书架">
-      <header class="brand"><span class="brand-mark" aria-hidden="true">墨</span><div class="brand-title"><strong>墨间</strong><small>小说工作台</small></div><label class="rail-model-control" id="current-model-control"><span class="sr-only">当前模型</span><select id="current-model" aria-label="当前模型" disabled></select></label></header>
-      <label class="rail-thinking" id="thinking-control" title="关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略">
-        <input type="checkbox" id="thinking-toggle"> 深度思考
-      </label>
-      <div class="account-bar"><span id="account-name"></span><span class="account-actions"><button type="button" class="account-logout" id="account-password-change">修改密码</button><button type="button" class="account-logout" id="account-logout">退出账号</button></span></div>
-      <div class="rail-actions">
-        <a class="button secondary public-library-link" href="/public.html" target="_blank" rel="noopener">公共书架 ↗</a>
-        <button class="button primary new-project" type="button" id="new-project"><span aria-hidden="true">＋</span> 创作工作台</button>
-      </div>
-      <nav id="section-submenu" class="section-submenu" aria-label="当前栏目子菜单" hidden></nav>
-      <nav id="project-navigation" class="project-navigation" aria-label="作品工作页" hidden></nav>
-      <section class="library-block" id="library-block">
-        <div class="rail-heading"><span id="library-title">项目书架</span><span class="rail-heading-actions"><button class="button secondary" type="button" id="open-trash">回收站</button><button class="icon-button" type="button" id="refresh" aria-label="刷新项目" title="刷新项目">↻</button></span></div>
-        <label class="control" id="library-owner-control" hidden>所属账号<select id="library-owner" aria-label="按所属账号筛选小说"></select></label>
-        <nav id="projects" class="projects" aria-label="选择小说"><p class="rail-note">正在读取项目…</p></nav>
-      </section>
-      <div class="rail-footer"><span class="connection" id="connection" role="status">连接中</span><a href="/docs" target="_blank" rel="noopener">接口文档 ↗</a></div>
-    </aside>
-    <main class="workspace" id="workspace">
+    <header class="rail" aria-label="工作台顶部导航">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">墨</span><div class="brand-title"><strong>墨间</strong><small>小说工作台</small></div></div>
       <nav class="topnav" id="topnav" aria-label="工作台导航">
         <button class="topnav-item" type="button" id="open-library" aria-current="false">项目书架</button>
         <button class="topnav-item" type="button" id="character-templates" aria-current="false">角色模板库</button>
         <button class="topnav-item" type="button" id="plot-templates" aria-current="false">剧情模板</button>
         <button class="topnav-item" type="button" id="world-templates" aria-current="false">世界观模板</button>
         <button class="topnav-item" type="button" id="faction-templates" aria-current="false">势力模板</button>
-        
         <button class="topnav-item" type="button" id="generation-tasks" aria-controls="section-submenu" aria-current="false">任务中心 <span class="topnav-count" id="generation-task-count">0</span></button>
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>
       </nav>
+      <div class="header-tools">
+        <label class="rail-model-control" id="current-model-control"><span class="sr-only">当前模型</span><select id="current-model" aria-label="当前模型" disabled></select></label>
+        <label class="rail-thinking" id="thinking-control" title="关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略">
+          <input type="checkbox" id="thinking-toggle"> 深度思考
+        </label>
+        <div class="account-bar"><span id="account-name"></span><span class="account-actions"><button type="button" class="account-logout" id="account-password-change">修改密码</button><button type="button" class="account-logout" id="account-logout">退出账号</button></span></div>
+        <div class="rail-actions">
+          <a class="button secondary public-library-link" href="/public.html" target="_blank" rel="noopener">公共书架 ↗</a>
+          <button class="button primary new-project" type="button" id="new-project"><span aria-hidden="true">＋</span> 创作工作台</button>
+        </div>
+      </div>
+      <nav id="section-submenu" class="section-submenu" aria-label="当前栏目子菜单" hidden></nav>
+    </header>
+    <main class="workspace" id="workspace">
+      <nav id="project-navigation" class="project-navigation" aria-label="作品工作页" hidden></nav>
+      <section class="library-block" id="library-block">
+        <div class="rail-heading"><span id="library-title">项目书架</span><span class="rail-heading-actions"><button class="button secondary" type="button" id="open-trash">回收站</button><button class="icon-button" type="button" id="refresh" aria-label="刷新项目" title="刷新项目">↻</button></span></div>
+        <label class="control" id="library-owner-control" hidden>所属账号<select id="library-owner" aria-label="按所属账号筛选小说"></select></label>
+        <nav id="projects" class="projects" aria-label="选择小说"><p class="rail-note">正在读取项目…</p></nav>
+      </section>
       <header class="topline"><span class="topline-context"><button class="topline-back" type="button" id="topline-back" hidden>← 作品概览</button><span id="topline-title">创作空间</span></span><span class="topline-slot" id="topline-action" hidden></span><nav class="topline-quick" aria-label="作品快捷入口"><button type="button" data-quick-tab="chapters">✍ 正文</button><button type="button" data-quick-tab="workshop">◇ 创作工作台</button><button type="button" data-quick-tab="characters">◉ 角色</button></nav><span class="topline-note">从设定到正文</span></header>
       <div class="notice" id="notice" role="status" hidden></div>
       <div class="activity" id="activity" role="status" hidden><span class="spinner" aria-hidden="true"></span><span id="activity-text"></span></div>
@@ -93,6 +95,7 @@
       </section>
       <div id="view" aria-busy="true"><section class="panel empty"><h1>正在打开书架</h1><p>正在加载可用的小说项目。</p></section></div>
     </main>
+    <footer class="rail-footer"><span class="connection" id="connection" role="status">连接中</span><a href="/docs" target="_blank" rel="noopener">接口文档 ↗</a></footer>
   </div>
 
   <dialog class="dialog task-child-dialog" id="task-child-dialog" aria-labelledby="task-child-title">

@@ -489,10 +489,9 @@ function renderSectionMenu() {
   const nav = $('section-submenu');
   const section = activeSection();
   const onShelf = section === 'library';
-  // 书架栏目的“子菜单”就是左栏的书架块本身，因此只切换两块区域的显示。
-  // 项目打开时左栏只显示作品菜单，不再把书架块挤在底部。
+  // 项目书架由主内容区 libraryView 承载；隐藏旧的侧栏书架块。
   nav.hidden = onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section);
-  $('library-block').hidden = !onShelf || Boolean(state.project);
+  $('library-block').hidden = true;
   if (onShelf || ['templates', 'plot-templates', 'world-templates', 'faction-templates'].includes(section)) {
     nav.replaceChildren();
     return;
@@ -593,7 +592,19 @@ function libraryView() {
     return empty('暂时打不开书架', '连接恢复后刷新，即可继续上次的创作。',
       button('刷新书架', () => loadLibrary(), 'primary'));
   }
-  const projects = state.projects || [];
+  const allProjects = state.projects || [];
+  const ownerNames = new Map(allProjects.map(project => [String(project.account_id ?? 'unassigned'), projectOwner(project)]));
+  if (state.libraryOwner !== 'all' && !ownerNames.has(state.libraryOwner)) state.libraryOwner = 'all';
+  const projects = allProjects.filter(project => !account?.is_admin || state.libraryOwner === 'all' ||
+    String(project.account_id ?? 'unassigned') === state.libraryOwner);
+  const ownerSelect = account?.is_admin ? element('label', {class: 'control library-view-owner'}, '所属账号',
+    element('select', {'aria-label': '按所属账号筛选小说', change: event => {
+      state.libraryOwner = event.target.value;
+      renderLibrary();
+      render();
+    }}, element('option', {value: 'all'}, '全部账号'),
+    ...[...ownerNames].map(([id, name]) => element('option', {value: id,
+      selected: state.libraryOwner === id}, name)))) : null;
   const cards = projects.map(project => {
     const name = project.title || '未命名小说';
     const subtitle = [project.genre || '小说', project.imported_from ? '导入' : '',
@@ -605,7 +616,8 @@ function libraryView() {
   });
   return stack(
     panel('项目书架', muted(projects.length ? `共 ${projects.length} 本小说，点开任意一本继续创作。` : '还没有小说项目。'),
-      actions(button('＋ 创作工作台', openWizard, 'primary'), button('草稿箱', openNovelDraftBox, 'secondary'),
+      actions(button('＋ 创作工作台', openWizard, 'primary'), ownerSelect,
+        button('草稿箱', openNovelDraftBox, 'secondary'),
         button('导入 TXT', importNovelDialog, 'secondary'),
         button('回收站', openTrash, 'secondary'),
         button('刷新', () => loadLibrary(), 'secondary'))),
@@ -3059,6 +3071,8 @@ function hero(project, compact = false) {
     // 删除/回收站属于项目管理，导入作品也允许；用普通 button 避免被写操作门禁隐藏。
     button('移入回收站', moveProjectToTrash, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)));
   return element('section', {class: `hero project-hero${compact ? ' compact' : ' overview-hero'}`},
+    compact ? null : element('span', {class: 'hero-cover', 'aria-hidden': 'true'},
+      Array.from(project.title || '书')[0]),
     element('p', {class: 'eyebrow'}, compact ? `作品工作区 · ${pageNames[state.tab] || '作品'}` : '小说项目'),
     element('h1', {}, project.title || '未命名小说'), !compact && project.premise ? element('p', {}, project.premise) : null,
     element('div', {class: 'hero-meta'}, pill(project.genre || '小说'), pill(statusNames[project.status] ?? '未知状态'),
@@ -3371,7 +3385,7 @@ function renderView() {
   $('workspace').classList.toggle('task-workspace', taskScreen);
   $('workspace').classList.toggle('project-workspace', state.screen === 'project' && Boolean(state.project));
   const topline = $('workspace').querySelector('.topline');
-  topline.hidden = taskScreen;
+  topline.hidden = taskScreen || (state.screen === 'project' && !state.project);
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'new-novel' ? '新建小说' : state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
