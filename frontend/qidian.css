@@ -236,6 +236,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .library-view-owner{display:flex;align-items:center;gap:6px;margin-left:auto;color:#777;font-size:.74rem;font-weight:500}
 .library-view-owner select{min-height:30px;padding:4px 8px;border-color:#e4e4e4;border-radius:4px;background:#fff;font-size:.75rem}
 
+/* 新建小说：表单滚动区与底部操作条分离，避免按钮遮住字段。 */
+.new-novel-center{display:flex;flex-direction:column;flex:1;min-height:0}
+.new-novel-center>.new-novel-scroll{flex:1;min-height:0}
+.new-novel-center>.new-novel-create-bar{position:static;flex:none;margin-top:6px;padding:8px 0 0}
+
 /* 卡片、作品页与对话 */
 .panel{background:#fff;border:1px solid #eaeaea;border-radius:5px;box-shadow:none;padding:20px 22px}
 .panel-head{padding-bottom:12px;margin-bottom:16px;border-bottom:1px solid #f0f0f0}
@@ -343,6 +348,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   color:#777!important;box-shadow:none!important;
 }
 .dialog-head .icon-button:hover:enabled{background:#fafafa!important;border-color:#ddd!important;color:#d8261c!important}
+.action-dialog[open]{display:flex;flex-direction:column;overflow:hidden}
+.action-dialog[open]>#action-form{display:flex;flex-direction:column;flex:1;min-height:0}
+#action-form>.dialog-head,#action-form>#action-description,#action-form>.form-error,
+#action-form>.dialog-foot{flex:none}
+#action-form>#action-fields{flex:1 1 auto;min-height:0;align-content:start;overflow-y:auto;padding-right:4px}
+#action-form>#action-fields::-webkit-scrollbar{display:none}
+.action-dialog[open]>.dialog-foot,
+.action-dialog[open] #action-form>.dialog-foot{
+  position:sticky;bottom:0;margin-top:8px;padding-top:10px;border-top:1px solid #eee;background:#fff;
+}
 .account-dialog{width:min(420px,calc(100% - 24px))}
 .empty h1{font-family:var(--font-display)}
 .section-submenu,.topnav,.project-navigation,.projects{scrollbar-width:none}

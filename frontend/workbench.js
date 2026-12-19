@@ -3480,7 +3480,7 @@ function renderView() {
   $('workspace').classList.toggle('task-workspace', taskScreen);
   $('workspace').classList.toggle('project-workspace', state.screen === 'project' && Boolean(state.project));
   const topline = $('workspace').querySelector('.topline');
-  topline.hidden = taskScreen || (state.screen === 'project' && !state.project);
+  topline.hidden = taskScreen || state.screen === 'new-novel' || (state.screen === 'project' && !state.project);
   const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'new-novel' ? '新建小说' : state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
@@ -10899,12 +10899,16 @@ function newNovelView() {
       muted(`已完成 ${NEW_NOVEL_STAGES.filter(([id]) => stageDone(id)).length} / 5`))
   )));
 
-  const center = panel('工作空间', element('div', {class: 'new-novel-scroll'}, stack(
-    newNovelStage !== 1 ? null : element('div', {class: 'new-novel-stage-title'},
-      element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 5`),
-      element('h3', {}, NEW_NOVEL_STAGES.find(([id]) => id === newNovelStage)?.[1])),
-    stageWorkspace()
-  )));
+  const stage = stageWorkspace();
+  const stageFooter = stage.querySelector(':scope > .new-novel-create-bar');
+  if (stageFooter) stageFooter.remove();
+  const center = panel('工作空间', element('div', {class: 'new-novel-center'},
+    element('div', {class: 'new-novel-scroll'}, stack(
+      newNovelStage !== 1 ? null : element('div', {class: 'new-novel-stage-title'},
+        element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 5`),
+        element('h3', {}, NEW_NOVEL_STAGES.find(([id]) => id === newNovelStage)?.[1])),
+      stage)),
+    stageFooter));
 
   const completedStages = NEW_NOVEL_STAGES.filter(([id]) => stageDone(id));
   const right = panel('已完成阶段', element('div', {class: 'new-novel-scroll'}, stack(

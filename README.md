@@ -508,3 +508,7 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 验证：真实 Edge + 本地服务直接访问 `/library`、`/project/55/health`、`/project/55/bookconsistency`、`/tasks`、`/project/55`、`/templates`、`/templates/worlds`、`/templates/factions`、`/new-novel`、`/trash`、`/files/compose`，均正确渲染对应状态；`/` 归一到 `/library`，`/project/55` 归一到 `/project/55/overview`，未知路由归一到 `/library`；点击项目页「全书一致性」push 到 `/project/55/bookconsistency`，浏览器后退回到 `/project/55/overview`。`/api/v1/does-not-exist` 仍返回 404，`/docs` 正常。版本串 `route-split-20261219`。
 
 同时降低后台轮询：任务列表每 5 秒轮询只在任务页/任务进度页或仍有运行中任务时执行；空闲书架页和项目页不再持续拉取任务列表。
+
+修复新建小说页 UI：`/new-novel` 隐藏 `.topline`，去掉与页面自有标题重复的「新建小说 / 墨间·小说工作台」顶栏并释放纵向空间；中间面板拆为 `.new-novel-center`，表单滚动区与 `.new-novel-create-bar` 上下分离，底部「下一步」操作条不再覆盖/截断表单。左侧阶段列表在 1528×694 视口下可完整显示 5 个阶段。验证截图 `.tmp-pw/new-novel-current.png`，阶段 2 对话布局 `.tmp-pw/new-novel-stage2.png`。版本串 `new-novel-fix-20261219`。
+
+核对全流程操作条遮挡：检查书架、作品概览、角色档案、正文创作、伏笔、杂记、任务中心、审批中心、模板库、文件选题、新建小说及批量生成正文等弹窗。除已修复的 `/new-novel` 表单操作条外，发现 `action-dialog` 的表单 fields 未限制高度，长表单（如批量生成正文、续接大纲）会把 `.dialog-foot` 挤出对话框底部，被视口裁切。已让 `.action-dialog[open]` 使用纵向 flex，`#action-fields` 内部滚动并隐藏滚动条，`.dialog-foot` 固定为底部操作区；批量生成正文弹窗实测 footer 底边从 700px 降到 658px（视口 694px），按钮完整可见，fields 独立滚动。书架/概览/角色/正文/伏笔/杂记/任务/审批/模板/文件页面的操作条检查未见新的遮挡。版本串 `action-bar-audit-20261219`。
