@@ -517,3 +517,5 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 
 新建小说阶段对话接入第一轮作品基础与模板参考：`StageChatRequest` 新增 tags/audience/perspective/words/ratio/requirements/selected_templates；前端 `newNovelStagePayload()` 在 stage-chat 与 stage-summary 都发送这些字段，并附带最多 6 个已选模板的截断内容快照（每个字段最多 800 字），不只传模板名。阶段 2/3/5 首次进入不再展示前端写死的通用选项，而是自动调用 stage-chat 生成 3 个候选；每个选项提示词要求固定输出“选项N：设定与代价。依据：...。灵感来源：...”，无模板时明确写“无参考模板，基于作品基础原创”，不得虚构模板；阶段总结也带同一份基础与模板快照。聊天头部新增“按作品基础重拟”，已有旧对话可直接重问。
 验证：浏览器场景填写《归墟灯》/东方玄幻/冷峻克制/升级流/男频/第三人称/100万字/343/“还清师门债务并三年内找回妹妹”，请求体包含全部字段，自动生成回复明确写出题材、文风、读者、字数和三年期限等依据，并写明“灵感来源：无参考模板，基于作品基础原创”；直接调用 API 并传入真实“剑来”世界观模板后，回复 3 个选项均写明“灵感来源：《剑来》...”，且引用其规则/结构。`pytest tests/test_creation_plans.py` 41 passed。前端版本串 `chat-context-20261219`。
+
+模板选择后自动触发阶段构造：`openNewNovelTemplatePicker()` 保存时比较选择前后是否变化，变化则清空该阶段旧对话/旧总结并调用 `refreshNewNovelStageChatForTemplate()`，世界/角色/剧情三个聊天阶段自动重发一次 stage-chat；没有选择变化不重复触发。旧对话可在聊天头点“按作品基础重拟”。验证：真实 Edge 中阶段 2 选择“剑来”后自动请求 1 次 stage-chat，请求 selected_names 包含“剑来”且 selected_templates 带模板内容，回复三个选项均写“灵感来源：《剑来》...”；阶段 3 选择“莫敢云”自动触发并带 selected_names；阶段 5 选择“开头模板·三章制造钩子与承诺”自动触发并带 selected_names。前端版本串 `template-trigger-20261219`。

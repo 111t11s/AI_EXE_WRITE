@@ -10421,6 +10421,7 @@ function openNewNovelTemplatePicker(kind) {
   if (!items.length) { notify('暂无可用模板。', 'error'); return; }
   const title = {world: '世界观模板', character: '角色模板', plot: '剧情模板'}[kind] || '模板';
   const selected = new Set(newNovelSelected[kind]);
+  const previous = new Set(newNovelSelected[kind]);
   let activeFilter = '全部';
   let query = '';
   const filters = ['全部', ...new Set(items.map(item =>
@@ -10503,9 +10504,13 @@ function openNewNovelTemplatePicker(kind) {
     extra: layout,
     send: async () => {
       newNovelSelected[kind] = selected;
-      return {count: selected.size};
+      const changed = selected.size !== previous.size || [...selected].some(value => !previous.has(value));
+      return {count: selected.size, changed};
     },
     success: receipt => { render(); scheduleNewNovelAutoSave(); return ''; },
+    after: receipt => {
+      if (receipt?.changed) refreshNewNovelStageChatForTemplate(kind);
+    },
   });
   $('action-dialog').classList.add('template-picker-dialog');
 }
@@ -10636,6 +10641,21 @@ function regenerateNewNovelStageChat(key) {
   newNovelChatToken += 1;
   render();
   void startNewNovelStageChat(key);
+}
+
+function refreshNewNovelStageChatForTemplate(kind) {
+  const stage = {world: 2, character: 3, plot: 5}[kind];
+  if (!stage || newNovelStage !== stage) return;
+  newNovelChatToken += 1;
+  newNovelChatBusy = false;
+  newNovelSummaryBusy = false;
+  newNovelChat[kind] = [];
+  delete newNovelStageSummaries[kind];
+  newNovelCompleted.delete(stage);
+  newNovelChatDraft = '';
+  notify('参考模板已更新，正在按新模板重新生成候选方案…', '', 3000);
+  render();
+  void startNewNovelStageChat(kind);
 }
 
 function scrollNewNovelChatToBottom() {
