@@ -1316,10 +1316,21 @@ class CreationRosterCharacter(Generated):
     conflict: str = Field(default="", max_length=500)
     arc: str = Field(default="", max_length=500)
     traits: list[str] = Field(default_factory=list, max_length=8)
+    faction: str = Field(default="", max_length=80)
+
+
+class CreationRosterFaction(Generated):
+    name: str = Field(min_length=1, max_length=80)
+    template_source: str = Field(default="", max_length=160)
+    goal: str = Field(default="", max_length=500)
+    resources: str = Field(default="", max_length=500)
+    conflict: str = Field(default="", max_length=500)
+    relation: str = Field(default="", max_length=500)
 
 
 class CreationCharacterRoster(Generated):
     characters: list[CreationRosterCharacter] = Field(min_length=1, max_length=30)
+    factions: list[CreationRosterFaction] = Field(default_factory=list, max_length=12)
     summary: str = Field(default="", max_length=2000)
     key_points: list[str] = Field(default_factory=list, max_length=10)
 
@@ -1336,7 +1347,9 @@ class CreationFlowNode(Generated):
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=1, max_length=1200)
     phase: str = Field(default="", max_length=40)
+    node_type: Literal["小剧情", "大剧情", "转折切换"] = "小剧情"
     characters: list[str] = Field(default_factory=list, max_length=20)
+    factions: list[str] = Field(default_factory=list, max_length=12)
     cause: str = Field(default="", max_length=600)
     effect: str = Field(default="", max_length=600)
     foreshadowing: str = Field(default="", max_length=600)
@@ -1509,6 +1522,7 @@ class CreationTemplateRefs(BaseModel):
     world_ids: list[int] = Field(default_factory=list, max_length=30)
     character_ids: list[int] = Field(default_factory=list, max_length=30)
     plot_ids: list[int] = Field(default_factory=list, max_length=30)
+    faction_ids: list[int] = Field(default_factory=list, max_length=30)
 
 
 class WorldTemplateDraft(Generated):

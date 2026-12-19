@@ -61,7 +61,10 @@ def _normalize_key(*values) -> str:
 
 
 def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
-    statement = select(plot_template).where(plot_template.c.account_id == account_id)
+    statement = select(plot_template).where(
+        plot_template.c.account_id == account_id,
+        plot_template.c.template_type == "完整剧情",
+    )
     query = (query or "").strip()
     if query:
         like = f"%{query}%"
@@ -90,8 +93,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
             key = _normalize_key(name, source)
             values = {
                 "genre": str(item.get("genre") or "").strip()[:40],
-                "template_type": item.get("template_type") if item.get("template_type") in
-                    ("完整剧情", "开头模板", "过渡模板", "副本探索模板") else "完整剧情",
+                "template_type": "完整剧情",
                 "summary": str(item.get("summary") or "").strip(),
                 "initiation": str(item.get("initiation") or "").strip(),
                 "progression": str(item.get("progression") or "").strip(),

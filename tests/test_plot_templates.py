@@ -63,6 +63,20 @@ def test_plot_template_normalizes_same_name_and_source(novel, monkeypatch):
     assert next(item for item in second["items"] if item["name"] == "归一剧情")["summary"] == "第二版。"
 
 
+def test_plot_template_analyze_keeps_only_complete_plot(novel, monkeypatch):
+    complete = _plot_template(name="完整剧情")
+    opening = _plot_template(name="开头模板").model_copy(update={"template_type": "开头模板"})
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: PlotTemplateList(templates=[complete, opening]))
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze",
+        json={"novel": "测试书", "plot_info": "完整剧情与开头钩子"},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    templates = response.json()["templates"]
+    assert [item["name"] for item in templates] == ["完整剧情"]
+    assert templates[0]["template_type"] == "完整剧情"
+
+
 def _wait_plot_job(client, headers, job_id):
     events = client.get(f"/api/v1/generation-jobs/{job_id}/events", headers=headers)
     assert "event: result" in events.text and "event: error" not in events.text, events.text

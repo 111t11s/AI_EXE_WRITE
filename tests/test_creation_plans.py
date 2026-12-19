@@ -18,7 +18,7 @@ from api.writing_schemas import (StageConstruction, CreationDiscussionReply, Cre
                                  CreationContinuationOptionList,
                                  CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
 from api.writing_schemas import (CreationCharacterRoster, CreationRosterCharacter, CreationOutlineFlow,
-                                 CreationFlowNode, CreationFlowCharacterPath)
+                                 CreationRosterFaction, CreationFlowNode, CreationFlowCharacterPath)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 from test_outline_single_volume import artifact as single_volume_artifact
@@ -917,7 +917,10 @@ def test_character_roster_uses_selected_templates_and_count(novel, monkeypatch):
 
     def generate(role, context, profile=None):
         seen.update(context)
-        return CreationCharacterRoster(characters=characters, summary="一组相互制衡的角色。",
+        return CreationCharacterRoster(characters=characters,
+                                       factions=[CreationRosterFaction(
+                                           name="灯楼", template_source="势力模板甲", goal="收灯税")],
+                                       summary="一组相互制衡的角色与势力。",
                                        key_points=["主角候选：沈砚", "配角：顾晚"])
 
     monkeypatch.setattr(agents, "generate", generate)
@@ -926,13 +929,17 @@ def test_character_roster_uses_selected_templates_and_count(novel, monkeypatch):
         json={"stage": "character", "title": "归墟灯", "genre": "东方玄幻", "styles": "冷峻克制",
               "selected_names": ["角色模板甲", "角色模板乙"],
               "selected_templates": [{"name": "角色模板甲"}, {"name": "角色模板乙"}],
+              "faction_names": ["势力模板甲"], "faction_templates": [{"name": "势力模板甲"}],
               "messages": [{"role": "user", "content": "请生成角色图鉴"}]},
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert seen["count"] == 2
+    assert seen["faction_count"] == 1
+    assert seen["faction_names"] == ["势力模板甲"]
     assert [item["name"] for item in seen["selected_templates"]] == ["角色模板甲", "角色模板乙"]
     assert len(response.json()["characters"]) == 2
-    assert response.json()["summary"] == "一组相互制衡的角色。"
+    assert response.json()["factions"][0]["name"] == "灯楼"
+    assert response.json()["summary"] == "一组相互制衡的角色与势力。"
 
 
 def test_outline_flow_receives_protagonist_and_roster(novel, monkeypatch):
@@ -954,14 +961,23 @@ def test_outline_flow_receives_protagonist_and_roster(novel, monkeypatch):
     response = novel["client"].post(
         "/api/v1/novel-assistant/outline-flow",
         json={"stage": "world", "title": "归墟灯", "genre": "东方玄幻",
+              "ratio": "343",
+              "selected_names": ["剑来"],
+              "selected_templates": [{"name": "剑来"}],
+              "plot_names": ["完整剧情模板"], "plot_templates": [{"name": "完整剧情模板"}],
               "protagonist": {"name": "沈砚", "motivation": "还债"},
               "characters": [{"name": "沈砚"}, {"name": "顾晚"}],
+              "factions": [{"name": "灯楼"}, {"name": "守灯司"}],
               "start": "师门负债", "end": "还清债务",
               "messages": [{"role": "user", "content": "生成大纲"}]},
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert seen["protagonist"]["name"] == "沈砚"
     assert [item["name"] for item in seen["characters"]] == ["沈砚", "顾晚"]
+    assert [item["name"] for item in seen["factions"]] == ["灯楼", "守灯司"]
+    assert seen["plot_names"] == ["完整剧情模板"]
+    assert seen["volume_count"] == 3
+    assert seen["plot_templates"][0]["name"] == "完整剧情模板"
     assert seen["start"] == "师门负债" and seen["end"] == "还清债务"
     assert response.json()["volumes"][0]["children"][0]["title"] == "初入灯坊"
 
@@ -971,6 +987,13 @@ def test_outline_flow_receives_protagonist_and_roster(novel, monkeypatch):
               "messages": [{"role": "user", "content": "生成大纲"}]},
         headers=novel["headers"]["writer"])
     assert missing.status_code == 422
+    no_plot_templates = novel["client"].post(
+        "/api/v1/novel-assistant/outline-flow",
+        json={"stage": "world", "selected_names": ["剑来"], "selected_templates": [{"name": "剑来"}],
+              "protagonist": {"name": "沈砚"}, "characters": [{"name": "沈砚"}],
+              "messages": [{"role": "user", "content": "生成大纲"}]},
+        headers=novel["headers"]["writer"])
+    assert no_plot_templates.status_code == 422
 
 
 DRAFT_PAYLOAD = {
@@ -1015,14 +1038,14 @@ def test_novel_draft_can_be_saved_listed_resumed_and_deleted(novel):
     assert payload["selected"]["character_ids"] == [21, 22]
     assert payload["chat_input"] == "还在输入的追问"
 
-    updated_payload = {**DRAFT_PAYLOAD, "stage": 5, "flow_version": 2,
+    updated_payload = {**DRAFT_PAYLOAD, "stage": 5, "flow_version": 3,
                        "summaries": {**DRAFT_PAYLOAD["summaries"],
                                      "plot": {"summary": "每卷用不可逆的代价升级冲突。", "key_points": ["卷末钩子"]}}}
     updated = novel["client"].put(f"/api/v1/novel-assistant/drafts/{item['id']}",
                                   json=updated_payload, headers=headers)
     assert updated.status_code == 200, updated.text
     assert updated.json()["item"]["stage"] == 5
-    assert updated.json()["item"]["flow_version"] == 2
+    assert updated.json()["item"]["flow_version"] == 3
 
     removed = novel["client"].delete(f"/api/v1/novel-assistant/drafts/{item['id']}", headers=headers)
     assert removed.status_code == 204, removed.text

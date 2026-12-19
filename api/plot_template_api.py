@@ -46,7 +46,8 @@ async def _analyze_and_save_plot(engine, account_id: int, novel: str, plot_info:
     context = {"novel": novel, "plot_info": _plot_info(novel, plot_info), "genre": genre}
     emit_generation_event("status", message=f"正在分析《{novel}》的剧情结构…")
     artifact = await generate(agents.PLOT_TEMPLATE_ANALYST, context, payload)
-    templates = [item.model_dump(mode="json") for item in artifact.templates]
+    templates = [item.model_dump(mode="json") for item in artifact.templates
+                 if (item.template_type or "完整剧情") == "完整剧情"]
     if not templates:
         raise HTTPException(502, "没有生成剧情模板，未保存任何模板")
     if source:
@@ -140,7 +141,8 @@ async def analyze_plot_template(payload: PlotTemplateAnalyzeRequest,
         "genre": payload.genre.strip(),
     }
     artifact = await generate(agents.PLOT_TEMPLATE_ANALYST, context, payload)
-    templates = [item.model_dump() for item in artifact.templates]
+    templates = [item.model_dump() for item in artifact.templates
+                 if (item.template_type or "完整剧情") == "完整剧情"]
     source = payload.source.strip()
     if source:
         for item in templates:
@@ -178,6 +180,8 @@ async def start_plot_template_batch(payload: PlotTemplateBatchAnalyzeRequest,
 @router.post("", summary="保存剧情模板")
 async def save_plot_templates(payload: PlotTemplateSaveRequest,
                               account: CurrentAccount, engine: Database):
+    if any((item.template_type or "完整剧情") != "完整剧情" for item in payload.templates):
+        raise HTTPException(422, "剧情模板库只保留完整剧情模板，请移除其他类型后重试")
     rows, created, updated = await run_in_threadpool(
         plot_db.save_templates, engine, account.id, [item.model_dump() for item in payload.templates])
     summary = f"新增 {created} 个，更新 {updated} 个已有模板。"

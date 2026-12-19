@@ -173,12 +173,9 @@ PLOT_TEMPLATE_ANALYST = WritingRole(
     "nodes 生成 4—12 个按时间顺序排列的关键节点，phase 只能是「发起、推进、转折、高潮、结局」，"
     "每个节点写 title、summary 和 character_motives（该节点中主要角色想要什么、为什么行动、付出什么代价）。"
     "节点之间必须有因果推进，不能只是并列事件；不要照搬原文长段落，不编造假来源。"
-    "除了 1 个 template_type=完整剧情 的整体模板，还要额外提取 3 个可复用公共模板："
-    "开头模板（如何在前三章制造钩子与承诺）、过渡模板（卷间/阶段间如何承上启下）、"
-    "副本探索模板（进入新地图/秘境/势力时如何设目标、阻碍、收获与代价）。"
-    "公共模板使用抽象结构，不绑定具体人物名，template_type 分别填对应值，name 以模板类型开头。"
-    "总共输出 4 个模板，依次为完整剧情、开头模板、过渡模板、副本探索模板。"
-    "输出 PlotTemplateList；无法识别且用户信息也完全不足时返回空 templates。",
+    "只输出 1 个 template_type=完整剧情 的完整剧情模板，不需要开头模板、过渡模板、副本探索模板等其他分类。"
+    "template_type 固定填“完整剧情”，name 用作品/剧情名称或用户给出的名称。"
+    "输出 PlotTemplateList，templates 只包含这 1 个模板；无法识别且用户信息也完全不足时返回空 templates。",
     PlotTemplateList, (),
 )
 
@@ -401,9 +398,10 @@ CREATION_STAGE_CHAT = WritingRole(
     "用户正在新建小说，进入 context.stage 阶段。context 中的 title、genre、styles、tags、audience、"
     "perspective、words、ratio、outline_mode、outline_notes、requirements 是第一轮填写的作品基础；"
     "context.selected_names 是参考模板名，"
-    "context.selected_templates 是这些模板的可见内容（可能为空）；context.messages 是完整对话。"
-    "如果 context.characters 或 context.protagonist 存在，对话必须引用这些已生成角色与用户选中的主角，"
-    "不要无视角色池，也不要擅自替换主角。"
+    "context.selected_templates 是这些模板的可见内容（可能为空）；context.plot_names 与 context.plot_templates "
+    "是用户选择的完整剧情模板（可能为空）；context.messages 是完整对话。"
+    "如果 context.characters、context.factions 或 context.protagonist 存在，对话必须引用这些已生成的关键势力、"
+    "角色与用户选中的主角，不要无视势力/角色池，也不要擅自替换主角。"
     "你要和用户反复确认这一阶段怎么落地：不要只总结后再把问题问回来。"
     "每次回复必须先给出 2—3 个明确、可执行的候选方案，用「选项1：…」「选项2：…」「选项3：…」编号，"
     "每个选项必须按「选项N：具体设定与代价/影响。依据：为什么适合这本书，至少引用作品基础中的题材、文风、"
@@ -419,18 +417,25 @@ CREATION_STAGE_CHAT = WritingRole(
     )
 
 CREATION_CHARACTER_ROSTER = WritingRole(
-    "新建小说·角色图鉴",
-    "用户正在新建小说，处在角色生成阶段。context 中的 title、genre、styles、tags、audience、"
+    "新建小说·关键势力与角色构造",
+    "用户正在新建小说，处在关键势力与角色构造阶段。context 中的 title、genre、styles、tags、audience、"
     "perspective、words、ratio、requirements 是作品基础；context.selected_names 是用户选择的角色模板名，"
     "context.selected_templates 是这些模板的可见内容；context.count 是本次必须生成的角色数量；"
-    "context.messages 是用户与助手的对话。"
+    "context.faction_names 是用户选择的势力模板名，context.faction_templates 是这些势力模板的可见内容；"
+    "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
+    "先生成关键势力：如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写"
+    "对应模板名；如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、"
+    "多生成或虚构模板。每个势力写 name、template_source、goal、resources、conflict、relation（与主角/其他"
+    "势力的关系）。"
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
     "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、"
     "冲突与弧线。如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
     "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
-    "traits（2—5 个）。所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
-    "不要写大纲、分卷、章节或提问。summary 概括这组角色的整体功能与搭配，key_points 写 4—8 条。"
+    "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中，主角"
+    "候选也可以属于某个势力。所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新"
+    "对应势力与角色。"
+    "不要写大纲、分卷、章节或提问。summary 概括关键势力与角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterRoster JSON。",
     CreationCharacterRoster, (),
     )
@@ -439,19 +444,30 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "新建小说·大纲流程图",
     "用户正在新建小说，处在大纲构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
     "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与"
-    "context.selected_templates 是世界观参考模板；context.protagonist 是用户选中的主角；"
-    "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.messages 是用户与助手的对话；"
+    "context.selected_templates 是唯一一个世界观模板；context.plot_names 与 context.plot_templates 是"
+    "用户选择的多个完整剧情模板；context.protagonist 是用户选中的主角；"
+    "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.factions 是角色生成阶段得到的"
+    "全部关键势力；context.messages 是用户与助手的对话；"
     "context.start 与 context.end 是用户指定或修改过的开始/结束节点（可能为空）。"
-    "请输出一张从主角开始到结束的树形大纲流程图：start、end、volumes（按比例与字数给 3—5 卷），"
-    "每卷 node 的 children 是该卷 3—5 个按因果推进的关键节点。start 写主角的开局处境与触发事件；"
+    "请输出从主角开始到结束的完整大纲树（必须覆盖全部卷，不是只写第一卷）：start、end、volumes；"
+    "volumes 数量必须等于 context.volume_count（context.ratio 的位数，如 343→3 卷、3223→4 卷），"
+    "按比例分配篇幅并在卷标题写出卷次与占比。每卷 children 必须有 3—4 个按因果推进的节点。"
+    "每个节点的 node_type 只能是「小剧情」「大剧情」「转折切换」：小剧情负责日常推进、支线、探测与伏笔；"
+    "大剧情负责阶段性冲突、高潮或不可逆选择；转折切换必须是根据比例切换到下一卷/下一阶段的边界节点。"
+    "每卷至少 1 个小剧情、1 个大剧情；除最后一卷外，每卷最后一个节点必须是转折切换；最后一卷最后一个节点"
+    "用大剧情/高潮收束并交给 end。start 写主角的开局处境与触发事件；"
     "end 写主角和世界的结局状态。若 context.start 或 context.end 非空，必须以它为基点扩展，不得忽略。"
-    "每个节点写 title、summary（具体发生了什么）、phase、characters（只能引用 context.protagonist 或"
-    "context.characters 中的姓名）、cause、effect、foreshadowing；卷节点还要写本卷目标与阶段摘要。"
+    "每个节点写 title、summary（具体发生了什么，控制在 80—160 字）、phase、node_type、characters（只能引用 context.protagonist 或"
+    "context.characters 中的姓名）、factions（只能引用 context.factions 中的势力名）、cause、effect、"
+    "foreshadowing；卷节点还要写本卷目标与阶段摘要。"
     "context.characters 中除主角外每一个角色都必须至少出现在一个节点里：有些角色跨多卷陪伴主角，"
     "有些只在某一卷/某一个副本阶段出现；paths 为每个角色写 presence（全程/阶段/过客）、volumes 与 note，"
     "paths 中的角色必须来自 context.characters，节点里的 characters 与 paths 要一致；"
     "角色数≥4 时，paths 至少要包含一个全程、一个阶段、一个过客，不能所有人都全程陪同。"
-    "选中的世界观模板要体现在规则、势力、地理与节点冲突里；没有选模板时基于作品基础原创，不得虚构模板。"
+    "context.factions 中每一个关键势力都必须至少出现在一个卷或节点里，势力之间的结盟、对抗与资源争夺"
+    "要推动节点因果，不能只作为背景名词。"
+    "必须把选中的世界观模板规则/势力/地理与多个完整剧情模板的发起、推进、转折、高潮、结局结构融合成一条新大纲；"
+    "多个剧情模板可以各取结构功能，但不要照搬模板人物名或原样复述；不要虚构未选模板。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
     CreationOutlineFlow, (),

@@ -97,8 +97,13 @@ class StageChatRequest(BaseModel):
     requirements: str = Field(default="", max_length=5000)
     selected_names: list[str] = Field(default_factory=list, max_length=30)
     selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    plot_names: list[str] = Field(default_factory=list, max_length=30)
+    plot_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    faction_names: list[str] = Field(default_factory=list, max_length=20)
+    faction_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
     protagonist: dict[str, Any] | None = None
     characters: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    factions: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
     start: str = Field(default="", max_length=2000)
     end: str = Field(default="", max_length=2000)
     messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
@@ -128,6 +133,7 @@ class NovelDraftSelection(BaseModel):
     world_ids: list[int] = Field(default_factory=list, max_length=200)
     character_ids: list[int] = Field(default_factory=list, max_length=200)
     plot_ids: list[int] = Field(default_factory=list, max_length=200)
+    faction_ids: list[int] = Field(default_factory=list, max_length=200)
 
 
 class NovelDraftChatTurn(BaseModel):
@@ -160,7 +166,7 @@ class NovelDraftPayload(BaseModel):
     """保存新建小说任意阶段的完整草稿：表单、当前阶段、完成标记、模板选择、对话与阶段构造。"""
 
     model_config = ConfigDict(extra="forbid")
-    flow_version: int = Field(default=1, ge=1, le=2)
+    flow_version: int = Field(default=1, ge=1, le=3)
     draft: NovelDraftFields = Field(default_factory=NovelDraftFields)
     stage: int = Field(default=1, ge=1, le=5)
     completed_stages: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
@@ -189,13 +195,19 @@ def _stage_context(request: StageChatRequest, label: str) -> dict:
         "perspective": request.perspective,
         "words": request.words,
         "ratio": request.ratio,
+        "volume_count": max(1, sum(1 for char in request.ratio if char.isdigit())) if request.ratio else 3,
         "outline_mode": request.outline_mode,
         "outline_notes": request.outline_notes,
         "requirements": request.requirements,
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
+        "plot_names": request.plot_names,
+        "plot_templates": request.plot_templates,
+        "faction_names": request.faction_names,
+        "faction_templates": request.faction_templates,
         "protagonist": request.protagonist,
         "characters": request.characters,
+        "factions": request.factions,
         "start": request.start,
         "end": request.end,
         "messages": [message.model_dump() for message in request.messages],
@@ -233,8 +245,11 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
     count = len(request.selected_names) if request.selected_names else 16
     if count > 30:
         raise HTTPException(422, "角色模板最多选择 30 个，请减少模板后重试")
+    if len(request.faction_names) > 12:
+        raise HTTPException(422, "势力模板最多选择 12 个，请减少模板后重试")
     context = _stage_context(request, "角色生成")
     context["count"] = count
+    context["faction_count"] = len(request.faction_names) if request.faction_names else 4
     result = await generate(agents.CREATION_CHARACTER_ROSTER, context, WritingInput(model=request.model))
     return result.model_dump(mode="json")
 
@@ -249,6 +264,10 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
         raise HTTPException(422, "请先在角色生成阶段选择主角")
     if not request.characters:
         raise HTTPException(422, "请先生成角色图鉴")
+    if len(request.selected_names) != 1:
+        raise HTTPException(422, "大纲构造需要且只能选择一个世界观模板")
+    if not request.plot_names:
+        raise HTTPException(422, "大纲构造至少需要选择一个完整剧情模板")
     context = _stage_context(request, "世界观与大纲构造")
     result = await generate(agents.CREATION_OUTLINE_FLOW, context, WritingInput(model=request.model))
     return result.model_dump(mode="json")
