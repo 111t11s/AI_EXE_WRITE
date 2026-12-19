@@ -1305,6 +1305,56 @@ class CreationDiscussionReply(Generated):
     draft: dict[str, object] | None = None
 
 
+class CreationRosterCharacter(Generated):
+    """角色生成阶段：用户从这些角色中选择一个主角，其余进入大纲成为配角。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    role: str = Field(default="", max_length=120)
+    template_source: str = Field(default="", max_length=160)
+    identity: str = Field(default="", max_length=500)
+    motivation: str = Field(default="", max_length=500)
+    conflict: str = Field(default="", max_length=500)
+    arc: str = Field(default="", max_length=500)
+    traits: list[str] = Field(default_factory=list, max_length=8)
+
+
+class CreationCharacterRoster(Generated):
+    characters: list[CreationRosterCharacter] = Field(min_length=1, max_length=30)
+    summary: str = Field(default="", max_length=2000)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CreationFlowCharacterPath(Generated):
+    name: str = Field(min_length=1, max_length=80)
+    presence: Literal["全程", "阶段", "过客"] = "阶段"
+    volumes: list[str] = Field(default_factory=list, max_length=8)
+    note: str = Field(default="", max_length=400)
+
+
+class CreationFlowNode(Generated):
+    id: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=1200)
+    phase: str = Field(default="", max_length=40)
+    characters: list[str] = Field(default_factory=list, max_length=20)
+    cause: str = Field(default="", max_length=600)
+    effect: str = Field(default="", max_length=600)
+    foreshadowing: str = Field(default="", max_length=600)
+    children: list["CreationFlowNode"] = Field(default_factory=list, max_length=10)
+
+
+class CreationOutlineFlow(Generated):
+    start: CreationFlowNode
+    end: CreationFlowNode
+    volumes: list[CreationFlowNode] = Field(default_factory=list, max_length=8)
+    paths: list[CreationFlowCharacterPath] = Field(default_factory=list, max_length=30)
+    summary: str = Field(default="", max_length=2500)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+CreationFlowNode.model_rebuild()
+
+
 class CreationCharacterArc(Generated):
     character: str = Field(min_length=1, max_length=80)
     stage: str = Field(min_length=1, max_length=80)

@@ -23,7 +23,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
                                  DirectionCandidates, DirectionCandidate, SkeletonDraft, CastRequirements,
                                  FactionDraftList, CharacterTemplateList, CreationWorldSeed, CreationFactionDraft,
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
-    CreationDiscussionReply, StageConstruction, CreationAllocation, CreationCalibration, CreationSeedOptionList,
+    CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
+    CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
@@ -383,11 +384,13 @@ CREATION_STAGE_SUMMARY = WritingRole(
     "请把对话中已经确认或可以合理落地的内容，总结成这本书该阶段的正式构造，"
     "不再给新选项、不再提问、不要重复寒暄。context.title、context.genre、context.styles、"
     "context.tags、context.audience、context.perspective、context.words、context.ratio、"
-    "context.requirements 是第一轮填写的作品基础；context.selected_names 是参考模板名，"
+    "context.requirements 是第一轮填写的作品基础；context.outline_mode 和 context.outline_notes 是大纲策略与补充要求；"
+    "context.selected_names 是参考模板名，"
     "context.selected_templates 是这些模板的可见内容。summary 写 300—600 字的阶段构造结论，"
     "必须说明这套构造为什么适合本书（至少引用作品基础中的题材/文风/标签/受众/视角/字数/额外要求两项），"
     "以及使用了哪些已选参考模板、借用了其规则或结构；没有选模板时写明“无参考模板，基于作品基础原创”，"
-    "不得虚构未选择的模板名称或来源。key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、"
+    "不得虚构未选择的模板名称或来源。世界与大纲阶段总结必须同时包含世界规则/势力生态和卷级大纲方向/阶段里程碑/卷末钩子；"
+    "key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、"
     "剧情节点等按阶段取舍），其中至少一条写清“参考依据”。"
     "输出 StageConstruction JSON。",
     StageConstruction, (),
@@ -396,8 +399,11 @@ CREATION_STAGE_SUMMARY = WritingRole(
 CREATION_STAGE_CHAT = WritingRole(
     "新建小说·阶段确认助手",
     "用户正在新建小说，进入 context.stage 阶段。context 中的 title、genre、styles、tags、audience、"
-    "perspective、words、ratio、requirements 是第一轮填写的作品基础；context.selected_names 是参考模板名，"
+    "perspective、words、ratio、outline_mode、outline_notes、requirements 是第一轮填写的作品基础；"
+    "context.selected_names 是参考模板名，"
     "context.selected_templates 是这些模板的可见内容（可能为空）；context.messages 是完整对话。"
+    "如果 context.characters 或 context.protagonist 存在，对话必须引用这些已生成角色与用户选中的主角，"
+    "不要无视角色池，也不要擅自替换主角。"
     "你要和用户反复确认这一阶段怎么落地：不要只总结后再把问题问回来。"
     "每次回复必须先给出 2—3 个明确、可执行的候选方案，用「选项1：…」「选项2：…」「选项3：…」编号，"
     "每个选项必须按「选项N：具体设定与代价/影响。依据：为什么适合这本书，至少引用作品基础中的题材、文风、"
@@ -406,11 +412,51 @@ CREATION_STAGE_CHAT = WritingRole(
     "作者或来源。"
     "不要给脱离这本书的通用模板答案；最后只问用户选哪一个或怎么组合。"
     "每次回复 350—600 字，不要催用户进入下一阶段，也不要在用户未确认前替用户做最终决定。"
-    "世界阶段聚焦规则/力量代价/势力生态；"
-    "角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
+    "世界与大纲阶段要同时产出世界规则/力量代价/势力生态，以及基于作品基础与角色构造的卷级大纲方向、"
+    "分阶段里程碑和卷末钩子；角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
     "输出 CreationDiscussionReply JSON。",
     CreationDiscussionReply, (),
     )
+
+CREATION_CHARACTER_ROSTER = WritingRole(
+    "新建小说·角色图鉴",
+    "用户正在新建小说，处在角色生成阶段。context 中的 title、genre、styles、tags、audience、"
+    "perspective、words、ratio、requirements 是作品基础；context.selected_names 是用户选择的角色模板名，"
+    "context.selected_templates 是这些模板的可见内容；context.count 是本次必须生成的角色数量；"
+    "context.messages 是用户与助手的对话。"
+    "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
+    "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
+    "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、"
+    "冲突与弧线。如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
+    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
+    "traits（2—5 个）。所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
+    "不要写大纲、分卷、章节或提问。summary 概括这组角色的整体功能与搭配，key_points 写 4—8 条。"
+    "输出 CreationCharacterRoster JSON。",
+    CreationCharacterRoster, (),
+    )
+
+CREATION_OUTLINE_FLOW = WritingRole(
+    "新建小说·大纲流程图",
+    "用户正在新建小说，处在大纲构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
+    "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与"
+    "context.selected_templates 是世界观参考模板；context.protagonist 是用户选中的主角；"
+    "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.messages 是用户与助手的对话；"
+    "context.start 与 context.end 是用户指定或修改过的开始/结束节点（可能为空）。"
+    "请输出一张从主角开始到结束的树形大纲流程图：start、end、volumes（按比例与字数给 3—5 卷），"
+    "每卷 node 的 children 是该卷 3—5 个按因果推进的关键节点。start 写主角的开局处境与触发事件；"
+    "end 写主角和世界的结局状态。若 context.start 或 context.end 非空，必须以它为基点扩展，不得忽略。"
+    "每个节点写 title、summary（具体发生了什么）、phase、characters（只能引用 context.protagonist 或"
+    "context.characters 中的姓名）、cause、effect、foreshadowing；卷节点还要写本卷目标与阶段摘要。"
+    "context.characters 中除主角外每一个角色都必须至少出现在一个节点里：有些角色跨多卷陪伴主角，"
+    "有些只在某一卷/某一个副本阶段出现；paths 为每个角色写 presence（全程/阶段/过客）、volumes 与 note，"
+    "paths 中的角色必须来自 context.characters，节点里的 characters 与 paths 要一致；"
+    "角色数≥4 时，paths 至少要包含一个全程、一个阶段、一个过客，不能所有人都全程陪同。"
+    "选中的世界观模板要体现在规则、势力、地理与节点冲突里；没有选模板时基于作品基础原创，不得虚构模板。"
+    "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
+    "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
+    CreationOutlineFlow, (),
+    )
+
 CREATION_FACTION_REWRITE = WritingRole(
     "创作工作台·势力重写",
     "按 context.request.instruction 重写 context.entity.draft 这一份势力草稿；保持 name 不变，"

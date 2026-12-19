@@ -92,9 +92,15 @@ class StageChatRequest(BaseModel):
     perspective: Literal["first", "third"] = "third"
     words: str = Field(default="", max_length=20)
     ratio: str = Field(default="", max_length=20)
+    outline_mode: Literal["guided", "free", "strict"] = "guided"
+    outline_notes: str = Field(default="", max_length=5000)
     requirements: str = Field(default="", max_length=5000)
     selected_names: list[str] = Field(default_factory=list, max_length=30)
-    selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
+    selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    protagonist: dict[str, Any] | None = None
+    characters: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    start: str = Field(default="", max_length=2000)
+    end: str = Field(default="", max_length=2000)
     messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
     model: str | None = Field(default=None, max_length=40)
 
@@ -154,6 +160,7 @@ class NovelDraftPayload(BaseModel):
     """保存新建小说任意阶段的完整草稿：表单、当前阶段、完成标记、模板选择、对话与阶段构造。"""
 
     model_config = ConfigDict(extra="forbid")
+    flow_version: int = Field(default=1, ge=1, le=2)
     draft: NovelDraftFields = Field(default_factory=NovelDraftFields)
     stage: int = Field(default=1, ge=1, le=5)
     completed_stages: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
@@ -161,17 +168,19 @@ class NovelDraftPayload(BaseModel):
     chats: NovelDraftChats = Field(default_factory=NovelDraftChats)
     summaries: NovelDraftSummaries = Field(default_factory=NovelDraftSummaries)
     chat_input: str = Field(default="", max_length=2000)
+    character_roster: dict[str, Any] | None = None
+    outline_flow: dict[str, Any] | None = None
+    protagonist_name: str = Field(default="", max_length=80)
+    outline_start: str = Field(default="", max_length=2000)
+    outline_end: str = Field(default="", max_length=2000)
 
 
-@router.post("/stage-chat", summary="新建小说阶段确认对话")
-async def stage_chat(request: StageChatRequest, user: CurrentAccount):
-    from api.novel_writing_api import generate
-    from api.writing_schemas import WritingInput
-    from agents import writing_agents as agents
+STAGE_LABELS = {"world": "世界观与大纲构造", "character": "角色生成", "plot": "剧情拆分"}
 
-    labels = {"world": "世界观构造", "character": "角色构造", "plot": "剧情拆分"}
-    context = {
-        "stage": labels[request.stage],
+
+def _stage_context(request: StageChatRequest, label: str) -> dict:
+    return {
+        "stage": label,
         "title": request.title,
         "genre": request.genre,
         "styles": request.styles,
@@ -180,11 +189,26 @@ async def stage_chat(request: StageChatRequest, user: CurrentAccount):
         "perspective": request.perspective,
         "words": request.words,
         "ratio": request.ratio,
+        "outline_mode": request.outline_mode,
+        "outline_notes": request.outline_notes,
         "requirements": request.requirements,
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
+        "protagonist": request.protagonist,
+        "characters": request.characters,
+        "start": request.start,
+        "end": request.end,
         "messages": [message.model_dump() for message in request.messages],
     }
+
+
+@router.post("/stage-chat", summary="新建小说阶段确认对话")
+async def stage_chat(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    context = _stage_context(request, STAGE_LABELS[request.stage])
     result = await generate(agents.CREATION_STAGE_CHAT, context, WritingInput(model=request.model))
     return {"reply": result.reply, "questions": result.questions}
 
@@ -195,24 +219,39 @@ async def stage_summary(request: StageChatRequest, user: CurrentAccount):
     from api.writing_schemas import WritingInput
     from agents import writing_agents as agents
 
-    labels = {"world": "世界观构造", "character": "角色构造", "plot": "剧情拆分"}
-    context = {
-        "stage": labels[request.stage],
-        "title": request.title,
-        "genre": request.genre,
-        "styles": request.styles,
-        "tags": request.tags,
-        "audience": request.audience,
-        "perspective": request.perspective,
-        "words": request.words,
-        "ratio": request.ratio,
-        "requirements": request.requirements,
-        "selected_names": request.selected_names,
-        "selected_templates": request.selected_templates,
-        "messages": [message.model_dump() for message in request.messages],
-    }
+    context = _stage_context(request, STAGE_LABELS[request.stage])
     result = await generate(agents.CREATION_STAGE_SUMMARY, context, WritingInput(model=request.model))
     return {"summary": result.summary, "key_points": result.key_points}
+
+
+@router.post("/character-roster", summary="根据角色模板生成角色图鉴")
+async def character_roster(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    count = len(request.selected_names) if request.selected_names else 16
+    if count > 30:
+        raise HTTPException(422, "角色模板最多选择 30 个，请减少模板后重试")
+    context = _stage_context(request, "角色生成")
+    context["count"] = count
+    result = await generate(agents.CREATION_CHARACTER_ROSTER, context, WritingInput(model=request.model))
+    return result.model_dump(mode="json")
+
+
+@router.post("/outline-flow", summary="根据主角和角色图鉴生成树形大纲流程图")
+async def outline_flow(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    if not request.protagonist:
+        raise HTTPException(422, "请先在角色生成阶段选择主角")
+    if not request.characters:
+        raise HTTPException(422, "请先生成角色图鉴")
+    context = _stage_context(request, "世界观与大纲构造")
+    result = await generate(agents.CREATION_OUTLINE_FLOW, context, WritingInput(model=request.model))
+    return result.model_dump(mode="json")
 
 
 @router.get("/drafts", summary="列出当前账号新建小说草稿")

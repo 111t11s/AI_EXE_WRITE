@@ -519,3 +519,13 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 验证：浏览器场景填写《归墟灯》/东方玄幻/冷峻克制/升级流/男频/第三人称/100万字/343/“还清师门债务并三年内找回妹妹”，请求体包含全部字段，自动生成回复明确写出题材、文风、读者、字数和三年期限等依据，并写明“灵感来源：无参考模板，基于作品基础原创”；直接调用 API 并传入真实“剑来”世界观模板后，回复 3 个选项均写明“灵感来源：《剑来》...”，且引用其规则/结构。`pytest tests/test_creation_plans.py` 41 passed。前端版本串 `chat-context-20261219`。
 
 模板选择后自动触发阶段构造：`openNewNovelTemplatePicker()` 保存时比较选择前后是否变化，变化则清空该阶段旧对话/旧总结并调用 `refreshNewNovelStageChatForTemplate()`，世界/角色/剧情三个聊天阶段自动重发一次 stage-chat；没有选择变化不重复触发。旧对话可在聊天头点“按作品基础重拟”。验证：真实 Edge 中阶段 2 选择“剑来”后自动请求 1 次 stage-chat，请求 selected_names 包含“剑来”且 selected_templates 带模板内容，回复三个选项均写“灵感来源：《剑来》...”；阶段 3 选择“莫敢云”自动触发并带 selected_names；阶段 5 选择“开头模板·三章制造钩子与承诺”自动触发并带 selected_names。前端版本串 `template-trigger-20261219`。
+
+新建小说流程改为四阶段：作品基础 → 角色生成 → 大纲构造（世界观+大纲合并）→ 剧情拆分。阶段映射更新：2/角色生成、3/大纲构造（stage-chat 仍用 world 键）、4/剧情拆分；模板选择触发重拟也分别映射到 character/2、world/3、plot/4。`StageChatRequest` 新增 outline_mode/outline_notes 并进入 `stage-chat`/`stage-summary` 上下文与提示词；世界阶段提示词同时要求世界规则/势力生态、卷级大纲/阶段里程碑/卷末钩子；角色/剧情阶段标签改为角色生成/剧情拆分。前端阶段 3 放置世界观模板 + 紧凑的“大纲策略/大纲补充要求”行 + 世界观与大纲确认对话；相关按钮、进度、详情弹窗与 `/4` 文案同步。
+草稿兼容：`NovelDraftPayload` 新增 `flow_version`（旧缺省 1，新前端写 2）；`applyNewNovelDraftPayload` 把旧五阶段草稿映射到新四阶段（旧世界观/旧大纲→3，旧角色→2，旧剧情→4）；列表摘要增加 flow_version，草稿箱按映射后阶段显示。验证：真实 Edge 中阶段标题为 `['作品基础','角色生成','大纲构造','剧情拆分']`；阶段 3 请求带 outline_mode/outline_notes，回复内容同时包含世界规则与按 30/40/30 分配的大纲；阶段 2 选择“莫敢云”、阶段 3 选择“剑来”、阶段 4 选择“开头模板·三章制造钩子与承诺”均自动触发对应 key/selected_names 的 stage-chat；`pytest tests/test_creation_plans.py` 41 passed。截图 `.tmp-pw/new-novel-four-character.png`、`.tmp-pw/new-novel-four-world.png`、`.tmp-pw/new-novel-four-plot.png`。版本串 `four-stage-20261219`。
+
+新建小说阶段 2/3 改为“对话 + 流程图”并排：
+- 阶段 2 角色生成：按已选角色模板数量生成角色图鉴（每个模板对应一个；未选模板固定 16 个；最多 30 个），卡片显示模板来源、定位、身份、动机、冲突、弧线与特征；点击卡片头部“设为主角”选择主角，其余进入后续大纲作为配角。
+- 阶段 3 大纲构造：自动生成从主角开始到结束的树形大纲流程图 start → 3—5 卷（每卷 3—5 个关键节点）→ end；节点挂角色、因果、结果与伏笔，paths 展示每个角色全程/阶段/过客走向；开始/结束节点可点“编辑开始/结束”修改后重新生成；没有选择世界观模板时按原创处理。
+- 每轮对话后自动重发角色图鉴/大纲流程图，模板变化、主角变化、大纲策略/补充要求变化、开始/结束修改后也会更新；阶段 2/3 不再自动发起首轮确认对话，也不要求“确认并生成构造”，阶段总结改为由图鉴/流程图提供。
+- 新增同步接口 `POST /api/v1/novel-assistant/character-roster`、`POST /api/v1/novel-assistant/outline-flow`，请求补充 `protagonist`/`characters`/`start`/`end`，返回角色/树形流程图及 summary/key_points；草稿 payload 新增 `character_roster`/`outline_flow`/`protagonist_name`/`outline_start`/`outline_end`。
+验证：真实 Edge 中填《归墟灯》，进入角色生成；选择“莫敢云/方澈”两个模板后图鉴请求数量=2，界面显示 2 张角色卡，点击“设为主角”后进入大纲构造；生成 3 卷大纲树（每卷含节点与角色走向），开始/结束节点折叠可展开，编辑开始节点后请求带 override 并重新生成；在阶段 3 对话输入“请让配角许长明只在第二卷出现”，先 stage-chat 后自动 outline-flow 更新。默认无模板实测生成 16 个角色、图鉴约 38—45 秒；16 角色 + 3 卷流程图约 63—78 秒。`pytest tests/test_creation_plans.py` 43 passed。截图 `.tmp-pw/new-novel-game-roster-final.png`、`.tmp-pw/new-novel-game-flow-tree.png`、`.tmp-pw/new-novel-game-chat-updated.png`。版本串 `story-flow-20261219`。

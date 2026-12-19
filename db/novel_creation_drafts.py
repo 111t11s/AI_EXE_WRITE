@@ -48,7 +48,9 @@ def _time(value) -> str:
 
 
 def _summary(row) -> dict:
+    payload = _load(row["payload"]) if "payload" in row.keys() else {}
     return {"id": int(row["id"]), "title": row["title"] or "", "stage": int(row["stage"] or 1),
+            "flow_version": int(payload.get("flow_version") or 1),
             "created_at": _time(row["created_at"]), "updated_at": _time(row["updated_at"])}
 
 
@@ -58,7 +60,8 @@ def _detail(row) -> dict:
 
 def list_drafts(engine, account_id: int, limit: int = 100) -> list[dict]:
     statement = (select(novel_creation_draft.c.id, novel_creation_draft.c.title,
-                        novel_creation_draft.c.stage, novel_creation_draft.c.created_at,
+                        novel_creation_draft.c.stage, novel_creation_draft.c.payload,
+                        novel_creation_draft.c.created_at,
                         novel_creation_draft.c.updated_at)
                  .where(novel_creation_draft.c.account_id == account_id)
                  .order_by(novel_creation_draft.c.updated_at.desc(), novel_creation_draft.c.id.desc())

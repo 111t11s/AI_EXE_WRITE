@@ -17,6 +17,8 @@ from api.writing_schemas import (StageConstruction, CreationDiscussionReply, Cre
                                  CreationWorldSeed,
                                  CreationContinuationOptionList,
                                  CreationCalibration, CreationCalibrationFinding, CreationCalibrationAdjustment)
+from api.writing_schemas import (CreationCharacterRoster, CreationRosterCharacter, CreationOutlineFlow,
+                                 CreationFlowNode, CreationFlowCharacterPath)
 from db.creation_plans import creation_entity
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 from test_outline_single_volume import artifact as single_volume_artifact
@@ -877,7 +879,9 @@ def test_novel_stage_chat_returns_reply(novel, monkeypatch):
         "/api/v1/novel-assistant/stage-chat",
         json={"stage": "world", "title": "星星点灯", "genre": "东方玄幻", "styles": "平实自然",
               "tags": ["升级流", "群像"], "audience": "male", "perspective": "first",
-              "words": "300000", "ratio": "3223", "requirements": "主角必须还清师门债务",
+              "words": "300000", "ratio": "3223", "outline_mode": "strict",
+              "outline_notes": "第一卷必须完成第一次大转折",
+              "requirements": "主角必须还清师门债务",
               "selected_names": ["灵脉模板"], "selected_templates": [
                   {"name": "灵脉模板", "power_core": "灵脉以记忆为燃料", "costs": "失去记忆"}],
               "messages": [{"role": "user", "content": "先定力量代价"}]},
@@ -886,8 +890,10 @@ def test_novel_stage_chat_returns_reply(novel, monkeypatch):
     assert "灵脉" in response.json()["reply"]
     assert seen["tags"] == ["升级流", "群像"] and seen["audience"] == "male"
     assert seen["perspective"] == "first" and seen["requirements"] == "主角必须还清师门债务"
+    assert seen["outline_mode"] == "strict" and seen["outline_notes"] == "第一卷必须完成第一次大转折"
     assert seen["selected_templates"][0]["costs"] == "失去记忆"
     assert "灵感来源" in agents.CREATION_STAGE_CHAT.task and "作品基础" in agents.CREATION_STAGE_CHAT.task
+    assert "世界与大纲阶段" in agents.CREATION_STAGE_CHAT.task
 
 
 def test_novel_stage_summary_returns_construction(novel, monkeypatch):
@@ -900,6 +906,71 @@ def test_novel_stage_summary_returns_construction(novel, monkeypatch):
         headers=novel["headers"]["writer"])
     assert response.status_code == 200, response.text
     assert "记忆" in response.json()["summary"]
+
+
+def test_character_roster_uses_selected_templates_and_count(novel, monkeypatch):
+    seen = {}
+    characters = [CreationRosterCharacter(
+        name=name, role="角色", template_source=source, identity="身份",
+        motivation="动机", conflict="冲突", arc="弧线", traits=["冷静"]) for name, source in
+        (("沈砚", "角色模板甲"), ("顾晚", "角色模板乙"))]
+
+    def generate(role, context, profile=None):
+        seen.update(context)
+        return CreationCharacterRoster(characters=characters, summary="一组相互制衡的角色。",
+                                       key_points=["主角候选：沈砚", "配角：顾晚"])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/character-roster",
+        json={"stage": "character", "title": "归墟灯", "genre": "东方玄幻", "styles": "冷峻克制",
+              "selected_names": ["角色模板甲", "角色模板乙"],
+              "selected_templates": [{"name": "角色模板甲"}, {"name": "角色模板乙"}],
+              "messages": [{"role": "user", "content": "请生成角色图鉴"}]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert seen["count"] == 2
+    assert [item["name"] for item in seen["selected_templates"]] == ["角色模板甲", "角色模板乙"]
+    assert len(response.json()["characters"]) == 2
+    assert response.json()["summary"] == "一组相互制衡的角色。"
+
+
+def test_outline_flow_receives_protagonist_and_roster(novel, monkeypatch):
+    seen = {}
+    flow = CreationOutlineFlow(
+        start=CreationFlowNode(title="开局", summary="主角接下师门债。"),
+        end=CreationFlowNode(title="结局", summary="主角还清债务并找回妹妹。"),
+        volumes=[CreationFlowNode(title="第一卷", summary="立债", children=[
+            CreationFlowNode(title="初入灯坊", summary="主角发现灯债账目", characters=["沈砚", "顾晚"])])],
+        paths=[CreationFlowCharacterPath(name="沈砚", presence="全程", volumes=["第一卷"]),
+               CreationFlowCharacterPath(name="顾晚", presence="阶段", volumes=["第一卷"])],
+        summary="归墟灯世界与还债寻妹主线。", key_points=["开篇立债", "结尾清算"])
+
+    def generate(role, context, profile=None):
+        seen.update(context)
+        return flow
+
+    monkeypatch.setattr(agents, "generate", generate)
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/outline-flow",
+        json={"stage": "world", "title": "归墟灯", "genre": "东方玄幻",
+              "protagonist": {"name": "沈砚", "motivation": "还债"},
+              "characters": [{"name": "沈砚"}, {"name": "顾晚"}],
+              "start": "师门负债", "end": "还清债务",
+              "messages": [{"role": "user", "content": "生成大纲"}]},
+        headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert seen["protagonist"]["name"] == "沈砚"
+    assert [item["name"] for item in seen["characters"]] == ["沈砚", "顾晚"]
+    assert seen["start"] == "师门负债" and seen["end"] == "还清债务"
+    assert response.json()["volumes"][0]["children"][0]["title"] == "初入灯坊"
+
+    missing = novel["client"].post(
+        "/api/v1/novel-assistant/outline-flow",
+        json={"stage": "world", "characters": [{"name": "顾晚"}],
+              "messages": [{"role": "user", "content": "生成大纲"}]},
+        headers=novel["headers"]["writer"])
+    assert missing.status_code == 422
 
 
 DRAFT_PAYLOAD = {
@@ -927,6 +998,7 @@ def test_novel_draft_can_be_saved_listed_resumed_and_deleted(novel):
     item = created.json()["item"]
     assert item["title"] == "星星点灯"
     assert item["stage"] == 3
+    assert item["flow_version"] == 1
 
     listed = novel["client"].get("/api/v1/novel-assistant/drafts", headers=headers)
     assert listed.status_code == 200, listed.text
@@ -943,13 +1015,14 @@ def test_novel_draft_can_be_saved_listed_resumed_and_deleted(novel):
     assert payload["selected"]["character_ids"] == [21, 22]
     assert payload["chat_input"] == "还在输入的追问"
 
-    updated_payload = {**DRAFT_PAYLOAD, "stage": 5,
+    updated_payload = {**DRAFT_PAYLOAD, "stage": 5, "flow_version": 2,
                        "summaries": {**DRAFT_PAYLOAD["summaries"],
                                      "plot": {"summary": "每卷用不可逆的代价升级冲突。", "key_points": ["卷末钩子"]}}}
     updated = novel["client"].put(f"/api/v1/novel-assistant/drafts/{item['id']}",
                                   json=updated_payload, headers=headers)
     assert updated.status_code == 200, updated.text
     assert updated.json()["item"]["stage"] == 5
+    assert updated.json()["item"]["flow_version"] == 2
 
     removed = novel["client"].delete(f"/api/v1/novel-assistant/drafts/{item['id']}", headers=headers)
     assert removed.status_code == 204, removed.text
