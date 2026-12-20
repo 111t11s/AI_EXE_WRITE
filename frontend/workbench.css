@@ -1755,3 +1755,4 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
 
 /* 状态条固定浮层：不挤占项目页一屏内容 */
 .workspace > #activity{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:21;margin:0;max-width:min(560px,calc(100vw - 32px));box-shadow:0 8px 24px #25302826}
+.dialog.stage-detail-dialog.new-novel-content-dialog{width:min(960px,calc(100% - 32px));}

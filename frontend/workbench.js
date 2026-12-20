@@ -11518,7 +11518,7 @@ function newNovelFlowFactions(names) {
   return (names || []).filter(Boolean).map(name => element('span', {class: 'new-novel-chip faction'}, name));
 }
 
-function newNovelRosterCard(character, selected) {
+function newNovelRosterCard(character, selected, interactive = true) {
   const canSelect = newNovelCharacterCanBeProtagonist(character);
   const lines = [
     ['定位', character.role],
@@ -11536,9 +11536,11 @@ function newNovelRosterCard(character, selected) {
           : (character.template_source
             ? element('span', {class: 'pill'}, `模板：${character.template_source}${newNovelCharacterTemplateRole(character) ? ` · ${newNovelCharacterTemplateRole(character)}` : ''}`)
             : null)),
-      canSelect ? button(selected ? '当前主角' : '设为主角', () => selectNewNovelProtagonist(character.name),
-        selected ? 'secondary' : 'primary', selected)
-        : element('span', {class: 'pill'}, '非主角模板')),
+      interactive
+        ? (canSelect ? button(selected ? '当前主角' : '设为主角', () => selectNewNovelProtagonist(character.name),
+          selected ? 'secondary' : 'primary', selected)
+          : element('span', {class: 'pill'}, '非主角模板'))
+        : element('span', {class: 'pill'}, canSelect ? (selected ? '当前主角' : '可作主角候选') : '非主角模板')),
     element('div', {class: 'new-novel-roster-tags'},
       ...(character.traits || []).slice(0, 6).map(trait => element('span', {class: 'new-novel-chip'}, trait))),
     ...lines.map(([label, value]) => element('p', {class: 'new-novel-roster-line'},
@@ -11595,7 +11597,7 @@ function editNewNovelFaction(faction) {
   });
 }
 
-function newNovelRosterFactionCard(faction) {
+function newNovelRosterFactionCard(faction, interactive = true) {
   const lines = [
     ['立场', faction.alignment],
     ['行事方式', faction.behavior],
@@ -11613,7 +11615,7 @@ function newNovelRosterFactionCard(faction) {
       element('div', {class: 'new-novel-roster-name'},
         element('strong', {}, faction.name || '未命名势力'),
         faction.template_source ? element('span', {class: 'pill'}, `模板：${faction.template_source}`) : null),
-      actions(button('编辑', () => editNewNovelFaction(faction), 'secondary'))),
+      interactive ? actions(button('编辑', () => editNewNovelFaction(faction), 'secondary')) : null),
     ...lines.map(([label, value]) => element('p', {class: 'new-novel-roster-line'},
       element('b', {}, `${label}：`), value)));
 }
@@ -11621,7 +11623,7 @@ function newNovelRosterFactionCard(faction) {
 const NEW_NOVEL_AUDIT_LABELS = {basic_power: '基础力量', special_power: '特殊力量',
   alignment_behavior: '阵营行为'};
 
-function newNovelFactionAuditContent(factions) {
+function newNovelFactionAuditContent(factions, allowEdit = true) {
   const nodes = [];
   const audit = newNovelFactionAudit;
   if (newNovelFactionAuditBusy) {
@@ -11658,7 +11660,7 @@ function newNovelFactionAuditContent(factions) {
       ...(item.evidence || []).map(ev => element('blockquote', {class: 'prose consistency-quote'},
         `${ev.source}${ev.field ? ` · ${ev.field}` : ''}：${ev.quote}`)),
       item.suggestion ? muted(`建议：${item.suggestion}`) : null,
-      target ? actions(button('编辑相关势力', () => editNewNovelFaction(target), 'secondary')) : null));
+      target && allowEdit ? actions(button('编辑相关势力', () => editNewNovelFaction(target), 'secondary')) : null));
   }
   return nodes;
 }
@@ -11694,6 +11696,7 @@ function newNovelFactionBlock() {
         element('strong', {}, `关键势力 · ${factions.length || expected}`),
         muted(status)),
       actions(
+        button('查看', () => openNewNovelStageDetail(2), 'secondary', !factions.length),
         button('重新生成', () => void refreshNewNovelFactions(), 'secondary', busy || !worldReady || newNovelLoading),
         button(auditBusy ? '检查中…' : '重新检查', () => void refreshNewNovelFactionAudit(), 'secondary',
           busy || auditBusy || !worldReady || !factions.length || newNovelLoading))),
@@ -11738,8 +11741,10 @@ function newNovelRosterBlock() {
           : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
         : !protagonistTemplateReady ? '请先在阶段顶部选择至少 1 个标记为「可作主角候选」的角色模板。'
         : `${protagonist ? `主角：${protagonist.name}` : '只能从可作主角候选的模板产生的角色中选择主角'}`)),
-      actions(button('重新生成', () => void refreshNewNovelCharacters(), 'secondary',
-        busy || !factionsReady || !protagonistTemplateReady || newNovelLoading))),
+      actions(
+        button('查看', () => openNewNovelStageDetail(3), 'secondary', !characters.length),
+        button('重新生成', () => void refreshNewNovelCharacters(), 'secondary',
+          busy || !factionsReady || !protagonistTemplateReady || newNovelLoading))),
     newNovelRosterError ? muted(`关键角色生成失败：${newNovelRosterError}`) : null,
     element('div', {class: 'new-novel-flow-scroll new-novel-roster-scroll'},
       ...(characters.length
@@ -11833,6 +11838,7 @@ function newNovelOutlineFlowBlock() {
         element('strong', {}, flow ? `完整大纲流程图 · ${volumes.length} 卷` : '完整大纲流程图'),
         muted(newNovelOutlineBusy ? '正在根据对话与角色更新…' : `主角：${protagonist.name}`)),
       actions(
+        button('查看', () => openNewNovelStageDetail(4), 'secondary', !flow),
         button('编辑开始/结束', openNewNovelFlowEndsEditor, 'secondary', !flow || newNovelOutlineBusy),
         button('重新生成', () => void refreshNewNovelOutlineFlow(), 'secondary', newNovelOutlineBusy))),
     newNovelOutlineError ? muted(`完整大纲流程图生成失败：${newNovelOutlineError}`) : null,
@@ -11904,20 +11910,79 @@ function openNewNovelStageDetail(id) {
       ['构造总结', newNovelStageSummaries.world?.summary || '未生成'],
       ['关键点', (newNovelStageSummaries.world?.key_points || []).join('；') || '未生成']);
   }
+  const fullSections = id === 2 ? newNovelFactionDetailContent()
+    : id === 3 ? newNovelCharacterDetailContent()
+    : id === 4 ? newNovelOutlineDetailContent() : [];
   openAction({
     title: `${stage[1]} · 阶段详情`,
-    description: '该阶段已完成，以下内容已确认。',
+    description: newNovelStage === id ? '以下是当前阶段的完整内容。' : '该阶段已完成，以下内容已确认。',
     submit: '关闭',
     fields: [],
     wide: true,
-    extra: stack(...rows.map(([label, value]) => element('div', {class: 'new-novel-detail-row'},
-      element('span', {}, label), element('strong', {}, value)))),
+    extra: stack(...(fullSections.length ? [...fullSections] : []),
+      ...(rows.length ? [element('div', {class: 'new-novel-roster-section'}, '阶段信息'),
+        ...rows.map(([label, value]) => element('div', {class: 'new-novel-detail-row'},
+          element('span', {}, label), element('strong', {}, value)))] : [])),
     send: async () => ({}),
     success: () => '',
     after: async () => {},
   });
-  action.classList.add('stage-detail-dialog');
+  action.classList.add('stage-detail-dialog', 'new-novel-content-dialog');
   $('cancel-action').hidden = true;
+}
+
+function newNovelFactionDetailContent() {
+  const factions = newNovelFactions();
+  if (!factions.length) return [muted('尚未生成关键势力。')];
+  return [
+    element('div', {class: 'new-novel-roster-section'}, '势力体系检查'),
+    ...newNovelFactionAuditContent(factions, false),
+    element('div', {class: 'new-novel-roster-section'}, `关键势力 · ${factions.length}`),
+    ...factions.map(faction => newNovelRosterFactionCard(faction, false)),
+  ];
+}
+
+function newNovelCharacterDetailContent() {
+  const characters = newNovelRoster?.characters || [];
+  if (!characters.length) return [muted('尚未生成关键角色。')];
+  return [
+    element('div', {class: 'new-novel-roster-section'}, `关键角色 · ${characters.length}`),
+    ...characters.map(character => newNovelRosterCard(character,
+      character.name === newNovelProtagonistName && newNovelCharacterCanBeProtagonist(character), false)),
+  ];
+}
+
+function newNovelOutlineDetailContent() {
+  const flow = newNovelOutlineFlow;
+  if (!flow) return [muted('尚未生成完整大纲流程图。')];
+  const volumes = flow.volumes || [];
+  const paths = flow.paths || [];
+  return [
+    newNovelFlowNodeCard(flow.start, 'start', false),
+    element('div', {class: 'new-novel-flow-arrow'}, '↓'),
+    ...volumes.map((volume, index) => element('details', {class: 'new-novel-flow-volume', open: true},
+      element('summary', {class: 'new-novel-flow-volume-head'},
+        element('span', {class: 'new-novel-flow-node-label'}, `第 ${index + 1} 卷`),
+        element('strong', {}, volume.title || `第 ${index + 1} 卷`),
+        volume.phase ? element('span', {class: 'pill'}, volume.phase) : null),
+      element('div', {class: 'new-novel-flow-volume-body'},
+        volume.summary ? element('p', {class: 'new-novel-flow-summary'}, volume.summary) : null,
+        volume.characters?.length ? element('div', {class: 'new-novel-flow-chars'},
+          ...newNovelFlowCharacters(volume.characters)) : null,
+        volume.factions?.length ? element('div', {class: 'new-novel-flow-chars'},
+          ...newNovelFlowFactions(volume.factions)) : null,
+        ...(volume.children || []).map(child => newNovelFlowNodeCard(child, 'beat'))))),
+    element('div', {class: 'new-novel-flow-arrow'}, '↓'),
+    newNovelFlowNodeCard(flow.end, 'end', false),
+    paths.length ? element('details', {class: 'new-novel-flow-paths', open: true},
+      element('summary', {}, `角色走向 · ${paths.length} 人`),
+      ...paths.map(path => element('div', {class: 'new-novel-flow-path'},
+        element('strong', {}, path.name || '未命名角色'),
+        element('span', {class: `pill${path.presence === '全程' ? ' protagonist' : ''}`}, path.presence || '阶段'),
+        muted(`${(path.volumes || []).join('、') || '出场阶段未注明'}${path.note ? ` · ${path.note}` : ''}`)))) : null,
+    flow.summary ? prose(flow.summary) : null,
+    flow.key_points?.length ? muted(`大纲关键点：${flow.key_points.join('；')}`) : null,
+  ];
 }
 
 function newNovelView() {
