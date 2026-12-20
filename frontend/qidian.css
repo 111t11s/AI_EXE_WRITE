@@ -501,3 +501,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   .dialog.template-picker-dialog .dialog-foot{display:grid;grid-template-columns:minmax(0,1fr)}
   .dialog.template-picker-dialog .dialog-foot .button{width:100%}
 }
+
+/* 新建小说作品基础：类型/文风点击后使用选项弹窗 */
+.new-novel-choice{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:40px;padding:9px 12px;border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:#fffefb;color:var(--ink);font-size:.86rem;text-align:left;box-shadow:none;transform:none}
+.new-novel-choice:hover:enabled{border-color:var(--accent);background:#fffdf8;transform:none}
+.new-novel-choice:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px #3d5a7318;outline:none}
+.new-novel-choice-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.new-novel-choice-arrow{flex:none;color:#8a8378;font-size:.76rem}

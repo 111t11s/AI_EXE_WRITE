@@ -9944,12 +9944,15 @@ const tagPickerData = {
 let tagPickerKind = 'genres';
 let tagPickerTab = '玄幻';
 let tagPickerSelection = new Set();
+let tagPickerTarget = 'create';
+let tagPickerConfig = null;
 
-function openTagPicker(kind) {
+function openTagPickerConfig(kind, config, target, values, tab) {
   tagPickerKind = kind;
-  const config = tagPickerData[kind];
-  tagPickerTab = config.tabs[0] || '';
-  tagPickerSelection = new Set(createWorkTagState[kind]);
+  tagPickerTarget = target;
+  tagPickerConfig = config;
+  tagPickerTab = tab || config.tabs[0] || '';
+  tagPickerSelection = new Set(values || []);
   $('tag-picker-title').textContent = config.title;
   $('tag-picker-custom').value = '';
   $('tag-picker-custom').placeholder = config.placeholder;
@@ -9957,8 +9960,30 @@ function openTagPicker(kind) {
   $('tag-picker-dialog').showModal();
 }
 
+function openTagPicker(kind) {
+  const config = tagPickerData[kind];
+  openTagPickerConfig(kind, config, 'create', createWorkTagState[kind], config.tabs[0]);
+}
+
+function openNewNovelChoicePicker(kind) {
+  let groups = kind === 'genre' ? NEW_NOVEL_GENRE_GROUPS : NEW_NOVEL_STYLE_GROUPS;
+  const current = newNovelDraft[kind] || groups[0].options[0];
+  newNovelDraft[kind] = current;
+  if (!groups.some(group => group.options.includes(current))) {
+    groups = [...groups, {label: '自定义', options: [current]}];
+  }
+  const initialTab = (groups.find(group => group.options.includes(current)) || groups[0]).label;
+  openTagPickerConfig(kind, {
+    title: kind === 'genre' ? '选择小说题材' : '选择文风',
+    limit: 1,
+    placeholder: kind === 'genre' ? '请输入自定义类型' : '请输入自定义文风',
+    tabs: groups.map(group => group.label),
+    groups: Object.fromEntries(groups.map(group => [group.label, group.options])),
+  }, 'new-novel', [current], initialTab);
+}
+
 function renderTagPicker() {
-  const config = tagPickerData[tagPickerKind];
+  const config = tagPickerConfig || tagPickerData[tagPickerKind];
   const tabs = $('tag-picker-tabs');
   tabs.hidden = !config.tabs.length;
   tabs.replaceChildren(...config.tabs.map(tab =>
@@ -9986,12 +10011,23 @@ function renderTagPicker() {
 }
 
 function confirmTagPicker() {
-  const config = tagPickerData[tagPickerKind];
+  const config = tagPickerConfig || tagPickerData[tagPickerKind];
   const values = [...tagPickerSelection];
   for (const item of $('tag-picker-custom').value.split(/[,，、]/).map(value => value.trim()).filter(Boolean)) {
     if (!values.includes(item)) values.push(item);
   }
+  if (tagPickerTarget === 'new-novel' && !values.length) {
+    notify('请选择一个选项。', 'error');
+    return;
+  }
   if (values.length > config.limit) { notify(`最多选择 ${config.limit} 个。`, 'error'); return; }
+  if (tagPickerTarget === 'new-novel') {
+    newNovelDraft[tagPickerKind] = values[0];
+    scheduleNewNovelAutoSave();
+    $('tag-picker-dialog').close();
+    render();
+    return;
+  }
   createWorkTagState[tagPickerKind] = values;
   renderCreateWorkTags(tagPickerKind);
   $('tag-picker-dialog').close();
@@ -12294,22 +12330,10 @@ function newNovelView() {
     area.addEventListener('input', () => { newNovelDraft[key] = area.value; });
     return area;
   };
-  const selectInput = (key, options) => {
-    const flat = options.flatMap(option => typeof option === 'string' ? [option] : option.options);
-    const current = newNovelDraft[key];
-    const optionFor = value => element('option', {value, selected: current === value}, value);
-    const children = [];
-    if (current && !flat.includes(current)) children.push(optionFor(current));
-    for (const option of options) {
-      if (typeof option === 'string') children.push(optionFor(option));
-      else children.push(element('optgroup', {label: option.label},
-        ...[...new Set(option.options)].map(optionFor)));
-    }
-    const select = element('select', {}, ...children);
-    if (!newNovelDraft[key]) newNovelDraft[key] = select.value;
-    select.addEventListener('change', () => { newNovelDraft[key] = select.value; });
-    return select;
-  };
+  const choiceButton = (key, label) => element('button', {type: 'button', class: 'new-novel-choice',
+    title: `点击选择${label}`, click: () => openNewNovelChoicePicker(key)},
+  element('span', {class: 'new-novel-choice-value'}, newNovelDraft[key]),
+  element('span', {class: 'new-novel-choice-arrow', 'aria-hidden': 'true'}, '▾'));
   const tagsBox = (() => {
     const options = ['升级流', '群像', '悬疑', '种田', '无敌流', '复仇', '日常', '权谋'];
     return element('div', {class: 'new-novel-tag-options'},
@@ -12375,6 +12399,8 @@ function newNovelView() {
     scheduleNewNovelAutoSave();
   });
 
+  if (!newNovelDraft.genre) newNovelDraft.genre = '东方玄幻';
+  if (!newNovelDraft.styles) newNovelDraft.styles = '平实自然';
   const basicDone = Boolean(newNovelDraft.title.trim() && newNovelDraft.genre.trim() && newNovelDraft.styles.trim());
   const weights = [...newNovelDraft.ratio].map(Number);
   const totalWords = Number(newNovelDraft.words) || 0;
@@ -12387,8 +12413,8 @@ function newNovelView() {
   const basics = stack(
     newNovelField('作品名称', textInput('title', '例如：星星点灯', 120)),
     newNovelField('核心受众', audience),
-    newNovelField('小说题材', selectInput('genre', NEW_NOVEL_GENRE_GROUPS)),
-    newNovelField('文风', selectInput('styles', NEW_NOVEL_STYLE_GROUPS)),
+    newNovelField('小说题材', choiceButton('genre', '小说题材')),
+    newNovelField('文风', choiceButton('styles', '文风')),
     newNovelField('标签', tagsBox),
     element('div', {class: 'new-novel-two'},
       newNovelField('写作视角', perspective),
