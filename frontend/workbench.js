@@ -10413,6 +10413,14 @@ let newNovelTemplateError = '';
 let newNovelDraftId = null;
 let newNovelSaveBusy = false;
 let newNovelAutoSaveTimer = null;
+let newNovelFactionRoster = null;
+let newNovelFactionBusy = false;
+let newNovelFactionToken = 0;
+let newNovelFactionError = '';
+let newNovelFactionAudit = null;
+let newNovelFactionAuditBusy = false;
+let newNovelFactionAuditToken = 0;
+let newNovelFactionAuditError = '';
 
 async function loadNewNovelTemplates() {
   newNovelTemplateError = '';
@@ -10468,7 +10476,7 @@ async function openNewNovelWorkbench() {
   newNovelSaveBusy = false;
   newNovelTemplateError = '';
   for (const kind of ['world', 'character', 'plot', 'faction']) newNovelSelected[kind].clear();
-  for (const key of ['world', 'character', 'plot']) {
+  for (const key of ['world', 'faction', 'character', 'plot']) {
     newNovelChat[key] = [];
     delete newNovelStageSummaries[key];
   }
@@ -10476,6 +10484,14 @@ async function openNewNovelWorkbench() {
   newNovelChatBusy = false;
   newNovelSummaryBusy = false;
   newNovelChatToken += 1;
+  newNovelFactionRoster = null;
+  newNovelFactionAudit = null;
+  newNovelFactionBusy = false;
+  newNovelFactionAuditBusy = false;
+  newNovelFactionError = '';
+  newNovelFactionAuditError = '';
+  newNovelFactionToken += 1;
+  newNovelFactionAuditToken += 1;
   newNovelRoster = null;
   newNovelOutlineFlow = null;
   newNovelProtagonistName = '';
@@ -10519,16 +10535,32 @@ const newNovelCompleted = new Set();
 
 const NEW_NOVEL_STAGES = [
   [1, '作品基础', '名称、题材、文风与字数'],
-  [2, '关键势力与角色构造', '选择势力/角色模板，生成势力与角色'],
-  [3, '大纲构造', '世界观、规则方向与完整大纲'],
+  [2, '关键势力构造', '选择世界观与势力模板，生成并检查关键势力'],
+  [3, '关键角色构造', '选择角色模板，在既定势力上生成角色并选主角'],
+  [4, '大纲构造', '选择完整剧情模板，生成从开始到结束的大纲'],
 ];
 
-function normalizeNewNovelStage(stage, flowVersion = 3) {
+function normalizeNewNovelStage(stage, flowVersion = 4) {
   const value = Number(stage) || 1;
-  if (Number(flowVersion) >= 3) return Math.max(1, Math.min(3, value));
-  // 旧四阶段：剧情拆分并入大纲；旧五阶段：世界观/旧大纲/旧剧情均并入新大纲阶段。
-  if (Number(flowVersion) === 2) return ({1: 1, 2: 2, 3: 3, 4: 3})[value] || 1;
-  return ({1: 1, 2: 3, 3: 2, 4: 3, 5: 3})[value] || 1;
+  if (Number(flowVersion) >= 4) return Math.max(1, Math.min(4, value));
+  // 旧三阶段（flow_version=3）：阶段 2 拆成关键势力/关键角色，旧大纲阶段落到新阶段 4。
+  if (Number(flowVersion) === 3) return ({1: 1, 2: 2, 3: 4})[value] || 1;
+  // 旧四/五阶段：合并过的势力/角色阶段落到关键势力阶段，世界观/大纲/剧情阶段落到大纲阶段。
+  const legacy = Number(flowVersion) === 2
+    ? ({1: 1, 2: 2, 3: 3, 4: 3})[value] || 1
+    : ({1: 1, 2: 3, 3: 2, 4: 3, 5: 3})[value] || 1;
+  return legacy === 3 ? 4 : Math.max(1, Math.min(4, legacy));
+}
+
+function normalizeNewNovelCompletedStage(stage, flowVersion = 4) {
+  const value = Number(stage) || 1;
+  if (Number(flowVersion) >= 4) return Math.max(1, Math.min(4, value));
+  if (Number(flowVersion) === 3) {
+    // 旧阶段 2 同时构造了势力和角色但没有势力检查，要求续接后重新检查。
+    return value === 1 ? 1 : value === 3 ? 4 : null;
+  }
+  const normalized = normalizeNewNovelStage(value, flowVersion);
+  return normalized >= 1 && normalized <= 4 ? normalized : null;
 }
 
 function newNovelStageDone(id, basicDone) {
@@ -10587,7 +10619,7 @@ function newNovelPlotSelectionSummary() {
 function newNovelStageBar(number, title, picker) {
   return element('div', {class: 'new-novel-stage-bar'},
     element('div', {class: 'new-novel-stage-bar-copy'},
-      element('p', {class: 'eyebrow'}, `阶段 ${number} / 3`),
+      element('p', {class: 'eyebrow'}, `阶段 ${number} / 4`),
       element('h3', {}, title)),
     picker);
 }
@@ -10711,13 +10743,30 @@ function openNewNovelTemplatePicker(kind) {
   $('action-dialog').classList.add('template-picker-dialog');
 }
 
+function newNovelWorldTemplateReady() {
+  return newNovelSelectedTemplateSnapshots('world').length === 1;
+}
+
+function newNovelFactionStageReady() {
+  return newNovelWorldTemplateReady()
+    && Boolean(newNovelFactionRoster && (newNovelFactionRoster.factions || []).length)
+    && newNovelFactionAudit?.verdict === 'pass'
+    && !newNovelFactionBusy && !newNovelFactionAuditBusy;
+}
+
+function newNovelCharacterStageReady() {
+  return Boolean(newNovelRoster && (newNovelRoster.characters || []).length
+    && newNovelProtagonistName && !newNovelRosterBusy);
+}
+
 function newNovelGoStage(next) {
   const missing = [];
   if (!newNovelDraft.title.trim()) missing.push('作品名称');
   if (!newNovelDraft.genre.trim()) missing.push('小说题材');
   if (!newNovelDraft.styles.trim()) missing.push('文风');
   const basicDone = missing.length === 0;
-  if (next > 1 && !basicDone) {
+  const target = Math.max(1, Math.min(4, next));
+  if (target > 1 && !basicDone) {
     notify(`请先补齐：${missing.join('、')}`, 'error');
     newNovelStage = 1;
     render();
@@ -10729,10 +10778,20 @@ function newNovelGoStage(next) {
     });
     return;
   }
-  if (next > newNovelStage && newNovelStage > 1) {
+  if (target > newNovelStage && target >= 3 && !newNovelFactionStageReady()) {
+    notify(newNovelWorldTemplateReady()
+      ? '请先完成关键势力构造并通过势力体系检查。'
+      : '请先在关键势力构造阶段选择 1 个世界观模板。', 'error');
+    return;
+  }
+  if (target > newNovelStage && target >= 4 && !newNovelCharacterStageReady()) {
+    notify('请先在关键角色构造阶段生成角色并选择主角。', 'error');
+    return;
+  }
+  if (target > newNovelStage && newNovelStage > 1) {
     newNovelCompleted.add(newNovelStage);
   }
-  newNovelStage = Math.max(1, Math.min(3, next));
+  newNovelStage = target;
   render();
   scheduleNewNovelAutoSave();
 }
@@ -10745,7 +10804,7 @@ function newNovelProtagonistMode() {
     : newNovelDraft.audience === 'male' ? 'single_male' : 'dual';
 }
 
-const newNovelChat = {world: [], character: [], plot: []};
+const newNovelChat = {world: [], faction: [], character: [], plot: []};
 const newNovelStageSummaries = {};
 let newNovelChatDraft = '';
 let newNovelChatBusy = false;
@@ -10771,7 +10830,7 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
   plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression', 'ending',
     'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
-    'territory', 'conflict'],
+    'territory', 'conflict', 'alignment', 'behavior'],
 };
 
 function newNovelSelectedTemplateSnapshots(key) {
@@ -10799,13 +10858,21 @@ function newNovelOutlineTemplatesReady() {
     && newNovelSelectedTemplateSnapshots('plot').length >= 1;
 }
 
-function newNovelStagePayload(key, messages) {
-  const templates = newNovelSelectedTemplateSnapshots(key);
-  const plotTemplates = key === 'world' ? newNovelSelectedTemplateSnapshots('plot') : [];
-  const factionTemplates = key === 'character' ? newNovelSelectedTemplateSnapshots('faction') : [];
+function newNovelWorkPayload(key) {
+  const worldTemplates = newNovelSelectedTemplateSnapshots('world');
+  const factionTemplates = newNovelSelectedTemplateSnapshots('faction');
+  const characterTemplates = newNovelSelectedTemplateSnapshots('character');
+  const plotTemplates = newNovelSelectedTemplateSnapshots('plot');
+  const templates = key === 'character' ? characterTemplates
+    : (key === 'faction' || key === 'world') ? worldTemplates : [];
+  const currentFactions = newNovelFactionRoster?.factions || [];
+  const useConstructedFactions = key === 'character' || key === 'world';
+  const factionNames = useConstructedFactions
+    ? currentFactions.map(item => item.name).filter(Boolean)
+    : factionTemplates.map(item => item.name).filter(Boolean);
+  const passedFactionTemplates = useConstructedFactions ? [] : factionTemplates;
   const protagonist = (newNovelRoster?.characters || []).find(item => item.name === newNovelProtagonistName) || null;
   return {
-    stage: key,
     title: newNovelDraft.title,
     genre: newNovelDraft.genre,
     styles: newNovelDraft.styles,
@@ -10821,15 +10888,24 @@ function newNovelStagePayload(key, messages) {
     selected_templates: templates,
     plot_names: plotTemplates.map(item => item.name).filter(Boolean),
     plot_templates: plotTemplates,
-    faction_names: factionTemplates.map(item => item.name).filter(Boolean),
-    faction_templates: factionTemplates,
+    faction_names: factionNames,
+    faction_templates: passedFactionTemplates,
     protagonist,
     characters: newNovelRoster?.characters || [],
-    factions: newNovelRoster?.factions || [],
+    factions: currentFactions,
     start: newNovelFlowStart,
     end: newNovelFlowEnd,
-    messages,
     ...(state.modelChoice ? {model: state.modelChoice} : {}),
+  };
+}
+
+function newNovelStagePayload(key, messages) {
+  const payload = newNovelWorkPayload(key);
+  return {
+    ...payload,
+    stage: key,
+    messages,
+    ...(key === 'character' ? {roster_mode: 'characters_only'} : {}),
   };
 }
 
@@ -10844,42 +10920,145 @@ function selectNewNovelProtagonist(name) {
   newNovelDraft.characterMode = 'single';
   newNovelFlowStart = '';
   newNovelFlowEnd = '';
-  newNovelCompleted.add(2);
+  newNovelCompleted.add(3);
   newNovelOutlineFlow = null;
   delete newNovelStageSummaries.world;
-  newNovelCompleted.delete(3);
+  newNovelCompleted.delete(4);
   render();
   scheduleNewNovelAutoSave();
 }
 
-async function refreshNewNovelRoster() {
-  if (newNovelLoading) return;
-  const requestToken = ++newNovelRosterToken;
-  newNovelRosterBusy = true;
+function newNovelFactions() {
+  return newNovelFactionRoster?.factions || [];
+}
+
+function clearNewNovelDependentStages() {
+  newNovelRoster = null;
+  newNovelProtagonistName = '';
+  newNovelOutlineFlow = null;
+  delete newNovelStageSummaries.character;
+  delete newNovelStageSummaries.world;
+  newNovelCompleted.delete(3);
+  newNovelCompleted.delete(4);
+  newNovelRosterBusy = false;
   newNovelRosterError = '';
+  newNovelOutlineBusy = false;
+  newNovelOutlineError = '';
+  newNovelRosterToken += 1;
+  newNovelOutlineToken += 1;
+}
+
+async function refreshNewNovelFactions() {
+  if (newNovelLoading || !newNovelWorldTemplateReady()) return;
+  const requestToken = ++newNovelFactionToken;
+  newNovelFactionBusy = true;
+  newNovelFactionError = '';
+  newNovelFactionAudit = null;
+  newNovelFactionAuditError = '';
+  newNovelFactionAuditBusy = false;
+  newNovelFactionAuditToken += 1;
   newNovelCompleted.delete(2);
+  clearNewNovelDependentStages();
   render();
+  let audit = false;
   try {
-    const messages = newNovelChat.character.length ? newNovelChat.character : [{
-      role: 'user', content: '请根据已选势力模板、角色模板与作品基础生成关键势力与角色图鉴。',
+    const messages = newNovelChat.faction.length ? newNovelChat.faction : [{
+      role: 'user', content: '请根据已选世界观模板、势力模板与作品基础生成关键势力。',
     }];
-    const data = await post('/novel-assistant/character-roster', newNovelStagePayload('character', messages));
-    if (requestToken !== newNovelRosterToken) return;
-    newNovelRoster = data;
-    const names = (data.characters || []).map(item => item.name);
-    if (!names.includes(newNovelProtagonistName)) newNovelProtagonistName = '';
-    newNovelStageSummaries.character = {
+    const data = await post('/novel-assistant/faction-roster', newNovelStagePayload('faction', messages));
+    if (requestToken !== newNovelFactionToken) return;
+    newNovelFactionRoster = {
+      factions: Array.isArray(data.factions) ? data.factions : [],
       summary: data.summary || '',
       key_points: Array.isArray(data.key_points) ? data.key_points : [],
     };
-    if (newNovelProtagonistName) newNovelCompleted.add(2);
+    newNovelStageSummaries.faction = {
+      summary: newNovelFactionRoster.summary,
+      key_points: [...newNovelFactionRoster.key_points],
+    };
+    audit = true;
+  } catch (error) {
+    if (requestToken !== newNovelFactionToken) return;
+    newNovelFactionError = error.message;
+    notify(`关键势力生成失败：${error.message}`, 'error');
+  } finally {
+    if (requestToken === newNovelFactionToken) {
+      newNovelFactionBusy = false;
+      render();
+      scheduleNewNovelAutoSave();
+      if (audit) void refreshNewNovelFactionAudit();
+    }
+  }
+}
+
+async function refreshNewNovelFactionAudit() {
+  if (newNovelLoading || !newNovelWorldTemplateReady() || !newNovelFactions().length) return;
+  const requestToken = ++newNovelFactionAuditToken;
+  newNovelFactionAuditBusy = true;
+  newNovelFactionAuditError = '';
+  newNovelFactionAudit = null;
+  newNovelCompleted.delete(2);
+  render();
+  try {
+    const data = await post('/novel-assistant/faction-audit', newNovelWorkPayload('faction'));
+    if (requestToken !== newNovelFactionAuditToken) return;
+    newNovelFactionAudit = data;
+    if (data.verdict === 'pass') newNovelCompleted.add(2);
+    else newNovelCompleted.delete(2);
+  } catch (error) {
+    if (requestToken !== newNovelFactionAuditToken) return;
+    newNovelFactionAudit = null;
+    newNovelFactionAuditError = error.message;
+    notify(`势力体系检查失败：${error.message}`, 'error');
+  } finally {
+    if (requestToken === newNovelFactionAuditToken) {
+      newNovelFactionAuditBusy = false;
+      render();
+      scheduleNewNovelAutoSave();
+    }
+  }
+}
+
+async function refreshNewNovelCharacters() {
+  if (newNovelLoading) return;
+  if (!newNovelFactionStageReady()) {
+    newNovelRosterError = newNovelWorldTemplateReady()
+      ? '请先完成关键势力构造并通过势力体系检查。'
+      : '请先在关键势力构造阶段选择 1 个世界观模板。';
+    render();
+    return;
+  }
+  const requestToken = ++newNovelRosterToken;
+  newNovelRosterBusy = true;
+  newNovelRosterError = '';
+  newNovelCompleted.delete(3);
+  render();
+  try {
+    const messages = newNovelChat.character.length ? newNovelChat.character : [{
+      role: 'user', content: '请根据已选角色模板、已完成的关键势力与作品基础生成关键角色图鉴。',
+    }];
+    const data = await post('/novel-assistant/character-roster', newNovelStagePayload('character', messages));
+    if (requestToken !== newNovelRosterToken) return;
+    newNovelRoster = {
+      characters: Array.isArray(data.characters) ? data.characters : [],
+      summary: data.summary || '',
+      key_points: Array.isArray(data.key_points) ? data.key_points : [],
+    };
+    const names = (newNovelRoster.characters || []).map(item => item.name);
+    if (!names.includes(newNovelProtagonistName)) newNovelProtagonistName = '';
+    newNovelStageSummaries.character = {
+      summary: newNovelRoster.summary,
+      key_points: [...newNovelRoster.key_points],
+    };
+    if (newNovelProtagonistName) newNovelCompleted.add(3);
+    newNovelChat.world = [];
     newNovelOutlineFlow = null;
     delete newNovelStageSummaries.world;
-    newNovelCompleted.delete(3);
+    newNovelCompleted.delete(4);
   } catch (error) {
     if (requestToken !== newNovelRosterToken) return;
     newNovelRosterError = error.message;
-    notify(`关键势力与角色生成失败：${error.message}`, 'error');
+    notify(`关键角色生成失败：${error.message}`, 'error');
   } finally {
     if (requestToken === newNovelRosterToken) {
       newNovelRosterBusy = false;
@@ -10892,7 +11071,7 @@ async function refreshNewNovelRoster() {
 async function refreshNewNovelOutlineFlow() {
   if (newNovelLoading) return;
   if (!newNovelProtagonistName || !(newNovelRoster?.characters || []).length) {
-    newNovelOutlineError = '请先在关键势力与角色构造阶段选择主角。';
+    newNovelOutlineError = '请先在关键角色构造阶段选择主角。';
     render();
     return;
   }
@@ -10903,7 +11082,7 @@ async function refreshNewNovelOutlineFlow() {
   const requestToken = ++newNovelOutlineToken;
   newNovelOutlineBusy = true;
   newNovelOutlineError = '';
-  newNovelCompleted.delete(3);
+  newNovelCompleted.delete(4);
   render();
   try {
     const messages = newNovelChat.world.length ? newNovelChat.world : [{
@@ -10916,7 +11095,7 @@ async function refreshNewNovelOutlineFlow() {
       summary: data.summary || '',
       key_points: Array.isArray(data.key_points) ? data.key_points : [],
     };
-    newNovelCompleted.add(3);
+    newNovelCompleted.add(4);
   } catch (error) {
     if (requestToken !== newNovelOutlineToken) return;
     newNovelOutlineError = error.message;
@@ -10931,12 +11110,13 @@ async function refreshNewNovelOutlineFlow() {
 }
 
 function newNovelChatStageKey() {
-  return newNovelStage === 2 ? 'character' : newNovelStage === 3 ? 'world' : '';
+  return newNovelStage === 2 ? 'faction' : newNovelStage === 3 ? 'character' : newNovelStage === 4 ? 'world' : '';
 }
 
 async function startNewNovelStageChat(key) {
   if (!key || newNovelLoading || newNovelChat[key].length || newNovelChatBusy) return;
-  const label = {world: '世界观与大纲构造', character: '关键势力与角色构造', plot: '剧情拆分'}[key] || key;
+  const label = {world: '世界观与大纲构造', faction: '关键势力构造',
+    character: '关键角色构造', plot: '剧情拆分'}[key] || key;
   newNovelChatBusy = true;
   const requestToken = ++newNovelChatToken;
   render();
@@ -10975,59 +11155,73 @@ function regenerateNewNovelStageChat(key) {
 }
 
 function refreshNewNovelStageChatForTemplate(kind) {
-  const outlineTemplate = kind === 'world' || (kind === 'plot' && newNovelStage === 3);
-  const stage = kind === 'character' || kind === 'faction' ? 2 : outlineTemplate ? 3 : 4;
-  if (!stage || newNovelStage !== stage) return;
-  if (kind === 'character' || kind === 'faction') {
+  if (kind === 'world' || kind === 'faction') {
+    if (newNovelStage !== 2) return;
+    newNovelChatToken += 1;
+    newNovelChatBusy = false;
+    newNovelSummaryBusy = false;
+    newNovelChat.faction = [];
+    newNovelChat.character = [];
+    newNovelChat.world = [];
+    delete newNovelStageSummaries.faction;
+    newNovelChatDraft = '';
+    newNovelFactionToken += 1;
+    newNovelFactionAuditToken += 1;
+    newNovelFactionRoster = null;
+    newNovelFactionAudit = null;
+    newNovelFactionBusy = false;
+    newNovelFactionAuditBusy = false;
+    newNovelFactionError = '';
+    newNovelFactionAuditError = '';
+    newNovelCompleted.delete(2);
+    clearNewNovelDependentStages();
+    notify(kind === 'world'
+      ? '世界观模板已更新，正在按新模板重新生成关键势力…'
+      : '势力模板已更新，正在按新模板重新生成关键势力…', '', 3000);
+    render();
+    if (newNovelWorldTemplateReady()) void refreshNewNovelFactions();
+    return;
+  }
+  if (kind === 'character') {
+    if (newNovelStage !== 3) return;
     newNovelChatToken += 1;
     newNovelChatBusy = false;
     newNovelSummaryBusy = false;
     newNovelChat.character = [];
+    newNovelChat.world = [];
     delete newNovelStageSummaries.character;
-    newNovelCompleted.delete(2);
     newNovelChatDraft = '';
+    newNovelRosterToken += 1;
     newNovelRoster = null;
     newNovelProtagonistName = '';
     newNovelRosterError = '';
-    newNovelRosterToken += 1;
+    newNovelRosterBusy = false;
     newNovelOutlineFlow = null;
     delete newNovelStageSummaries.world;
     newNovelCompleted.delete(3);
-    notify(kind === 'faction'
-      ? '势力模板已更新，正在按新模板重新生成关键势力与角色…'
-      : '角色模板已更新，正在按新模板重新生成关键势力与角色…', '', 3000);
+    newNovelCompleted.delete(4);
+    notify('角色模板已更新，正在按新模板重新生成关键角色…', '', 3000);
     render();
-    void refreshNewNovelRoster();
+    if (newNovelFactionStageReady()) void refreshNewNovelCharacters();
     return;
   }
-  if (outlineTemplate) {
+  if (kind === 'plot') {
+    if (newNovelStage !== 4) return;
     newNovelChatToken += 1;
     newNovelChatBusy = false;
     newNovelSummaryBusy = false;
     newNovelChat.world = [];
     delete newNovelStageSummaries.world;
-    newNovelCompleted.delete(3);
     newNovelChatDraft = '';
+    newNovelOutlineToken += 1;
     newNovelOutlineFlow = null;
     newNovelOutlineError = '';
-    newNovelOutlineToken += 1;
-    notify(kind === 'world'
-      ? '世界观模板已更新，正在按新模板重新生成大纲流程图…'
-      : '完整剧情模板已更新，正在按新模板重新生成大纲流程图…', '', 3000);
+    newNovelOutlineBusy = false;
+    newNovelCompleted.delete(4);
+    notify('完整剧情模板已更新，正在按新模板重新生成大纲流程图…', '', 3000);
     render();
     if (newNovelOutlineTemplatesReady()) void refreshNewNovelOutlineFlow();
-    return;
   }
-  newNovelChatToken += 1;
-  newNovelChatBusy = false;
-  newNovelSummaryBusy = false;
-  newNovelChat[kind] = [];
-  delete newNovelStageSummaries[kind];
-  newNovelCompleted.delete(stage);
-  newNovelChatDraft = '';
-  notify('参考模板已更新，正在按新模板重新生成候选方案…', '', 3000);
-  render();
-  void startNewNovelStageChat(kind);
 }
 
 function scrollNewNovelChatToBottom() {
@@ -11038,8 +11232,9 @@ function scrollNewNovelChatToBottom() {
 }
 
 function updateNewNovelFlowAfterChat(key) {
-  if (key === 'character' && newNovelStage === 2) void refreshNewNovelRoster();
-  else if (key === 'world' && newNovelStage === 3) void refreshNewNovelOutlineFlow();
+  if (key === 'faction' && newNovelStage === 2) void refreshNewNovelFactions();
+  else if (key === 'character' && newNovelStage === 3) void refreshNewNovelCharacters();
+  else if (key === 'world' && newNovelStage === 4) void refreshNewNovelOutlineFlow();
 }
 
 async function sendNewNovelStageChat(preset = '') {
@@ -11115,12 +11310,15 @@ function newNovelChatOptions(key) {
 
 function newNovelChatBlock(key, label) {
   const messages = newNovelChat[key];
-  const flowStage = key === 'character' || key === 'world';
+  const flowStage = key === 'faction' || key === 'character' || key === 'world';
   if (!messages.length && !flowStage) queueMicrotask(() => { void startNewNovelStageChat(key); });
   const hasUser = messages.some(message => message.role === 'user');
   const summary = newNovelStageSummaries[key];
+  const placeholder = key === 'faction' ? '和助手讨论势力，势力与体系检查会随对话更新'
+    : key === 'character' ? '和助手讨论角色，角色图鉴会随对话更新'
+    : '和助手讨论大纲，流程图会随对话更新';
   const input = element('textarea', {rows: 1, maxlength: 2000, value: newNovelChatDraft,
-    placeholder: flowStage ? '和助手讨论角色或大纲，流程图会随对话更新' : '继续补充或追问；确认一轮后生成构造'});
+    placeholder: flowStage ? placeholder : '继续补充或追问；确认一轮后生成构造'});
   input.addEventListener('input', () => { newNovelChatDraft = input.value; });
   const send = button(newNovelChatBusy ? '正在回复…' : '发送', sendNewNovelStageChat, 'primary', newNovelChatBusy);
   const options = newNovelChatBusy || summary ? [] : newNovelChatOptions(key);
@@ -11130,7 +11328,7 @@ function newNovelChatBlock(key, label) {
         element('div', {class: 'new-novel-chat-title'},
           element('strong', {}, `${label} · ${flowStage ? '对话' : '确认对话'}`),
           summary ? element('span', {class: 'pill'}, '已生成') : null),
-        summary ? null : muted(flowStage ? '对话会实时更新右侧流程图。'
+        summary ? null : muted(flowStage ? '对话会实时更新右侧结果并重新检查。'
           : hasUser ? '可以继续追问，或确认生成构造。' : '先和助手确认一轮，再生成构造。')),
       actions(summary ? button('查看详情', () => openNewNovelStageDetail(newNovelStage), 'secondary') : null,
         !flowStage && !summary ? button('按作品基础重拟', () => {
@@ -11150,8 +11348,11 @@ function newNovelChatBlock(key, label) {
         : [element('div', {class: 'new-novel-chat-message assistant'},
           element('span', {}, '创作助手'),
           prose(flowStage
-            ? (key === 'character' ? '右侧关键势力与角色已按模板准备；点选一个角色作为主角，也可以在这里直接说想调整谁。'
-              : '右侧大纲流程图会随对话更新；可以修改开始/结束节点，或在这里补充你的想法。')
+            ? (key === 'faction'
+              ? '右侧关键势力会按世界观与势力模板生成并自动检查；可以在这里直接说想调整哪个势力。'
+              : key === 'character'
+                ? '右侧关键角色已基于已构造的关键势力准备；点选一个角色作为主角，也可以在这里直接说想调整谁。'
+                : '右侧大纲流程图会随对话更新；可以修改开始/结束节点，或在这里补充你的想法。')
             : (newNovelChatBusy ? '正在结合作品基础与参考模板生成候选方案…' : '正在准备候选方案…')))])),
     options.length ? element('div', {class: 'new-novel-chat-options'},
       ...options.map(option => button(`选项 ${option.number}`,
@@ -11191,10 +11392,64 @@ function newNovelRosterCard(character, selected) {
       element('b', {}, `${label}：`), value)));
 }
 
+function editNewNovelFaction(faction) {
+  const index = newNovelFactions().findIndex(item => item === faction
+    || (item.name === faction.name && item.template_source === faction.template_source));
+  if (index < 0) return;
+  openAction({
+    title: `编辑势力 · ${faction.name}`,
+    description: '保存后会重新检查势力体系，并清空已生成的角色与大纲以便重新构造。',
+    submit: '保存并重新检查',
+    fields: [
+      {name: 'name', label: '势力名称', type: 'text', required: true, maxlength: 80, value: faction.name || ''},
+      {name: 'alignment', label: '势力立场', type: 'select', value: faction.alignment || '',
+        choices: factionChoiceOptions(factionAlignments)},
+      {name: 'behavior', label: '行事方式（可选）', type: 'select', value: faction.behavior || '',
+        choices: factionChoiceOptions(factionBehaviors)},
+      {name: 'power_rank', label: '力量梯队（全势力使用同一尺度）', type: 'text', maxlength: 80,
+        value: faction.power_rank || '', placeholder: '例如：顶级、一流、二流、三流'},
+      {name: 'base_power', label: '基础力量（来源与规模）', type: 'textarea', rows: 2, maxlength: 800,
+        value: faction.base_power || ''},
+      {name: 'special_power', label: '特殊力量 / 底牌（没有填“无”）', type: 'textarea', rows: 2, maxlength: 800,
+        value: faction.special_power || ''},
+      {name: 'special_limit', label: '特殊力量的代价 / 限制（没有填“无”）', type: 'textarea', rows: 2, maxlength: 800,
+        value: faction.special_limit || ''},
+      {name: 'goal', label: '当前目标', type: 'textarea', rows: 2, maxlength: 500, value: faction.goal || ''},
+      {name: 'resources', label: '资源', type: 'textarea', rows: 2, maxlength: 500, value: faction.resources || ''},
+      {name: 'conflict', label: '核心冲突', type: 'textarea', rows: 2, maxlength: 500, value: faction.conflict || ''},
+      {name: 'relation', label: '与其他势力的关系', type: 'textarea', rows: 2, maxlength: 500, value: faction.relation || ''},
+    ],
+    send: async data => {
+      const next = newNovelFactions().slice();
+      next[index] = {...next[index], ...data};
+      newNovelFactionRoster = {...(newNovelFactionRoster || {}), factions: next};
+      newNovelFactionAudit = null;
+      newNovelFactionAuditError = '';
+      newNovelCompleted.delete(2);
+      clearNewNovelDependentStages();
+      return {};
+    },
+    success: () => {
+      render();
+      scheduleNewNovelAutoSave();
+      return '势力已更新，正在重新检查。';
+    },
+    after: () => {
+      render();
+      scheduleNewNovelAutoSave();
+      void refreshNewNovelFactionAudit();
+    },
+  });
+}
+
 function newNovelRosterFactionCard(faction) {
   const lines = [
     ['立场', faction.alignment],
     ['行事方式', faction.behavior],
+    ['力量梯队', faction.power_rank],
+    ['基础力量', faction.base_power],
+    ['特殊力量', faction.special_power],
+    ['特殊力量限制', faction.special_limit],
     ['目标', faction.goal],
     ['资源', faction.resources],
     ['冲突', faction.conflict],
@@ -11204,43 +11459,131 @@ function newNovelRosterFactionCard(faction) {
     element('div', {class: 'new-novel-roster-top'},
       element('div', {class: 'new-novel-roster-name'},
         element('strong', {}, faction.name || '未命名势力'),
-        faction.template_source ? element('span', {class: 'pill'}, `模板：${faction.template_source}`) : null)),
+        faction.template_source ? element('span', {class: 'pill'}, `模板：${faction.template_source}`) : null),
+      actions(button('编辑', () => editNewNovelFaction(faction), 'secondary'))),
     ...lines.map(([label, value]) => element('p', {class: 'new-novel-roster-line'},
       element('b', {}, `${label}：`), value)));
+}
+
+const NEW_NOVEL_AUDIT_LABELS = {basic_power: '基础力量', special_power: '特殊力量',
+  alignment_behavior: '阵营行为'};
+
+function newNovelFactionAuditContent(factions) {
+  const nodes = [];
+  const audit = newNovelFactionAudit;
+  if (newNovelFactionAuditBusy) {
+    nodes.push(muted('正在检查势力基础力量、特殊力量与阵营行为…'));
+    return nodes;
+  }
+  if (newNovelFactionAuditError) {
+    nodes.push(muted(`势力体系检查失败：${newNovelFactionAuditError}`));
+    return nodes;
+  }
+  if (!audit) {
+    nodes.push(muted('势力生成后会自动检查；修改势力后也需要重新检查。'));
+    return nodes;
+  }
+  const findings = audit.findings || [];
+  const fixes = findings.filter(item => item.severity === 'fix').length;
+  const advises = findings.length - fixes;
+  nodes.push(element('div', {class: 'hero-meta'},
+    pill(audit.verdict === 'pass' ? '检查通过' : '需要修订', audit.verdict !== 'pass'),
+    pill(`必须修正 ${fixes}`), pill(`建议 ${advises}`)));
+  if (audit.summary) nodes.push(prose(audit.summary));
+  for (const text of audit.limitations || []) nodes.push(muted(text));
+  if (!findings.length) nodes.push(muted('未发现必须修正或建议关注的问题。'));
+  for (const item of findings) {
+    const target = (item.factions || []).map(name => factions.find(faction => faction.name === name))
+      .find(Boolean);
+    nodes.push(element('article', {class: `report-issue audit-${item.severity}`},
+      element('div', {class: 'hero-meta'},
+        pill(item.severity === 'fix' ? '必须修正' : '建议', item.severity === 'fix'),
+        pill(NEW_NOVEL_AUDIT_LABELS[item.category] || item.category),
+        ...(item.factions || []).map(name => pill(name))),
+      element('strong', {}, item.title || ''),
+      item.detail ? prose(item.detail) : null,
+      ...(item.evidence || []).map(ev => element('blockquote', {class: 'prose consistency-quote'},
+        `${ev.source}${ev.field ? ` · ${ev.field}` : ''}：${ev.quote}`)),
+      item.suggestion ? muted(`建议：${item.suggestion}`) : null,
+      target ? actions(button('编辑相关势力', () => editNewNovelFaction(target), 'secondary')) : null));
+  }
+  return nodes;
+}
+
+function newNovelFactionBlock() {
+  const selectedTemplates = newNovelSelected.faction.size;
+  const expected = selectedTemplates ? Math.min(selectedTemplates, 12) : 4;
+  const worldReady = newNovelWorldTemplateReady();
+  if (worldReady && !newNovelFactionRoster && !newNovelFactionBusy && !newNovelFactionError && !newNovelLoading) {
+    queueMicrotask(() => {
+      if (worldReady && !newNovelFactionRoster && !newNovelFactionBusy && !newNovelFactionError && !newNovelLoading) {
+        void refreshNewNovelFactions();
+      }
+    });
+  }
+  const factions = newNovelFactions();
+  const busy = newNovelFactionBusy;
+  const audit = newNovelFactionAudit;
+  const auditBusy = newNovelFactionAuditBusy;
+  const status = busy ? '正在根据世界观、势力模板与对话生成…'
+    : !worldReady ? '请先在阶段顶部选择 1 个世界观模板。'
+    : !factions.length ? '等待关键势力生成。'
+    : auditBusy ? '正在检查势力体系…'
+    : newNovelFactionAuditError ? `势力体系检查失败：${newNovelFactionAuditError}`
+    : audit ? (audit.verdict === 'pass'
+      ? `势力体系检查已通过${(audit.findings || []).length ? `（${(audit.findings || []).length} 条建议可查看）` : ''}。`
+      : `需要修订：必须修正 ${(audit.findings || []).filter(item => item.severity === 'fix').length} 项`
+        + `${(audit.findings || []).some(item => item.severity === 'advise') ? `，建议 ${(audit.findings || []).filter(item => item.severity === 'advise').length} 项` : ''}。`)
+    : '等待势力体系检查。';
+  return element('section', {class: 'new-novel-flow-panel new-novel-roster-panel'},
+    element('div', {class: 'new-novel-flow-head'},
+      element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, `关键势力 · ${factions.length || expected}`),
+        muted(status)),
+      actions(
+        button('重新生成', () => void refreshNewNovelFactions(), 'secondary', busy || !worldReady || newNovelLoading),
+        button(auditBusy ? '检查中…' : '重新检查', () => void refreshNewNovelFactionAudit(), 'secondary',
+          busy || auditBusy || !worldReady || !factions.length || newNovelLoading))),
+    newNovelFactionError ? muted(`关键势力生成失败：${newNovelFactionError}`) : null,
+    element('div', {class: 'new-novel-flow-scroll new-novel-roster-scroll'},
+      ...(factions.length
+        ? [element('div', {class: 'new-novel-roster-section'}, '势力体系检查'),
+          ...newNovelFactionAuditContent(factions),
+          element('div', {class: 'new-novel-roster-section'}, `关键势力 · ${factions.length}`),
+          ...factions.map(newNovelRosterFactionCard)]
+        : [muted(busy ? '正在根据世界观、势力模板与对话生成关键势力…'
+          : (newNovelLoading ? '正在加载模板…'
+            : (worldReady ? '等待关键势力。' : '请先在阶段顶部选择 1 个世界观模板。')))])));
 }
 
 function newNovelRosterBlock() {
   const selectedTemplates = newNovelSelected.character.size;
   const expected = selectedTemplates ? Math.min(selectedTemplates, 30) : 16;
-  const selectedFactions = newNovelSelected.faction.size;
-  const expectedFactions = selectedFactions ? Math.min(selectedFactions, 12) : 4;
-  if (!newNovelRoster && !newNovelRosterBusy && !newNovelLoading && !newNovelRosterError) {
+  const factionsReady = newNovelFactionStageReady();
+  if (factionsReady && !newNovelRoster && !newNovelRosterBusy && !newNovelLoading && !newNovelRosterError) {
     queueMicrotask(() => {
-      if (!newNovelRoster && !newNovelRosterBusy && !newNovelRosterError) void refreshNewNovelRoster();
+      if (factionsReady && !newNovelRoster && !newNovelRosterBusy && !newNovelRosterError) void refreshNewNovelCharacters();
     });
   }
   const characters = newNovelRoster?.characters || [];
-  const factions = newNovelRoster?.factions || [];
   const protagonist = newNovelProtagonist();
   const busy = newNovelRosterBusy;
   return element('section', {class: 'new-novel-flow-panel new-novel-roster-panel'},
     element('div', {class: 'new-novel-flow-head'},
       element('div', {class: 'new-novel-flow-heading'},
-        element('strong', {}, `关键势力与角色 · ${characters.length || expected}`),
+        element('strong', {}, `关键角色 · ${characters.length || expected}`),
         muted(busy ? '正在根据模板与对话更新…'
-          : `${protagonist ? `主角：${protagonist.name}` : '点击角色卡设为主角'} · 势力 ${factions.length || expectedFactions}`)),
-      actions(button('重新生成', () => void refreshNewNovelRoster(), 'secondary', busy || newNovelLoading))),
-    newNovelRosterError ? muted(`关键势力与角色生成失败：${newNovelRosterError}`) : null,
+          : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
+          : `${protagonist ? `主角：${protagonist.name}` : '点击角色卡设为主角'}`)),
+      actions(button('重新生成', () => void refreshNewNovelCharacters(), 'secondary',
+        busy || !factionsReady || newNovelLoading))),
+    newNovelRosterError ? muted(`关键角色生成失败：${newNovelRosterError}`) : null,
     element('div', {class: 'new-novel-flow-scroll new-novel-roster-scroll'},
       ...(characters.length
-        ? [
-          factions.length ? element('div', {class: 'new-novel-roster-section'}, `关键势力 · ${factions.length}`) : null,
-          ...factions.map(newNovelRosterFactionCard),
-          element('div', {class: 'new-novel-roster-section'}, `角色 · ${characters.length}`),
-          ...characters.map(character => newNovelRosterCard(character, character.name === newNovelProtagonistName)),
-        ].filter(Boolean)
-        : [muted(busy ? '正在根据模板与对话生成关键势力与角色…'
-          : (newNovelLoading ? '正在加载模板…' : '等待关键势力与角色。'))])));
+        ? characters.map(character => newNovelRosterCard(character, character.name === newNovelProtagonistName))
+        : [muted(busy ? '正在根据角色模板与已构造势力生成关键角色…'
+          : (newNovelLoading ? '正在加载模板…'
+            : (factionsReady ? '等待关键角色。' : '请先完成关键势力构造并通过势力体系检查。')))])));
 }
 
 function newNovelFlowNodeCard(node, kind = 'beat', collapsible = false) {
@@ -11301,7 +11644,7 @@ function newNovelOutlineFlowBlock() {
       element('div', {class: 'new-novel-flow-heading'}, element('strong', {}, '完整大纲流程图'),
           muted('主角确定后自动展开'))),
       element('div', {class: 'new-novel-flow-scroll new-novel-flow-empty'},
-        muted('先在关键势力与角色构造阶段选择一个主角，再回来生成从开始到结束的树形大纲。')));
+        muted('先在关键角色构造阶段选择一个主角，再回来生成从开始到结束的树形大纲。')));
   }
   if (!newNovelOutlineTemplatesReady()) {
     return element('section', {class: 'new-novel-flow-panel new-novel-outline-panel'},
@@ -11309,7 +11652,8 @@ function newNovelOutlineFlowBlock() {
       element('div', {class: 'new-novel-flow-heading'}, element('strong', {}, '完整大纲流程图'),
           muted(`主角：${protagonist.name} · 等待模板`))),
       element('div', {class: 'new-novel-flow-scroll new-novel-flow-empty'},
-        muted('请在阶段顶部选择 1 个世界观模板，以及至少 1 个完整剧情模板（可多选，最多 12 个）。')));
+        muted(`${newNovelWorldTemplateReady() ? '' : '请先在关键势力构造阶段选择 1 个世界观模板；'}`
+          + '请在阶段顶部选择至少 1 个完整剧情模板（可多选，最多 12 个）。')));
   }
   if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelLoading && !newNovelOutlineError) {
     queueMicrotask(() => {
@@ -11374,14 +11718,21 @@ function openNewNovelStageDetail(id) {
       ['字数', `${totalWords.toLocaleString()} 字`], ['分卷比例', newNovelDraft.ratio],
       ['补充要求', newNovelDraft.requirements || '无']);
   } else if (id === 2) {
+    rows.push(['世界观模板', selectedNames('world').join('、') || '未选择'],
+      ['势力模板', selectedNames('faction').join('、') || '未选择'],
+      ['关键势力数量', String(newNovelFactions().length || '未生成')],
+      ['势力体系检查', newNovelFactionAudit
+        ? (newNovelFactionAudit.verdict === 'pass' ? '通过' : '需要修订') : '未检查'],
+      ['构造总结', newNovelStageSummaries.faction?.summary || '未生成'],
+      ['关键点', (newNovelStageSummaries.faction?.key_points || []).join('；') || '未生成']);
+  } else if (id === 3) {
     rows.push(['主角', newNovelProtagonist()?.name || '未选择'],
       ['角色数量', String((newNovelRoster?.characters || []).length || '未生成')],
       ['角色模板', selectedNames('character').join('、') || '未选择'],
-      ['关键势力数量', String((newNovelRoster?.factions || []).length || '未生成')],
-      ['势力模板', selectedNames('faction').join('、') || '未选择'],
+      ['可用势力', newNovelFactions().map(item => item.name).join('、') || '未生成'],
       ['构造总结', newNovelStageSummaries.character?.summary || '未生成'],
       ['关键点', (newNovelStageSummaries.character?.key_points || []).join('；') || '未生成']);
-  } else if (id === 3) {
+  } else if (id === 4) {
     rows.push(['主角', newNovelProtagonist()?.name || '未选择'],
       ['世界观模板', selectedNames('world').join('、') || '未选择'],
       ['完整剧情模板', selectedNames('plot').join('、') || '未选择'],
@@ -11464,11 +11815,11 @@ function newNovelView() {
       element('option', {value, selected: newNovelDraft.outlineMode === value}, label)));
   outlineMode.addEventListener('change', () => {
     newNovelDraft.outlineMode = outlineMode.value;
-    if (newNovelStage === 3) void refreshNewNovelOutlineFlow();
+    if (newNovelStage === 4) void refreshNewNovelOutlineFlow();
   });
   const outlineNotes = areaInput('outlineNotes', '例如：第一卷必须在 30 万字内完成第一次大转折', 1);
   outlineNotes.addEventListener('change', () => {
-    if (newNovelStage === 3) void refreshNewNovelOutlineFlow();
+    if (newNovelStage === 4) void refreshNewNovelOutlineFlow();
   });
   const characterMode = element('select', {},
     ...[['auto', '自动（按受众）'], ['single', '单主角核心'], ['dual', '双主角对照'], ['ensemble', '群像推进']].map(([value, label]) =>
@@ -11503,27 +11854,47 @@ function newNovelView() {
     if (newNovelStage === 1) {
       return stack(basics, element('div', {class: 'new-novel-create-bar'},
         muted(`作品基础 ${basicDone ? '已完成' : '待填写'}`),
-        button('下一步：关键势力与角色构造', () => newNovelGoStage(2), 'primary')));
+        button('下一步：关键势力构造', () => newNovelGoStage(2), 'primary')));
     }
     if (newNovelStage === 2) {
+      const worldReady = newNovelWorldTemplateReady();
       return stack(
-        newNovelStageBar(2, '关键势力与角色构造', actions(
-          newNovelTemplateCompactPicker('character', '角色模板'),
+        newNovelStageBar(2, '关键势力构造', actions(
+          newNovelTemplateCompactPicker('world', '世界观'),
           newNovelTemplateCompactPicker('faction', '势力模板'))),
         element('div', {class: 'new-novel-flow-split'},
-          newNovelChatBlock('character', '关键势力与角色构造'),
-          newNovelRosterBlock()),
+          newNovelChatBlock('faction', '关键势力构造'),
+          newNovelFactionBlock()),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(1), 'secondary')),
-          !newNovelRoster || !newNovelProtagonistName
-            ? muted('先从右侧关键势力与角色中点选一个主角，再进入大纲构造。') : null,
-          button('下一步：大纲构造', () => newNovelGoStage(3), 'primary',
-            !newNovelRoster || !newNovelProtagonistName || newNovelRosterBusy)));
+          !worldReady ? muted('请先选择 1 个世界观模板。')
+            : !newNovelFactionRoster || newNovelFactionBusy ? muted('正在生成关键势力，完成后会自动检查。')
+            : newNovelFactionAuditError ? muted(`势力体系检查失败：${newNovelFactionAuditError}，请点击「重新检查」。`)
+            : newNovelFactionAuditBusy || !newNovelFactionAudit ? muted('正在检查势力体系…')
+            : newNovelFactionAudit.verdict !== 'pass' ? muted('请先按检查意见修订势力，必须修正项全部解决后才能进入角色构造。')
+            : null,
+          button('下一步：关键角色构造', () => newNovelGoStage(3), 'primary',
+            !newNovelFactionStageReady())));
     }
     if (newNovelStage === 3) {
       return stack(
-        newNovelStageBar(3, '大纲构造', actions(
-          newNovelTemplateCompactPicker('world', '世界观'),
+        newNovelStageBar(3, '关键角色构造', actions(
+          newNovelTemplateCompactPicker('character', '角色模板'))),
+        element('div', {class: 'new-novel-flow-split'},
+          newNovelChatBlock('character', '关键角色构造'),
+          newNovelRosterBlock()),
+        element('div', {class: 'new-novel-create-bar'},
+          actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
+          !newNovelRoster || newNovelRosterBusy ? muted('正在根据角色模板与关键势力生成角色。')
+            : !newNovelProtagonistName ? muted('先从右侧角色卡中点选一个主角，再进入大纲构造。') : null,
+          button('下一步：大纲构造', () => newNovelGoStage(4), 'primary',
+            !newNovelCharacterStageReady())));
+    }
+    if (newNovelStage === 4) {
+      const worldName = newNovelSelectedTemplateSnapshots('world')[0]?.name || '未选择';
+      return stack(
+        newNovelStageBar(4, '大纲构造', actions(
+          element('span', {class: 'muted', title: '世界观模板在关键势力构造阶段选择'}, `世界观：${worldName}`),
           newNovelTemplateCompactPicker('plot', '完整剧情'))),
         element('div', {class: 'new-novel-two'},
           newNovelField('大纲策略', outlineMode),
@@ -11532,8 +11903,10 @@ function newNovelView() {
           newNovelChatBlock('world', '世界观与完整大纲'),
           newNovelOutlineFlowBlock()),
         element('div', {class: 'new-novel-create-bar'},
-          actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
-          !newNovelOutlineTemplatesReady() ? muted('先选择 1 个世界观模板和至少 1 个完整剧情模板。')
+          actions(button('上一步', () => newNovelGoStage(3), 'secondary')),
+          !newNovelOutlineTemplatesReady() ? muted(newNovelWorldTemplateReady()
+            ? '请先在阶段顶部选择至少 1 个完整剧情模板。'
+            : '请先在关键势力构造阶段选择 1 个世界观模板，并在阶段顶部选择至少 1 个完整剧情模板。')
             : (!newNovelOutlineFlow ? muted('流程图会随角色、模板与对话更新；完整大纲生成后即可创建作品。') : null),
           button('创建并进入世界观向导', createNovelFromWorkbench, 'primary',
             !newNovelOutlineFlow || newNovelOutlineBusy || !newNovelOutlineTemplatesReady())));
@@ -11544,16 +11917,19 @@ function newNovelView() {
   const stageDone = id => newNovelStageDone(id, basicDone);
 
   const left = panel('阶段进度', element('div', {class: 'new-novel-scroll'}, stack(
-    muted('按顺序完成三个阶段；模板可以留空，确认对话后再继续。'),
+    muted('按顺序完成四个阶段；势力与角色模板可以留空，关键势力检查通过后才能构造角色。'),
     element('div', {class: 'new-novel-stages'}, ...NEW_NOVEL_STAGES.map(([id, title, desc]) => {
       const done = stageDone(id);
       return element('button', {type: 'button', class: `new-novel-stage-row${id === newNovelStage ? ' current' : ''}${done ? ' done' : ''}`,
-        click: () => { newNovelStage = id; render(); }},
+        click: () => {
+          if (id < newNovelStage) { newNovelStage = id; render(); }
+          else newNovelGoStage(id);
+        }},
         element('span', {class: 'new-novel-stage-no'}, done ? '✓' : String(id)),
         element('span', {}, element('strong', {}, title), muted(desc)));
     })) ,
     element('div', {class: 'new-novel-progress-mini'},
-      muted(`已完成 ${NEW_NOVEL_STAGES.filter(([id]) => stageDone(id)).length} / 3`))
+      muted(`已完成 ${NEW_NOVEL_STAGES.filter(([id]) => stageDone(id)).length} / 4`))
   )));
 
   const stage = stageWorkspace();
@@ -11562,7 +11938,7 @@ function newNovelView() {
   const center = panel('工作空间', element('div', {class: 'new-novel-center'},
     element('div', {class: 'new-novel-scroll'}, stack(
       newNovelStage !== 1 ? null : element('div', {class: 'new-novel-stage-title'},
-        element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 3`),
+        element('p', {class: 'eyebrow'}, `阶段 ${newNovelStage} / 4`),
         element('h3', {}, NEW_NOVEL_STAGES.find(([id]) => id === newNovelStage)?.[1])),
       stage)),
     stageFooter));
@@ -11578,7 +11954,7 @@ function newNovelView() {
         element('span', {class: 'new-novel-done-arrow'}, '›'))))
   )));
 
-  const chatStage = [2, 3].includes(newNovelStage);
+  const chatStage = [2, 3, 4].includes(newNovelStage);
   return element('div', {class: `new-novel-page${chatStage ? ' chat-stage' : ''}`},
     element('div', {class: 'new-novel-page-head'},
       element('div', {}, element('p', {class: 'eyebrow'}, '新建小说'), element('h2', {}, '先定基础，再进工作台'),
@@ -11641,6 +12017,7 @@ async function createNovelFromWorkbench() {
       },
       stage_constructs: {
         world: stageSummary('world'),
+        faction: stageSummary('faction'),
         character: stageSummary('character'),
         plot: stageSummary('plot') || stageSummary('world'),
         outline_mode: newNovelDraft.outlineMode,
@@ -11668,7 +12045,7 @@ async function createNovelFromWorkbench() {
 function newNovelDraftPayload() {
   const chats = {};
   const summaries = {};
-  for (const kind of ['world', 'character', 'plot']) {
+  for (const kind of ['world', 'faction', 'character', 'plot']) {
     chats[kind] = newNovelChat[kind].map(({role, content}) => ({role, content}));
     const summary = newNovelStageSummaries[kind];
     summaries[kind] = summary ? {
@@ -11692,8 +12069,8 @@ function newNovelDraftPayload() {
       character_mode: newNovelDraft.characterMode || 'auto',
     },
     stage: newNovelStage,
-    flow_version: 3,
-    completed_stages: [...newNovelCompleted].filter(id => id >= 1 && id <= 3).sort((a, b) => a - b),
+    flow_version: 4,
+    completed_stages: [...newNovelCompleted].filter(id => id >= 1 && id <= 4).sort((a, b) => a - b),
     selected: {
       world_ids: [...newNovelSelected.world].map(Number).filter(Number.isFinite),
       character_ids: [...newNovelSelected.character].map(Number).filter(Number.isFinite),
@@ -11703,6 +12080,8 @@ function newNovelDraftPayload() {
     chats,
     summaries,
     chat_input: newNovelChatDraft,
+    faction_roster: newNovelFactionRoster,
+    faction_audit: newNovelFactionAudit,
     character_roster: newNovelRoster,
     outline_flow: newNovelOutlineFlow,
     protagonist_name: newNovelProtagonistName,
@@ -11735,11 +12114,12 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelCompleted.clear();
   for (const id of payload.completed_stages || []) {
     const stage = Number(id);
-    const normalized = normalizeNewNovelStage(stage, flowVersion);
-    if (Number.isInteger(stage) && normalized >= 1 && normalized <= 3) newNovelCompleted.add(normalized);
+    if (!Number.isInteger(stage)) continue;
+    const normalized = normalizeNewNovelCompletedStage(stage, flowVersion);
+    if (normalized && normalized >= 1 && normalized <= 4) newNovelCompleted.add(normalized);
   }
   const selected = payload.selected || {};
-  for (const kind of ['world', 'character', 'plot']) {
+  for (const kind of ['world', 'faction', 'character', 'plot']) {
     newNovelSelected[kind] = new Set((selected[`${kind}_ids`] || []).map(String));
     const turns = (payload.chats || {})[kind];
     newNovelChat[kind] = Array.isArray(turns) ? turns.filter(turn =>
@@ -11761,8 +12141,35 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelChatBusy = false;
   newNovelSummaryBusy = false;
   newNovelChatToken += 1;
-  newNovelRoster = payload.character_roster && Array.isArray(payload.character_roster.characters)
+  const storedFactionRoster = payload.faction_roster && Array.isArray(payload.faction_roster.factions)
+    ? payload.faction_roster : null;
+  const storedCharacterRoster = payload.character_roster && Array.isArray(payload.character_roster.characters)
     ? payload.character_roster : null;
+  if (storedFactionRoster) {
+    newNovelFactionRoster = storedFactionRoster;
+  } else if (storedCharacterRoster && Array.isArray(storedCharacterRoster.factions)
+      && storedCharacterRoster.factions.length) {
+    newNovelFactionRoster = {
+      factions: storedCharacterRoster.factions,
+      summary: storedCharacterRoster.summary || '',
+      key_points: Array.isArray(storedCharacterRoster.key_points) ? storedCharacterRoster.key_points : [],
+    };
+  } else {
+    newNovelFactionRoster = null;
+  }
+  newNovelFactionAudit = payload.faction_audit && Array.isArray(payload.faction_audit.findings)
+    ? payload.faction_audit : null;
+  if (newNovelFactionRoster && !newNovelStageSummaries.faction) {
+    newNovelStageSummaries.faction = {
+      summary: newNovelFactionRoster.summary || '',
+      key_points: Array.isArray(newNovelFactionRoster.key_points) ? [...newNovelFactionRoster.key_points] : [],
+    };
+  }
+  newNovelRoster = storedCharacterRoster ? {
+    characters: storedCharacterRoster.characters,
+    summary: storedCharacterRoster.summary || '',
+    key_points: Array.isArray(storedCharacterRoster.key_points) ? storedCharacterRoster.key_points : [],
+  } : null;
   newNovelOutlineFlow = payload.outline_flow && Array.isArray(payload.outline_flow.volumes)
     ? payload.outline_flow : null;
   newNovelProtagonistName = newNovelRoster && typeof payload.protagonist_name === 'string'
@@ -11778,6 +12185,12 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelOutlineError = '';
   newNovelRosterToken += 1;
   newNovelOutlineToken += 1;
+  newNovelFactionBusy = false;
+  newNovelFactionAuditBusy = false;
+  newNovelFactionError = '';
+  newNovelFactionAuditError = '';
+  newNovelFactionToken += 1;
+  newNovelFactionAuditToken += 1;
   newNovelLoading = false;
   newNovelSaveBusy = false;
 }
@@ -11812,7 +12225,7 @@ async function saveNewNovelDraft(silent = false) {
     newNovelDraftId = result.item.id;
     const stateLabel = $('new-novel-draft-state');
     if (stateLabel) stateLabel.textContent = `草稿已保存（#${newNovelDraftId}）`;
-    if (manual) notify(`草稿已保存（阶段 ${newNovelStage} / 3），可在「草稿箱」续接。`, '', 3000);
+    if (manual) notify(`草稿已保存（阶段 ${newNovelStage} / 4），可在「草稿箱」续接。`, '', 3000);
   } catch (error) {
     notify(`草稿保存失败：${error.message}`, 'error');
   } finally {
@@ -11860,7 +12273,7 @@ async function openNovelDraftBox() {
     list.replaceChildren(...items.map(item => element('div', {class: 'novel-draft-row'},
       element('div', {class: 'novel-draft-copy'},
         element('strong', {}, item.title || '未命名草稿'),
-        muted(`阶段 ${normalizeNewNovelStage(item.stage, item.flow_version)} / 3 · ${novelDraftStageLabel(normalizeNewNovelStage(item.stage, item.flow_version))} · 更新于 ${new Date(item.updated_at).toLocaleString()}`)),
+        muted(`阶段 ${normalizeNewNovelStage(item.stage, item.flow_version)} / 4 · ${novelDraftStageLabel(normalizeNewNovelStage(item.stage, item.flow_version))} · 更新于 ${new Date(item.updated_at).toLocaleString()}`)),
       actions(
         button('继续编辑', () => closeActionThen(() => void resumeNewNovelDraft(item.id)), 'primary'),
         button('删除', () => void remove(item.id), 'secondary', Boolean(deleting))))));

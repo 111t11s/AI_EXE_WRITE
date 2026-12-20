@@ -548,6 +548,12 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 - 立场按行为判定，不以“是否有感情”给邪恶减档；旧数据或未设置显示“未标注”。势力模板对话/保存/检索、世界蓝图势力生成、分卷势力需求与设计、创作工作台势力草稿（生成/编辑/候选/定稿同步）、新建小说阶段 2 关键势力、正文新势力发现与审核、一致性上下文全部接入这两个字段；前端模板卡片/详情、势力树、新建势力表单、工作台势力卡片/编辑表单、新小说势力卡片均展示或可选择。
 - 验证：`pytest tests/test_faction_alignment.py -q` 5 passed；相关存量 `tests/test_faction_templates.py tests/test_template_links.py tests/test_outline_plan.py tests/test_world_blueprint_split.py` 37 passed、`tests/test_creation_plans.py tests/test_outline_plan_api.py tests/test_entity_reviews.py` 51 passed。真实 Edge（非 headless、最大化，1528×694）验证势力模板详情显示立场/行事方式、新建势力弹窗下拉可选、势力树显示三档立场、创作工作台势力草稿显示并可编辑；无横向溢出/滚动条。截图 `.tmp-pw/faction-template-detail.png`、`.tmp-pw/faction-tree.png`、`.tmp-pw/faction-create-dialog.png`、`.tmp-pw/faction-workshop-edit.png`。版本串 `faction-alignment-20261220`。
 
+新建小说四阶段拆分与势力体系检查：
+- 新建小说改为四阶段：作品基础 → 关键势力构造 → 关键角色构造 → 大纲构造；`flow_version` 升为 4，世界观模板选择前移到阶段 2，草稿新增 `faction_roster`/`faction_audit`/`chats.faction`/`summaries.faction`；旧 `flow_version=3` 草稿续接时拆分旧势力/角色并映射到新阶段（旧势力需重新检查后才能构造角色）。
+- 新增 `POST /api/v1/novel-assistant/faction-roster`（只生成关键势力，含立场/行事方式/力量梯队/基础力量/特殊力量/特殊力量限制等）与 `POST /api/v1/novel-assistant/faction-audit`（基础力量一致性、特殊力量合理性、行为与阵营合理性检查，返回 verdict/findings/evidence/limitations/factions_hash；确定性预检 + 逐字引文校验，存在未解决 fix 时前端禁用进入角色构造，支持编辑相关势力后重新检查）。
+- `POST /api/v1/novel-assistant/character-roster` 支持 `roster_mode=characters_only`：只生成角色，势力只能来自已构造清单或“散人”，非法归属返回 502；不带该参数的旧客户端仍走原有合并生成兼容分支。`stage_constructs` 新增 `faction` 摘要。
+验证：`pytest tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py tests/test_faction_alignment.py -q` 55 passed。真实 Edge（非 headless、最大化，1528×694）走真实新建小说四阶段界面（AI 返回以路由拦截返回固定 JSON）：阶段 2 自动生成 2 个势力并检查，首次返回必须修正项时「下一步：关键角色构造」禁用，编辑相关势力后第二次检查通过并启用；阶段 3 只生成角色（请求 `roster_mode=characters_only`、携带已构造势力）并可设为主角；阶段 4 只选完整剧情模板并生成流程图；各阶段无横向溢出/滚动条。截图 `.tmp-pw/new-novel-split-audit.png`、`.tmp-pw/new-novel-split-audit-passed.png`、`.tmp-pw/new-novel-split-characters.png`、`.tmp-pw/new-novel-split-outline.png`。版本串 `new-novel-split-20261220`。
+
 账号主模型设置：
 - `app_account` 新增 `default_model` 列（账号主模型配置 ID，NULL 表示跟随系统默认）；迁移脚本 `python -m db.migrate_account_default_model` / `deployment/account-default-model.sql` 可重复执行。
 - `GET /api/v1/models` 返回 `items`、`default`（账号有效默认）、`system_default`、`account_default`；新增 `PUT /api/v1/models/default`（`{"model": id|null}`）设置或清除当前账号主模型，非法/未配置模型返回 422。

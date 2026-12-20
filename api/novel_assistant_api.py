@@ -19,7 +19,7 @@ from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.novel_schemas import ProjectCreate
 from api.writing_schemas import (CreationPlanReceipt, CreationStageConstructs, CreationTemplateRefs,
-                                 OutlineTheme)
+                                 CreationRosterFaction, OutlineTheme)
 from agents.outline_skills import OutlineSkillError, outline_skill_selection
 from db import novel_creation_drafts as draft_db
 
@@ -81,9 +81,8 @@ class StageChatMessage(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
 
 
-class StageChatRequest(BaseModel):
+class NovelWorkRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    stage: Literal["world", "character", "plot"]
     title: str = Field(default="", max_length=160)
     genre: str = Field(default="", max_length=200)
     styles: str = Field(default="", max_length=200)
@@ -106,8 +105,17 @@ class StageChatRequest(BaseModel):
     factions: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
     start: str = Field(default="", max_length=2000)
     end: str = Field(default="", max_length=2000)
-    messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
     model: str | None = Field(default=None, max_length=40)
+
+
+class StageChatRequest(NovelWorkRequest):
+    stage: Literal["world", "character", "plot", "faction"]
+    messages: list[StageChatMessage] = Field(min_length=1, max_length=24)
+    roster_mode: Literal["combined", "characters_only"] = "combined"
+
+
+class FactionAuditRequest(NovelWorkRequest):
+    factions: list[CreationRosterFaction] = Field(min_length=1, max_length=12)
 
 
 class NovelDraftFields(BaseModel):
@@ -151,6 +159,7 @@ class NovelDraftSummary(BaseModel):
 class NovelDraftChats(BaseModel):
     model_config = ConfigDict(extra="forbid")
     world: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
+    faction: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
     character: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
     plot: list[NovelDraftChatTurn] = Field(default_factory=list, max_length=200)
 
@@ -158,6 +167,7 @@ class NovelDraftChats(BaseModel):
 class NovelDraftSummaries(BaseModel):
     model_config = ConfigDict(extra="forbid")
     world: NovelDraftSummary | None = None
+    faction: NovelDraftSummary | None = None
     character: NovelDraftSummary | None = None
     plot: NovelDraftSummary | None = None
 
@@ -166,7 +176,7 @@ class NovelDraftPayload(BaseModel):
     """保存新建小说任意阶段的完整草稿：表单、当前阶段、完成标记、模板选择、对话与阶段构造。"""
 
     model_config = ConfigDict(extra="forbid")
-    flow_version: int = Field(default=1, ge=1, le=3)
+    flow_version: int = Field(default=1, ge=1, le=4)
     draft: NovelDraftFields = Field(default_factory=NovelDraftFields)
     stage: int = Field(default=1, ge=1, le=5)
     completed_stages: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
@@ -174,6 +184,8 @@ class NovelDraftPayload(BaseModel):
     chats: NovelDraftChats = Field(default_factory=NovelDraftChats)
     summaries: NovelDraftSummaries = Field(default_factory=NovelDraftSummaries)
     chat_input: str = Field(default="", max_length=2000)
+    faction_roster: dict[str, Any] | None = None
+    faction_audit: dict[str, Any] | None = None
     character_roster: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
     protagonist_name: str = Field(default="", max_length=80)
@@ -181,10 +193,11 @@ class NovelDraftPayload(BaseModel):
     outline_end: str = Field(default="", max_length=2000)
 
 
-STAGE_LABELS = {"world": "世界观与大纲构造", "character": "角色生成", "plot": "剧情拆分"}
+STAGE_LABELS = {"world": "世界观与大纲构造", "faction": "关键势力构造",
+                "character": "关键角色构造", "plot": "剧情拆分"}
 
 
-def _stage_context(request: StageChatRequest, label: str) -> dict:
+def _stage_context(request: NovelWorkRequest, label: str) -> dict:
     return {
         "stage": label,
         "title": request.title,
@@ -210,7 +223,7 @@ def _stage_context(request: StageChatRequest, label: str) -> dict:
         "factions": request.factions,
         "start": request.start,
         "end": request.end,
-        "messages": [message.model_dump() for message in request.messages],
+        "messages": [message.model_dump() for message in getattr(request, "messages", [])],
     }
 
 
@@ -236,11 +249,68 @@ async def stage_summary(request: StageChatRequest, user: CurrentAccount):
     return {"summary": result.summary, "key_points": result.key_points}
 
 
+@router.post("/faction-roster", summary="根据世界观与势力模板生成关键势力")
+async def faction_roster(request: StageChatRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    if len(request.selected_names) != 1 or len(request.selected_templates) != 1:
+        raise HTTPException(422, "关键势力构造需要且只能选择一个世界观模板")
+    if len(request.faction_names) > 12:
+        raise HTTPException(422, "势力模板最多选择 12 个，请减少模板后重试")
+    count = len(request.faction_names) if request.faction_names else 4
+    if count > 12:
+        raise HTTPException(422, "关键势力最多 12 个，请减少势力模板后重试")
+    context = _stage_context(request, "关键势力构造")
+    context["faction_count"] = count
+    result = await generate(agents.CREATION_FACTION_ROSTER, context, WritingInput(model=request.model))
+    return result.model_dump(mode="json")
+
+
+@router.post("/faction-audit", summary="检查关键势力的基础力量、特殊力量与阵营行为一致性")
+async def faction_audit(request: FactionAuditRequest, user: CurrentAccount):
+    from api.faction_audit import validate_faction_audit
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    factions = request.factions
+    context = _stage_context(request, "势力体系检查")
+    context["factions"] = [faction.model_dump(mode="json") for faction in factions]
+    context["faction_names"] = [faction.name.strip() for faction in factions]
+    result = await generate(agents.CREATION_FACTION_AUDIT, context, WritingInput(model=request.model))
+    return validate_faction_audit(result, request.model_dump(mode="json"), factions)
+
+
 @router.post("/character-roster", summary="根据角色模板生成角色图鉴")
 async def character_roster(request: StageChatRequest, user: CurrentAccount):
     from api.novel_writing_api import generate
     from api.writing_schemas import WritingInput
     from agents import writing_agents as agents
+
+    if request.roster_mode == "characters_only":
+        try:
+            factions = [CreationRosterFaction.model_validate(item) for item in request.factions]
+        except ValidationError:
+            raise HTTPException(422, "关键势力数据不完整，请先完成关键势力构造") from None
+        if not factions:
+            raise HTTPException(422, "请先在关键势力构造阶段完成关键势力并检查通过")
+        count = len(request.selected_names) if request.selected_names else 16
+        if count > 30:
+            raise HTTPException(422, "角色模板最多选择 30 个，请减少模板后重试")
+        allowed = {faction.name.strip() for faction in factions}
+        context = _stage_context(request, "关键角色构造")
+        context["count"] = count
+        context["factions"] = [faction.model_dump(mode="json") for faction in factions]
+        context["faction_names"] = sorted(allowed)
+        result = await generate(agents.CREATION_CHARACTER_ROSTER_FROM_FACTIONS, context,
+                                WritingInput(model=request.model))
+        for item in result.characters:
+            faction = (item.faction or "").strip()
+            if faction and faction != "散人" and faction not in allowed:
+                raise HTTPException(502, f"模型返回了未在关键势力清单中的势力归属「{faction}」，请重试生成")
+        return result.model_dump(mode="json")
 
     count = len(request.selected_names) if request.selected_names else 16
     if count > 30:
@@ -261,7 +331,7 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
     from agents import writing_agents as agents
 
     if not request.protagonist:
-        raise HTTPException(422, "请先在角色生成阶段选择主角")
+        raise HTTPException(422, "请先在关键角色构造阶段选择主角")
     if not request.characters:
         raise HTTPException(422, "请先生成角色图鉴")
     if len(request.selected_names) != 1:

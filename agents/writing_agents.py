@@ -25,7 +25,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList)
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
+    CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -447,6 +448,81 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "输出 CreationCharacterRoster JSON。",
     CreationCharacterRoster, (),
     )
+
+CREATION_FACTION_ROSTER = WritingRole(
+    "新建小说·关键势力构造",
+    "用户正在新建小说，处在关键势力构造阶段。context 中的 title、genre、styles、tags、audience、"
+    "perspective、words、ratio、requirements、outline_mode、outline_notes 是作品基础；"
+    "context.selected_names 是唯一选择的世界观模板名，context.selected_templates 是该世界观模板的完整可见内容；"
+    "context.faction_names 是用户选择的势力模板名，context.faction_templates 是这些势力模板的可见内容；"
+    "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
+    "必须依据世界观模板的规则、力量体系、代价、禁区与地理来设计势力。"
+    "如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写对应模板名；"
+    "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
+    "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
+    "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
+    "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
+    "所有势力必须使用同一套可比较的尺度；base_power 写基础力量来源与规模（人数、军队、常规战力、地盘、资源、财富、情报等），"
+    "必须与 power_rank 相称，不能出现地位高但基础力量明显不匹配且无解释的情况。"
+    "special_power 写该势力的特殊力量或底牌（禁术、血脉、神器、阵法、契约、外援等），"
+    "必须能从世界观模板的规则/代价/资源/历史得到解释；"
+    "special_limit 写这种特殊力量的代价、使用条件、限制或反制方式；"
+    "确实没有特殊力量时 special_power 和 special_limit 都写“无”。"
+    "特殊力量不能强到无条件解决全书核心矛盾，也不能与其他势力的独占设定冲突。"
+    "各势力的立场与行事方式要形成差异和牵制，关系与目标要能产生实际冲突。"
+    + FACTION_ALIGNMENT_GUIDE +
+    "不要写角色姓名、大纲、章节或提问。summary 概括关键势力的力量格局与主要矛盾，key_points 写 4—8 条。"
+    "输出 CreationFactionRoster JSON。",
+    CreationFactionRoster, (),
+)
+
+CREATION_FACTION_AUDIT = WritingRole(
+    "新建小说·势力体系审核",
+    "你是小说势力体系审核员。请审查 context.factions 中的全部关键势力，"
+    "对照 context.selected_templates（已选世界观模板）、context.title/genre/styles/requirements/outline_notes 等作品基础，"
+    "以及每个势力的 alignment/behavior/power_rank/base_power/special_power/special_limit/goal/resources/conflict/relation。"
+    "只检查以下三类问题：\n"
+    "1. basic_power 基础力量一致性：各势力力量梯队与基础力量是否相称、同一尺度下是否有无解释的越级碾压、"
+    "资源/地盘/常规战力/人数是否互相矛盾、是否违背世界观规则；\n"
+    "2. special_power 特殊力量合理性：特殊力量的来源是否能由世界观规则/资源/历史解释，"
+    "是否有明确代价、使用条件、限制或反制，强度是否与势力体量匹配，是否与其他势力的独占设定冲突，"
+    "或强到可以直接终结全书核心矛盾；\n"
+    "3. alignment_behavior 行为与阵营合理性：alignment/behavior 是否与 goal、history、resources、conflict、relation 等实际行为一致，"
+    "盟友/敌人关系是否与立场明显矛盾。"
+    "判定要求：只有明确矛盾、违背硬性设定或明显无解释失衡时才用 severity=\"fix\"；"
+    "设定单薄、缺少解释、存在风险但仍可自圆其说时用 \"advise\"；不要为凑数报问题，不要评论文笔。"
+    "不要用“是否有感情”给邪恶减档：" + FACTION_ALIGNMENT_GUIDE +
+    "每条问题必须写 category（basic_power/special_power/alignment_behavior）、severity（fix/advise）、title、detail、"
+    "factions（涉及势力名，必须来自 context.factions）、evidence、suggestion。"
+    "evidence 的 source 写势力名、field 写该势力字段名（name/template_source/alignment/behavior/power_rank/base_power/"
+    "special_power/special_limit/goal/resources/conflict/relation）、quote 逐字摘抄该字段原文；"
+    "引用世界观规则时 source 写“世界观模板”，field 写世界观模板字段名，quote 逐字摘抄模板内容；"
+    "引用作品基础时 source 写“作品基础”，field 写作品基础字段名，quote 逐字摘抄。"
+    "禁止编造势力、字段或原文；无法引用原文的问题不要输出。没有问题就返回空 findings，并在 summary 中说明已通过。"
+    "输出 CreationFactionAudit JSON。",
+    CreationFactionAudit, (),
+)
+
+CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
+    "新建小说·关键角色构造",
+    "用户正在新建小说，处在关键角色构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
+    "words、ratio、requirements、outline_mode、outline_notes 是作品基础；context.selected_names 是用户选择的角色模板名，"
+    "context.selected_templates 是这些模板的可见内容；context.count 是本次必须生成的角色数量；"
+    "context.factions 是已经检查通过的关键势力列表（含 alignment/behavior/power_rank/base_power/special_power/special_limit/目标等），"
+    "context.faction_names 是这些关键势力的名称；context.messages 是用户与助手的对话。"
+    "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
+    "角色只能属于 context.faction_names 中的已有势力，或写“散人”；不得新建、改名或虚构势力。"
+    "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
+    "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、冲突与弧线。"
+    "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
+    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
+    "traits（2—5 个）、faction（只能是 context.faction_names 中的势力名或“散人”）；尽量让角色分布在多个势力中，"
+    "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
+    "所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
+    "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
+    "输出 CreationCharacterOnlyRoster JSON。",
+    CreationCharacterOnlyRoster, (),
+)
 
 CREATION_OUTLINE_FLOW = WritingRole(
     "新建小说·大纲流程图",

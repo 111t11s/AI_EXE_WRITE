@@ -1183,6 +1183,7 @@ class CreationStageConstructs(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     world: CreationStageSummary | None = None
+    faction: CreationStageSummary | None = None
     character: CreationStageSummary | None = None
     plot: CreationStageSummary | None = None
     outline_mode: Literal["guided", "free", "strict"] = "guided"
@@ -1333,6 +1334,10 @@ class CreationRosterFaction(Generated):
     template_source: str = Field(default="", max_length=160)
     alignment: FactionAlignment = ""
     behavior: FactionBehavior = ""
+    power_rank: str = Field(default="", max_length=80)
+    base_power: str = Field(default="", max_length=800)
+    special_power: str = Field(default="", max_length=800)
+    special_limit: str = Field(default="", max_length=800)
     goal: str = Field(default="", max_length=500)
     resources: str = Field(default="", max_length=500)
     conflict: str = Field(default="", max_length=500)
@@ -1344,6 +1349,51 @@ class CreationCharacterRoster(Generated):
     factions: list[CreationRosterFaction] = Field(default_factory=list, max_length=12)
     summary: str = Field(default="", max_length=2000)
     key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CreationFactionRoster(Generated):
+    """关键势力构造阶段：只生成势力，供后续角色构造引用。"""
+
+    factions: list[CreationRosterFaction] = Field(min_length=1, max_length=12)
+    summary: str = Field(default="", max_length=2000)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CreationCharacterOnlyRoster(Generated):
+    """关键角色构造阶段：只生成角色，势力必须来自已构造的关键势力。"""
+
+    characters: list[CreationRosterCharacter] = Field(min_length=1, max_length=30)
+    summary: str = Field(default="", max_length=2000)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CreationFactionAuditEvidence(Generated):
+    source: str = Field(min_length=1, max_length=80)
+    field: str = Field(min_length=1, max_length=80)
+    quote: str = Field(min_length=1, max_length=1000)
+
+
+class CreationFactionAuditFinding(Generated):
+    category: Literal["basic_power", "special_power", "alignment_behavior"]
+    severity: Literal["fix", "advise"]
+    title: str = Field(min_length=2, max_length=200)
+    detail: str = Field(min_length=2, max_length=1500)
+    factions: list[str] = Field(default_factory=list, max_length=12)
+    evidence: list[CreationFactionAuditEvidence] = Field(min_length=1, max_length=6)
+    suggestion: str = Field(default="", max_length=1000)
+
+
+class CreationFactionAudit(Generated):
+    summary: str = Field(min_length=2, max_length=2000)
+    findings: list[CreationFactionAuditFinding] = Field(default_factory=list, max_length=40)
+
+
+class CreationFactionAuditReceipt(Generated):
+    verdict: Literal["pass", "needs_revision"]
+    summary: str
+    findings: list[CreationFactionAuditFinding] = Field(default_factory=list, max_length=60)
+    limitations: list[str] = Field(default_factory=list, max_length=20)
+    factions_hash: str = ""
 
 
 class CreationFlowCharacterPath(Generated):

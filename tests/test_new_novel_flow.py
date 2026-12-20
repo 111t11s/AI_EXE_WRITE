@@ -39,6 +39,10 @@ def test_wizard_create_persists_constructs_and_deletes_draft(novel):
                     "summary": world_summary,
                     "key_points": ["涨潮才能修行", "航行会失去记忆", "归墟眼禁止运功"],
                 },
+                "faction": {
+                    "summary": "灯楼与守灯司围绕灯税与旧约互相牵制。",
+                    "key_points": ["灯楼掌握旧约", "守灯司收取灯税"],
+                },
                 "character": {
                     "summary": "双主角立场相反，一个记得旧事，一个被剪裁记忆。",
                     "key_points": ["男主负责追查", "女主负责执行"],
@@ -64,6 +68,8 @@ def test_wizard_create_persists_constructs_and_deletes_draft(novel):
     assert plan["project_id"] == project_id
     assert plan["stage_constructs"] == {
         "world": {"summary": world_summary, "key_points": ["涨潮才能修行", "航行会失去记忆", "归墟眼禁止运功"]},
+        "faction": {"summary": "灯楼与守灯司围绕灯税与旧约互相牵制。",
+                    "key_points": ["灯楼掌握旧约", "守灯司收取灯税"]},
         "character": {"summary": "双主角立场相反，一个记得旧事，一个被剪裁记忆。",
                       "key_points": ["男主负责追查", "女主负责执行"]},
         "plot": {"summary": "每卷用一次不可逆代价升级冲突。",
