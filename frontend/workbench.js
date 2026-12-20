@@ -8,8 +8,6 @@ const statusNames = {planning: '规划中', writing: '写作中', completed: '�
   approved: '已确认', active: '使用中', archived: '已归档'};
 const labels = {genre: '小说类型', setting: '时代与背景', power_system: '力量体系', cheat: '金手指',
   protagonist: '主角设定', goal: '主角目标', tone: '故事基调', length: '篇幅规划'};
-const modelStorageKey = 'aitxt.currentModel';
-const savedModelChoice = () => { try { return localStorage.getItem(modelStorageKey) || ''; } catch { return ''; } };
 const thinkingStorageKey = 'aitxt.thinking';
 // 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
 const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
@@ -97,6 +95,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true, humanizePage: 1,
   lastTask: null,
   preferences: null, healthSnapshots: [], healthDiff: null,
+  modelOptions: [], modelChoice: '', modelSystemDefault: '',
   busy: false, screen: 'project', reviews: new Map()});
 const state = initialState();
 let account = null;
@@ -2182,7 +2181,7 @@ async function resumeWorldbuilding(jobId) {
     stopProgress();
     if (saved.model) {
       state.modelChoice = saved.model;
-      try { localStorage.setItem(modelStorageKey, saved.model); } catch { /* optional */ }
+      syncModelPicker();
     }
     if (saved.world_template) {
       openWorldTemplateDialog(saved.world_template);
@@ -8319,7 +8318,9 @@ const volumeThemeField = {name: 'volume_theme', label: '本卷大纲主题', typ
 const plotProgressionField = {name: 'plot_progression', label: '剧情进展规划', type: 'textarea', required: true,
   maxlength: 4000, rows: 4, placeholder: '例如：前半卷追查旧票，中段进入拍卖会，卷末夺回线索但暴露身份；每阶段写明目标、阻碍和结果'};
 const numberField = (name, label, value, min, max) => ({name, label, value, min, max, type: 'number', required: true});
-const modelChoices = () => state.modelOptions.map(item => ({value: item.id, label: item.model}));
+const modelChoices = () => state.modelOptions.length
+  ? [{value: '', label: '系统默认'}, ...state.modelOptions.map(item => ({value: item.id, label: item.model}))]
+  : [];
 
 const knowledgeCategoryLabels = {worldbuilding: '世界观构造', outline: '大纲', prose: '正文'};
 
@@ -9637,15 +9638,13 @@ async function loadModels() {
   try {
     const result = await api('/models');
     state.modelOptions = result.items || [];
-    const validIds = state.modelOptions.map(item => item.id);
-    if (!validIds.includes(state.modelChoice)) state.modelChoice = result.default || validIds[0] || '';
-    try {
-      if (state.modelChoice) localStorage.setItem(modelStorageKey, state.modelChoice);
-      else localStorage.removeItem(modelStorageKey);
-    } catch { /* Private browsing may deny storage; the current-page choice still works. */ }
+    state.modelSystemDefault = result.system_default || result.default || '';
+    state.modelChoice = result.account_default || '';
   } catch {
     // 读取失败时按单模型处理，生成入口保持原样。
     state.modelOptions = [];
+    state.modelSystemDefault = '';
+    state.modelChoice = '';
   }
   syncModelPicker();
 }
@@ -9657,9 +9656,11 @@ function syncModelPicker() {
   control.hidden = choices.length === 0;
   const values = choices.map(choice => choice.value);
   select.replaceChildren(...choices.map(choice => element('option', {value: choice.value}, choice.label)));
-  if (!values.includes(state.modelChoice)) state.modelChoice = values[0] || '';
+  if (!values.includes(state.modelChoice)) state.modelChoice = '';
   select.value = state.modelChoice;
-  select.disabled = choices.length < 2;
+  select.disabled = state.modelOptions.length < 2;
+  const systemLabel = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
+  select.title = systemLabel ? `账号主模型：选择“系统默认”时跟随系统（${systemLabel}）` : '账号主模型';
   const thinking = $('thinking-toggle');
   if (thinking) thinking.checked = state.thinking;
 }
@@ -11980,9 +11981,27 @@ $('world-template-modes').querySelectorAll('button').forEach(button => {
 });
 $('world-template-analyze').onclick = analyzeWorldTemplateText;
 $('save-world-template').onclick = saveWorldTemplate;
-$('current-model').addEventListener('change', event => {
-  state.modelChoice = event.target.value;
-  try { localStorage.setItem(modelStorageKey, state.modelChoice); } catch { /* Storage is optional. */ }
+$('current-model').addEventListener('change', async event => {
+  const select = event.target;
+  const previous = state.modelChoice;
+  const value = select.value || '';
+  select.disabled = true;
+  try {
+    const result = await api('/models/default', {method: 'PUT', data: {model: value || null}});
+    state.modelOptions = result.items || state.modelOptions;
+    state.modelSystemDefault = result.system_default || state.modelSystemDefault;
+    state.modelChoice = result.account_default || '';
+    syncModelPicker();
+    const chosen = state.modelChoice
+      ? (state.modelOptions.find(item => item.id === state.modelChoice)?.model || state.modelChoice) : '';
+    const system = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
+    notify(state.modelChoice ? `已将 ${chosen} 设为账号主模型。`
+      : (system ? `已改为跟随系统默认模型（${system}）。` : '已改为跟随系统默认模型。'));
+  } catch (error) {
+    state.modelChoice = previous;
+    syncModelPicker();
+    notify(`保存账号主模型失败：${error.message}`, 'error');
+  }
 });
 $('thinking-toggle').checked = state.thinking;
 $('thinking-toggle').addEventListener('change', event => {

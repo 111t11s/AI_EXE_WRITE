@@ -1,4 +1,4 @@
-﻿"""Username/password login and persistent, revocable bearer sessions."""
+"""Username/password login and persistent, revocable bearer sessions."""
 
 import secrets
 from datetime import timedelta
@@ -14,6 +14,7 @@ from api import account_preferences as preferences_db
 from api.database import Database, transaction
 from core.config import get_settings
 from core.identity import AUTH_TOKEN
+from core.models import ACCOUNT_DEFAULT_MODEL
 from db.accounts import account, auth_session, hash_password, replace_password, token_hash, utcnow, verify_password
 
 
@@ -27,6 +28,7 @@ class Account(BaseModel):
     username: str
     display_name: str
     is_admin: bool = False
+    default_model: str | None = None
 
 
 class Credentials(BaseModel):
@@ -72,7 +74,8 @@ BearerToken = Annotated[str, Depends(require_token)]
 
 def authenticate(engine, token):
     with transaction(engine) as connection:
-        row = connection.execute(select(account.c.id, account.c.username, account.c.display_name, account.c.is_admin).select_from(
+        row = connection.execute(select(account.c.id, account.c.username, account.c.display_name, account.c.is_admin,
+                                        account.c.default_model).select_from(
             account.join(auth_session, account.c.id == auth_session.c.account_id)
         ).where(auth_session.c.token_hash == token_hash(token), auth_session.c.expires_at > utcnow(),
                 account.c.is_active.is_(True))).mappings().one_or_none()
@@ -84,9 +87,11 @@ def authenticate(engine, token):
 async def get_current_account(token: BearerToken, engine: Database):
     user = await run_in_threadpool(authenticate, engine, token)
     context_token = AUTH_TOKEN.set(token)
+    model_token = ACCOUNT_DEFAULT_MODEL.set(user.default_model)
     try:
         yield user
     finally:
+        ACCOUNT_DEFAULT_MODEL.reset(model_token)
         AUTH_TOKEN.reset(context_token)
 
 
@@ -113,7 +118,8 @@ def register(payload: Registration, engine: Database, response: Response):
             raise HTTPException(409, "用户名已被使用")
         result = connection.execute(insert(account).values(username=payload.username,
             display_name=payload.display_name.strip() or payload.username, password_hash=password_hash))
-        row = connection.execute(select(account.c.id, account.c.username, account.c.display_name, account.c.is_admin).where(
+        row = connection.execute(select(account.c.id, account.c.username, account.c.display_name, account.c.is_admin,
+                                        account.c.default_model).where(
             account.c.id == result.lastrowid)).mappings().one()
         receipt = start_session(connection, row)
     response.headers["Cache-Control"] = "no-store"

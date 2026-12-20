@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-  <link rel="stylesheet" href="/workbench.css?v=full-outline-20261219">
-  <link rel="stylesheet" href="/qidian.css?v=full-outline-20261219">
-  <script src="/runtime-config.js?v=full-outline-20261219"></script>
+  <link rel="stylesheet" href="/workbench.css?v=account-model-20261219">
+  <link rel="stylesheet" href="/qidian.css?v=account-model-20261219">
+  <script src="/runtime-config.js?v=account-model-20261219"></script>
   <script type="importmap">
     {"imports": {
-      "/workbench.js": "/workbench.js?v=full-outline-20261219",
-      "/api-client.js": "/api-client.js?v=full-outline-20261219",
-      "/generation-stream.js": "/generation-stream.js?v=full-outline-20261219"
+      "/workbench.js": "/workbench.js?v=account-model-20261219",
+      "/api-client.js": "/api-client.js?v=account-model-20261219",
+      "/generation-stream.js": "/generation-stream.js?v=account-model-20261219"
     }}
   </script>
-  <script defer src="/bootstrap.js?v=full-outline-20261219"></script>
+  <script defer src="/bootstrap.js?v=account-model-20261219"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -38,7 +38,7 @@
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>
       </nav>
       <div class="header-tools">
-        <label class="rail-model-control" id="current-model-control"><span class="sr-only">当前模型</span><select id="current-model" aria-label="当前模型" disabled></select></label>
+        <label class="rail-model-control" id="current-model-control" title="账号主模型：未单独选择时所有生成都使用它；选择“系统默认”则跟随系统主模型"><span class="sr-only">账号主模型</span><select id="current-model" aria-label="账号主模型" disabled></select></label>
         <label class="rail-thinking" id="thinking-control" title="关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略">
           <input type="checkbox" id="thinking-toggle"> 深度思考
         </label>

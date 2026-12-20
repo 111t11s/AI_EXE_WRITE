@@ -1,6 +1,7 @@
 """将 core.model_config 中的模型清单转换为安全的可选档案。"""
 
 import re
+from contextvars import ContextVar
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
@@ -9,6 +10,9 @@ from core.model_config import ModelConfig
 
 
 KEY_PATTERN = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
+
+# 当前登录账号设置的主模型 ID；未设置时继续使用系统 main_model。
+ACCOUNT_DEFAULT_MODEL: ContextVar[str | None] = ContextVar("account_default_model", default=None)
 
 
 def endpoint_host(base_url: str) -> str:
@@ -90,18 +94,26 @@ def available_profiles() -> list[ModelProfile]:
     return sorted(profiles, key=lambda profile: not profile.main_model)
 
 
-def default_profile_id() -> str:
-    """返回已配置模型中的主模型；主模型密钥缺失时选第一个可用模型。"""
+def default_profile_id(account_default: str | None = None) -> str:
+    """返回默认模型 ID：账号主模型优先，未设置或已不可用时回退系统主模型。
+
+    系统默认即模型清单里 ``main_model=True`` 的档位；其密钥缺失时选第一个可用模型。
+    """
     profiles = available_profiles()
+    wanted = (account_default or "").strip()
+    if wanted and wanted != "default":
+        selected = next((profile for profile in profiles if profile.id == wanted), None)
+        if selected is not None:
+            return selected.id
     primary = next((profile for profile in profiles if profile.main_model), None)
     return (primary or (profiles[0] if profiles else None)).id if profiles else ""
 
 
 def resolve_profile(profile_id: str | None) -> ModelProfile:
-    """按模型清单 ID 解析连接；未指定时使用 ``main_model`` 标记的模型。"""
+    """按模型清单 ID 解析连接；未指定时使用账号主模型，未设置再回退系统主模型。"""
     wanted = (profile_id or "").strip()
     if not wanted or wanted == "default":
-        wanted = default_profile_id()
+        wanted = default_profile_id(ACCOUNT_DEFAULT_MODEL.get())
         if not wanted:
             raise ModelProfileError("模型服务尚未配置 API 密钥")
     else:

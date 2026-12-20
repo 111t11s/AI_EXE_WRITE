@@ -542,3 +542,10 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 
 新建小说改为三阶段并生成完整大纲：删除「剧情拆分」阶段，流程变为作品基础→关键势力与角色构造→大纲构造；阶段 3 成为最终阶段，页脚直接「创建并进入世界观向导」。草稿 `flow_version` 升为 3，旧四阶段（阶段 4 剧情拆分并入阶段 3）与旧五阶段草稿续接时自动映射。`outline-flow` 提示词改为生成从开始到结束的完整大纲：卷数必须等于 `ratio` 位数（343→3 卷、3223→4 卷），每卷 3—4 个节点并标注 `node_type`（小剧情/大剧情/转折切换）；除最后一卷外每卷最后一个节点必须是转折切换，最后一卷最后节点收束到 end；节点摘要控制在 80—160 字。前端阶段 3 标题改为“完整大纲流程图”，节点显示小剧情/大剧情/转折切换标签，最终创建按钮从阶段 4 移到阶段 3。
 验证：API 直接生成 ratio=343 的完整大纲，返回 3 卷、节点类型分布 {小剧情:6, 大剧情:4, 转折切换:2}；真实 Edge 续接草稿，阶段列表只有 `['作品基础','关键势力与角色构造','大纲构造']`，无“剧情拆分”，阶段 3 显示“创建并进入世界观向导”且可点击；节点类型标签渲染为 小剧情/大剧情/转折切换。截图 `.tmp-pw/new-novel-full-outline-three-stages.png`、`.tmp-pw/new-novel-node-types.png`。`pytest tests/test_plot_templates.py tests/test_creation_plans.py tests/test_faction_templates.py` 51 passed。版本串 `full-outline-20261219`。
+
+账号主模型设置：
+- `app_account` 新增 `default_model` 列（账号主模型配置 ID，NULL 表示跟随系统默认）；迁移脚本 `python -m db.migrate_account_default_model` / `deployment/account-default-model.sql` 可重复执行。
+- `GET /api/v1/models` 返回 `items`、`default`（账号有效默认）、`system_default`、`account_default`；新增 `PUT /api/v1/models/default`（`{"model": id|null}`）设置或清除当前账号主模型，非法/未配置模型返回 422。
+- 模型解析顺序：请求显式 `model` → 账号主模型（仍在可用清单内）→ 系统默认 `main_model`；`get_current_account` 将账号主模型写入 `ACCOUNT_DEFAULT_MODEL` ContextVar，随请求与后台任务上下文传递，未传 `model` 的生成同样生效。
+- 顶栏模型下拉改为账号主模型：新增“系统默认”选项；选择具体模型后立即保存到账号，按账号隔离并跨设备/刷新保持，不再依赖浏览器 `localStorage`。
+验证：`pytest tests/test_account_default_model.py -q` 3 passed；真实浏览器（Edge，非 headless、最大化）登录临时测试库验证下拉选项、切换账号主模型后刷新保持、切换“系统默认”后回退。截图 `.tmp-pw/account-model-selector.png`。版本串 `account-model-20261219`。

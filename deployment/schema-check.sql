@@ -32,6 +32,7 @@
 --   novel_book_plan（整表）                    python -m db.migrate_book_plan / deployment/book-plan.sql
 --   novel_character_relationship             python -m db.migrate_character_relationships / deployment/character-relationships.sql
 --   app_account.preferences                   python -m db.migrate_account_preferences / deployment/account-preferences.sql
+--   app_account.default_model                 python -m db.migrate_account_default_model / deployment/account-default-model.sql
 --   app_health_snapshot（整表）                 python -m db.migrate_health_snapshots / deployment/health-snapshots.sql
 --   novel_fact（整表）                         python -m db.migrate_novel_facts / deployment/novel-fact.sql
 --   novel_project.style_baseline              python -m db.migrate_style_baseline / deployment/style-baseline.sql
@@ -141,7 +142,9 @@ SELECT CONCAT('缺列：', n.t, '.', n.c) AS missing
 FROM (
 SELECT 'app_account' AS t, 'is_admin' AS c
     UNION ALL
-    SELECT 'app_account' AS t, 'preferences' AS c
+SELECT 'app_account' AS t, 'preferences' AS c
+    UNION ALL
+    SELECT 'app_account' AS t, 'default_model' AS c
     UNION ALL
     SELECT 'novel_project' AS t, 'target_word_count' AS c
     UNION ALL
