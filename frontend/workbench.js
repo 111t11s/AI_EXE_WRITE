@@ -10645,6 +10645,32 @@ const NEW_NOVEL_STAGES = [
   [4, '大纲构造', '选择完整剧情模板，生成从开始到结束的大纲'],
 ];
 
+// 新建小说作品基础的类型与文风：按题材分组，第一项保留原默认值。
+const NEW_NOVEL_GENRE_GROUPS = [
+  {label: '玄幻', options: ['东方玄幻', '玄幻', '异世大陆', '异术超能', '远古神话', '高武世界', '转世重生', '西方玄幻', '玄幻脑洞']},
+  {label: '奇幻', options: ['奇幻', '奇妙魔法', '魔法', '史诗奇幻', '诡秘', '异界', '神话', '剑与魔法', '领主种田']},
+  {label: '武侠', options: ['武侠', '传统武侠', '江湖恩怨', '国术', '武侠幻想', '浪子异侠', '高武江湖']},
+  {label: '仙侠', options: ['仙侠', '修真文明', '幻想修仙', '现代修真', '神话修真', '古典仙侠', '奇幻仙侠', '洪荒', '长生']},
+  {label: '都市', options: ['都市', '都市生活', '都市异能', '青春校园', '娱乐明星', '商战职场', '官场沉浮', '神豪', '直播', '日常']},
+  {label: '历史', options: ['历史', '架空历史', '历史传记', '穿越历史', '王朝争霸', '权谋朝堂', '历史演义']},
+  {label: '军事', options: ['军事', '战争幻想', '谍战特工', '军旅生涯', '抗战烽火', '军事科技']},
+  {label: '科幻', options: ['科幻', '星际文明', '赛博朋克', '机甲', '太空歌剧', '末世科幻', '科技修真', '时间循环']},
+  {label: '悬疑', options: ['悬疑', '推理', '悬疑推理', '刑侦', '犯罪', '惊悚', '规则怪谈', '盗墓探险']},
+  {label: '灵异', options: ['灵异', '怪谈', '恐怖', '民俗志怪', '异闻', '克苏鲁']},
+  {label: '游戏', options: ['游戏', '网游', '电竞', '无限流', '副本', '游戏异界']},
+  {label: '末世', options: ['末世', '末世求生', '废土', '丧尸', '天灾', '囤货基建']},
+  {label: '言情', options: ['言情', '古言', '现言', '甜宠', '虐恋', '宫斗', '宅斗', '军婚', '年代文', '穿越言情', '重生言情', '女强', '青春言情']},
+  {label: '轻小说', options: ['轻小说', '校园日常', '异世界', '恋爱喜剧', '奇幻冒险', '吐槽向']},
+  {label: '抽象', options: ['抽象小说', '沙雕脑洞', '无厘头', '网络热梗']},
+  {label: '其他', options: ['其他', '纯文学', '现实题材']},
+];
+
+const NEW_NOVEL_STYLE_GROUPS = [
+  {label: '叙事质感', options: ['平实自然', '简洁明快', '冷峻克制', '细腻绵密', '华丽浓郁', '古风典雅', '质朴流畅', '文艺抒情', '电影镜头感', '现实写实']},
+  {label: '情绪气质', options: ['热血爽快', '轻松幽默', '幽默风趣', '温情治愈', '轻松日常', '悬疑紧张', '黑暗压抑', '荒诞抽象', '浪漫唯美', '热血中二', '冷硬写实', '日常治愈']},
+  {label: '节奏与题材感', options: ['史诗厚重', '慢热写实', '快节奏爽文', '网络热梗', '吐槽风', '小白风', '口语化自然', '简单明了', '豪放大气', '清新自然', '清水文风', '丧系幽默']},
+];
+
 function normalizeNewNovelStage(stage, flowVersion = 4) {
   const value = Number(stage) || 1;
   if (Number(flowVersion) >= 4) return Math.max(1, Math.min(4, value));
@@ -12269,9 +12295,17 @@ function newNovelView() {
     return area;
   };
   const selectInput = (key, options) => {
-    const values = [...new Set([...(newNovelDraft[key] ? [newNovelDraft[key]] : []), ...options])];
-    const select = element('select', {}, ...values.map(value =>
-      element('option', {value, selected: newNovelDraft[key] === value}, value)));
+    const flat = options.flatMap(option => typeof option === 'string' ? [option] : option.options);
+    const current = newNovelDraft[key];
+    const optionFor = value => element('option', {value, selected: current === value}, value);
+    const children = [];
+    if (current && !flat.includes(current)) children.push(optionFor(current));
+    for (const option of options) {
+      if (typeof option === 'string') children.push(optionFor(option));
+      else children.push(element('optgroup', {label: option.label},
+        ...[...new Set(option.options)].map(optionFor)));
+    }
+    const select = element('select', {}, ...children);
     if (!newNovelDraft[key]) newNovelDraft[key] = select.value;
     select.addEventListener('change', () => { newNovelDraft[key] = select.value; });
     return select;
@@ -12353,8 +12387,8 @@ function newNovelView() {
   const basics = stack(
     newNovelField('作品名称', textInput('title', '例如：星星点灯', 120)),
     newNovelField('核心受众', audience),
-    newNovelField('小说题材', selectInput('genre', ['东方玄幻', '都市异能', '科幻', '历史', '仙侠', '悬疑', '其他'])),
-    newNovelField('文风', selectInput('styles', ['平实自然', '冷峻克制', '轻松幽默', '热血爽快', '细腻治愈', '悬疑紧张'])),
+    newNovelField('小说题材', selectInput('genre', NEW_NOVEL_GENRE_GROUPS)),
+    newNovelField('文风', selectInput('styles', NEW_NOVEL_STYLE_GROUPS)),
     newNovelField('标签', tagsBox),
     element('div', {class: 'new-novel-two'},
       newNovelField('写作视角', perspective),
