@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
 from api.volume_budget import VolumeBudgetError, normalize_ratio
+from core.faction_alignment import FactionAlignment, FactionBehavior
 
 
 RowId = Annotated[int, Field(gt=0, le=2**64 - 1)]
@@ -116,6 +117,8 @@ class FactionCreate(RowInput):
     world_id: RowId
     name: Name
     faction_type: str = Field(default="", max_length=120)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     summary: str
     goal: str = ""
     leader: str = Field(default="", max_length=160)

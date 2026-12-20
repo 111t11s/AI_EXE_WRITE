@@ -8,6 +8,7 @@ from sqlalchemy import (BigInteger, Column, DateTime, ForeignKey, Integer, MetaD
 from sqlalchemy.dialects.mysql import BIGINT
 
 from api.database import transaction
+from core.faction_alignment import ALIGNMENT_VALUES, BEHAVIOR_VALUES
 
 
 metadata = MetaData()
@@ -24,6 +25,8 @@ faction_template = Table(
     Column("source", String(200), nullable=False, default=""),
     Column("genre", String(40), nullable=False, default=""),
     Column("faction_type", String(20), nullable=False, default="其他"),
+    Column("alignment", String(20), nullable=False, default=""),
+    Column("behavior", String(16), nullable=False, default=""),
     Column("goal", Text, nullable=False, default=""),
     Column("doctrine", Text, nullable=False, default=""),
     Column("resources", Text, nullable=False, default=""),
@@ -40,7 +43,7 @@ faction_template = Table(
     UniqueConstraint("account_id", "name", "source", name="uk_faction_template"),
 )
 
-FIELDS = ("name", "source", "genre", "faction_type", "goal", "doctrine", "resources", "territory",
+FIELDS = ("name", "source", "genre", "faction_type", "alignment", "behavior", "goal", "doctrine", "resources", "territory",
           "structure", "history", "allies", "enemies", "conflict", "summary", "members", "analysis")
 TYPES = {"宗门", "家族", "王朝", "组织", "商盟", "军队", "其他"}
 
@@ -98,7 +101,9 @@ def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -
         like = f"%{query}%"
         statement = statement.where(faction_template.c.name.like(like) |
                                     faction_template.c.source.like(like) |
-                                    faction_template.c.faction_type.like(like))
+                                    faction_template.c.faction_type.like(like) |
+                                    faction_template.c.alignment.like(like) |
+                                    faction_template.c.behavior.like(like))
     statement = statement.order_by(faction_template.c.created_at.desc(),
                                    faction_template.c.id.desc()).limit(max(1, min(int(limit), 200)))
     with transaction(engine) as connection:
@@ -118,11 +123,13 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
             if not name:
                 continue
             values = {field: str(item.get(field) or "").strip() for field in FIELDS
-                      if field not in ("name", "source", "faction_type", "members")}
+                      if field not in ("name", "source", "faction_type", "alignment", "behavior", "members")}
             values["name"] = name
             values["source"] = source
             values["genre"] = str(item.get("genre") or "").strip()[:40]
             values["faction_type"] = item.get("faction_type") if item.get("faction_type") in TYPES else "其他"
+            values["alignment"] = item.get("alignment") if item.get("alignment") in ALIGNMENT_VALUES else ""
+            values["behavior"] = item.get("behavior") if item.get("behavior") in BEHAVIOR_VALUES else ""
             values["members"] = json.dumps(_clean_members(item.get("members")), ensure_ascii=False)
             key = _normalize_key(name, source)
             existing = by_key.get(key)

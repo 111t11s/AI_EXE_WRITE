@@ -217,6 +217,8 @@ def compose_brief(*, volume_number: int, direction: dict, skeleton: dict,
                 "mode": "reuse" if faction.get("mode") == "reuse" else "new",
                 "name": str(faction.get("name"))[:160],
                 "faction_type": _clip(faction.get("faction_type"), 120),
+                "alignment": _clip(faction.get("alignment"), 20),
+                "behavior": _clip(faction.get("behavior"), 16),
                 "goal": _clip(faction.get("goal"), 500),
                 "relation": _clip(faction.get("relation"), 500),
             })
@@ -604,6 +606,7 @@ def cast_context(engine, project_id: int) -> dict:
                                              "rules": _clip(world.get("rules"), 1200)},
         "world_id": None if world is None else world["id"],
         "existing_factions": [{"name": row["name"], "faction_type": row.get("faction_type"),
+                               "alignment": row.get("alignment", ""), "behavior": row.get("behavior", ""),
                                "summary": _clip(row.get("summary"))} for row in factions],
     }
 

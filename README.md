@@ -543,6 +543,11 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 新建小说改为三阶段并生成完整大纲：删除「剧情拆分」阶段，流程变为作品基础→关键势力与角色构造→大纲构造；阶段 3 成为最终阶段，页脚直接「创建并进入世界观向导」。草稿 `flow_version` 升为 3，旧四阶段（阶段 4 剧情拆分并入阶段 3）与旧五阶段草稿续接时自动映射。`outline-flow` 提示词改为生成从开始到结束的完整大纲：卷数必须等于 `ratio` 位数（343→3 卷、3223→4 卷），每卷 3—4 个节点并标注 `node_type`（小剧情/大剧情/转折切换）；除最后一卷外每卷最后一个节点必须是转折切换，最后一卷最后节点收束到 end；节点摘要控制在 80—160 字。前端阶段 3 标题改为“完整大纲流程图”，节点显示小剧情/大剧情/转折切换标签，最终创建按钮从阶段 4 移到阶段 3。
 验证：API 直接生成 ratio=343 的完整大纲，返回 3 卷、节点类型分布 {小剧情:6, 大剧情:4, 转折切换:2}；真实 Edge 续接草稿，阶段列表只有 `['作品基础','关键势力与角色构造','大纲构造']`，无“剧情拆分”，阶段 3 显示“创建并进入世界观向导”且可点击；节点类型标签渲染为 小剧情/大剧情/转折切换。截图 `.tmp-pw/new-novel-full-outline-three-stages.png`、`.tmp-pw/new-novel-node-types.png`。`pytest tests/test_plot_templates.py tests/test_creation_plans.py tests/test_faction_templates.py` 51 passed。版本串 `full-outline-20261219`。
 
+势力立场与行事方式分类：
+- 为 `novel_faction` 与 `app_faction_template` 新增 `alignment`（主立场：绝对正义/结果正义/中立/利己之恶/绝对邪恶）与 `behavior`（行事方式：守序/务实/混乱，可留空）；新增迁移 `python -m db.migrate_faction_alignment` 与 `deployment/faction-alignment.sql`（均可重复执行），并同步 `db/schema.sql`、`deployment/schema-check.sql`。
+- 立场按行为判定，不以“是否有感情”给邪恶减档；旧数据或未设置显示“未标注”。势力模板对话/保存/检索、世界蓝图势力生成、分卷势力需求与设计、创作工作台势力草稿（生成/编辑/候选/定稿同步）、新建小说阶段 2 关键势力、正文新势力发现与审核、一致性上下文全部接入这两个字段；前端模板卡片/详情、势力树、新建势力表单、工作台势力卡片/编辑表单、新小说势力卡片均展示或可选择。
+- 验证：`pytest tests/test_faction_alignment.py -q` 5 passed；相关存量 `tests/test_faction_templates.py tests/test_template_links.py tests/test_outline_plan.py tests/test_world_blueprint_split.py` 37 passed、`tests/test_creation_plans.py tests/test_outline_plan_api.py tests/test_entity_reviews.py` 51 passed。真实 Edge（非 headless、最大化，1528×694）验证势力模板详情显示立场/行事方式、新建势力弹窗下拉可选、势力树显示三档立场、创作工作台势力草稿显示并可编辑；无横向溢出/滚动条。截图 `.tmp-pw/faction-template-detail.png`、`.tmp-pw/faction-tree.png`、`.tmp-pw/faction-create-dialog.png`、`.tmp-pw/faction-workshop-edit.png`。版本串 `faction-alignment-20261220`。
+
 账号主模型设置：
 - `app_account` 新增 `default_model` 列（账号主模型配置 ID，NULL 表示跟随系统默认）；迁移脚本 `python -m db.migrate_account_default_model` / `deployment/account-default-model.sql` 可重复执行。
 - `GET /api/v1/models` 返回 `items`、`default`（账号有效默认）、`system_default`、`account_default`；新增 `PUT /api/v1/models/default`（`{"model": id|null}`）设置或清除当前账号主模型，非法/未配置模型返回 422。

@@ -135,3 +135,5 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 - migrate_character_template_charm.py: adds app_character_template.charm for character-charm details; deployment/character-template-charm.sql is the schema-admin migration.
 - migrate_template_factions.py: adds app_character_template.factions (character's faction names) and app_faction_template.members (member character names) for the character↔faction template link; deployment/template-factions.sql is the schema-admin migration.
 - migrate_character_template_skills.py: adds app_character_template.skills for the optional character skill archive; deployment/character-template-skills.sql is the schema-admin migration.
+- migrate_account_default_model.py: adds app_account.default_model for the per-account default model; deployment/account-default-model.sql is the schema-admin migration.
+- migrate_faction_alignment.py: adds alignment（绝对正义/结果正义/中立/利己之恶/绝对邪恶）and behavior（守序/务实/混乱）to novel_faction and app_faction_template; deployment/faction-alignment.sql is the schema-admin migration.

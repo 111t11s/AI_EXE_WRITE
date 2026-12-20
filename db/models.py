@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from core.faction_alignment import FactionAlignment, FactionBehavior
+
 
 class NovelModel(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
@@ -91,6 +93,8 @@ class CheatSystem(NovelModel):
 class Faction(NovelModel):
     name: str
     faction_type: str = ""
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     summary: str
     goal: str = ""
     leader: str = ""

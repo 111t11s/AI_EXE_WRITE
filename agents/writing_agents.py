@@ -30,6 +30,7 @@ from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
 from core.app_logging import get_logger
+from core.faction_alignment import FACTION_ALIGNMENT_GUIDE
 from core.models import resolve_profile
 
 
@@ -90,7 +91,7 @@ CORE_CHARACTERS = WritingRole(
     "以及剧情节点作为人物设计的硬约束；主角的目标、动机、身份、能力边界和成长弧线必须服务全书主线，不能生成与大纲无关的通用人物。"
     "role 写具体剧情职能，如对手、导师、伙伴。"
     "人物应有不同的性格、经历、目标、动机、弱点、成长弧线与能力边界，能力服从世界规则。"
-    "为每位人物填写 faction_name，并优先使用 context.faction 中已有势力；没有合适势力时，在 new_factions 中创建完整势力并引用准确名称。"
+    "为每位人物填写 faction_name，并优先使用 context.faction 中已有势力；没有合适势力时，在 new_factions 中创建完整势力（含 faction_type、alignment、behavior）并引用准确名称。"
     "用 relationships 为角色建立可保存的关系边，target_name 必须精确引用本批次另一位主角或已有角色；"
     "男主和女主必须互相建立至少一条直接关系，写明 relationship_type 和具体 description。"
     "只新增人物，姓名不得与已有角色或本批次重复；"
@@ -107,7 +108,7 @@ SUPPORTING_CHARACTERS = WritingRole(
     "以及 aliases（正文里可能出现的称谓或简称）。"
     "优先展开大纲中尚未建档的人物；每位人物须服务具体剧情，role 写剧情职能，"
     "summary 说明在哪一卷/节点出场、承担的冲突或推动作用以及与已有角色的关系。"
-    "为每位新配角填写 faction_name，使用 context.faction 中的势力；没有合适势力时在 new_factions 中创建并引用准确名称。"
+    "为每位新配角填写 faction_name，使用 context.faction 中的势力；没有合适势力时在 new_factions 中创建（含 faction_type、alignment、behavior）并引用准确名称。"
     "用 relationships 建立结构化人物关系，target_name 必须精确引用 context.characters 中的姓名；"
     "每位新配角至少直接关联男主或女主一人，写明 relationship_type 和具体 description，不能只在 summary 中提关系。"
     "补全性格、背景、目标、动机、弱点、成长变化、能力边界，遵守世界观和已有核心人物设定。"
@@ -136,10 +137,11 @@ FACTION_TEMPLATE_CHAT = WritingRole(
     "也不要以“资料不足”拒绝。只有完全无法识别作品或势力时才追问一个最短的澄清问题。"
     "必须围绕 cut_in_goal 组织分析，而不是写泛化设定。"
     "每轮先写 reply 回应用户新增信息，再更新 template。"
-    "template 必须覆盖：name/source/genre/faction_type/goal/doctrine/resources/territory/structure/"
+    "template 必须覆盖：name/source/genre/faction_type/alignment/behavior/goal/doctrine/resources/territory/structure/"
     "history/allies/enemies/conflict/summary/members/analysis。members 写该势力的成员角色名列表"
     "（可多个；没有则返回空数组；只写有把握的公开设定）。faction_type 只能是"
     "「宗门、家族、王朝、组织、商盟、军队、其他」。"
+    + FACTION_ALIGNMENT_GUIDE +
     "势力必须有可执行的目标、资源、组织结构和外部冲突；analysis 写 3—5 句结构分析。"
     "只写有把握的公开设定或用户已确认的信息，不编造原文；信息不足时保留已有字段并追问关键问题。"
     "输出 FactionTemplateChatReply。",
@@ -310,7 +312,8 @@ OUTLINE_REQUIREMENTS = WritingRole(
     "faction 只能填 ledger 中已有势力名或需求单里准备新建的势力名，没有合适归属就留空，"
     "stages 写这些角色主要出场的阶段序号，traits 写必须记住的特征或限制。"
     "势力优先复用已有势力（mode=reuse，name 用原名）；确实需要新势力时 mode=new，本卷最多 2 个，"
-    "并写清 faction_type、goal 与 relation（和主角/已有势力的关系）。"
+    "并写清 faction_type、alignment、behavior、goal 与 relation（和主角/已有势力的关系）。"
+    + FACTION_ALIGNMENT_GUIDE +
     "不要生成主角，不要为了凑数新增角色；没有需要的角色槽位就返回空数组。输出 CastRequirements JSON。",
     CastRequirements, (),
 )
@@ -318,8 +321,9 @@ FACTION_DESIGNER = WritingRole(
     "小说势力设计",
     "按 context.requirements 里的势力需求生成势力档案。只生成 mode=new 的势力，最多 2 个；"
     "mode=reuse 的势力已存在，不要重复生成，也不要改名另造同义势力。"
-    "每个势力写清 name（与需求单一致）、faction_type、summary、goal、leader（可留空）、territory、"
+    "每个势力写清 name（与需求单一致）、faction_type、alignment、behavior、summary、goal、leader（可留空）、territory、"
     "strengths、weaknesses、relationships（与主角、已有势力的关系）。"
+    + FACTION_ALIGNMENT_GUIDE +
     "势力能力与目标必须服从世界观规则，不能凭空添加设定之外的力量体系。输出 FactionDraftList JSON。",
     FactionDraftList, (),
 )
@@ -352,11 +356,14 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
 
 CREATION_FACTIONS = WritingRole(
     "创作工作台·势力设计",
-    "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场与资源。"
+    "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场、行事方式与资源。"
     "如果 context.creation_plan.stage_constructs 存在，势力必须落实其中 world/character 构造已确认的势力生态与冲突，"
     "不要引入与已确认设定矛盾的阵营。"
-    "每个势力写：当前目标（具体、可被剧情推进）、history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
+    "每个势力写：alignment（势力立场）、behavior（行事方式，可留空）、当前目标（具体、可被剧情推进）、"
+    "history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
     "resources、internal_conflicts、current_pressure、与其他势力的 relations、2—3 个可直接使用的剧情钩子。"
+    + FACTION_ALIGNMENT_GUIDE +
+    "各势力的立场要有差异，不要全部写成中立或同一立场。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
     "输出 CreationFactionDraftList JSON。",
     CreationFactionDraftList, (),
@@ -425,8 +432,9 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
     "先生成关键势力：如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写"
     "对应模板名；如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、"
-    "多生成或虚构模板。每个势力写 name、template_source、goal、resources、conflict、relation（与主角/其他"
+    "多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
     "势力的关系）。"
+    + FACTION_ALIGNMENT_GUIDE +
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
     "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、"
@@ -465,7 +473,7 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "paths 中的角色必须来自 context.characters，节点里的 characters 与 paths 要一致；"
     "角色数≥4 时，paths 至少要包含一个全程、一个阶段、一个过客，不能所有人都全程陪同。"
     "context.factions 中每一个关键势力都必须至少出现在一个卷或节点里，势力之间的结盟、对抗与资源争夺"
-    "要推动节点因果，不能只作为背景名词。"
+    "要推动节点因果，不能只作为背景名词；各势力的 alignment/behavior 是既定立场，设计结盟、背叛、合作与转折时要与之相符，不要无故全体转向。"
     "必须把选中的世界观模板规则/势力/地理与多个完整剧情模板的发起、推进、转折、高潮、结局结构融合成一条新大纲；"
     "多个剧情模板可以各取结构功能，但不要照搬模板人物名或原样复述；不要虚构未选模板。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
@@ -476,7 +484,8 @@ CREATION_OUTLINE_FLOW = WritingRole(
 CREATION_FACTION_REWRITE = WritingRole(
     "创作工作台·势力重写",
     "按 context.request.instruction 重写 context.entity.draft 这一份势力草稿；保持 name 不变，"
-    "目标、历史、资源、矛盾、关系与钩子可以联动修改，但不要写成角色或剧情大纲。"
+    "目标、历史、资源、矛盾、关系、钩子与 alignment/behavior 可以联动修改，但不要写成角色或剧情大纲。"
+    + FACTION_ALIGNMENT_GUIDE +
     "输出 CreationFactionDraft JSON。",
     CreationFactionDraft, (),
 )
@@ -492,7 +501,7 @@ CREATION_ENTITY_DISCUSS = WritingRole(
     "创作工作台·实体讨论",
     "围绕 context.entity 这一份势力或角色草稿与用户讨论；结合 context.world_seed、context.factions "
     "和 context.messages 回答用户的问题。只有用户要求修改，或讨论中发现了必须修正的矛盾时，才在 draft 中返回"
-    "修改后的完整草稿（保持 name 不变；势力写目标/历史/资源/矛盾/关系/钩子，角色写动机/冲突/弧线/秘密/关系/"
+    "修改后的完整草稿（保持 name 不变；势力写目标/历史/资源/矛盾/关系/钩子/alignment/behavior，角色写动机/冲突/弧线/秘密/关系/"
     "800—1500 字自传），不要只返回改动片段；不需要修改时 draft 返回 null。"
     "reply 用中文直接回应用户，questions 最多 3 个真正需要用户决定的问题；不要写全书大纲或章节安排。"
     "输出 CreationDiscussionReply JSON。",
@@ -931,6 +940,7 @@ ENTITY_DISCOVERY = WritingRole(
     "读取用户选中的已保存章节，找出正文中首次出现、但不在已有角色和势力名单中的专名。"
     "只报正文明确写出、能逐字引用的角色或势力；已存在角色/势力、泛称、头衔、地名、组织代称不要报。"
     "每个候选必须给出 chapter_id 和原文 quote；角色尽量给出定位、简介、目标、所属势力，势力尽量给出类型、目标、领袖、领地、优劣和关系。"
+    "势力候选若能判断，也写 alignment（立场）与 behavior（行事方式），取值见 Schema；判断不了就留空。"
     "同时从正文中整理杂记：按关键事件、独特物品、灵兽、路人、功法、地点、其他分类；"
     "note_type 必须逐个判断：事件写采取行动、发生冲突或关系变化；物品写可持有、可交易的实体；"
     "灵兽写非人生物；路人写只承担场面功能的无名或临时人物；功法写可学习的技能体系；地点写可进入的空间；"

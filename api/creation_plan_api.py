@@ -121,6 +121,8 @@ def _materialize_locked(engine, account_id: int, project_id: int, plan_id: int) 
                 for rel in (draft.get("relations") or []) if isinstance(rel, dict))
             values = {
                 "world_id": world_id, "name": name, "faction_type": "创作工作台",
+                "alignment": str(draft.get("alignment") or "")[:20],
+                "behavior": str(draft.get("behavior") or "")[:16],
                 "summary": str(draft.get("history") or "")[:20000],
                 "goal": str(draft.get("goal") or "")[:4000],
                 "leader": "", "territory": "",
@@ -962,4 +964,3 @@ async def continuation_options(plan_id: int, payload: WritingInput, user: Curren
     artifact = await _generate(agents.CREATION_CONTINUATION, context, payload)
     return {"previous": previous_payload,
             "options": [item.model_dump(mode="json") for item in artifact.options]}
-

@@ -8,6 +8,10 @@ const statusNames = {planning: '规划中', writing: '写作中', completed: '�
   approved: '已确认', active: '使用中', archived: '已归档'};
 const labels = {genre: '小说类型', setting: '时代与背景', power_system: '力量体系', cheat: '金手指',
   protagonist: '主角设定', goal: '主角目标', tone: '故事基调', length: '篇幅规划'};
+const factionAlignments = ['绝对正义', '结果正义', '中立', '利己之恶', '绝对邪恶'];
+const factionBehaviors = ['守序', '务实', '混乱'];
+const factionChoiceOptions = values => [{value: '', label: '未标注'},
+  ...values.map(value => ({value, label: value}))];
 const thinkingStorageKey = 'aitxt.thinking';
 // 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
 const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
@@ -1570,6 +1574,8 @@ function templateTaskResultPanel(job, result) {
     const template = result.template || {};
     return panel('势力模板已创建并关联', stack(
       element('div', {class: 'hero-meta'}, template.faction_type ? pill(template.faction_type) : null,
+        template.alignment ? pill(template.alignment) : null,
+        template.behavior ? pill(template.behavior) : null,
         template.source ? pill(template.source) : null),
       element('h3', {}, template.name || job.title || '势力模板'),
       template.summary ? prose(template.summary) : null,
@@ -3785,7 +3791,7 @@ function entityReviewPanel(report) {
         details.summary ? prose(details.summary) : null,
         review.entity_type === 'character'
           ? muted([details.role, details.faction_name].filter(Boolean).join(' · '))
-          : muted([details.faction_type, details.goal].filter(Boolean).join(' · ')),
+          : muted([details.faction_type, details.alignment, details.behavior, details.goal].filter(Boolean).join(' · ')),
         ...(review.evidence || []).map(item => element('blockquote',
           {class: 'prose consistency-quote'}, item.quote)),
         element('label', {class: 'control'},
@@ -4166,6 +4172,8 @@ function factionTreeView() {
     return element('li', {class: 'faction-tree-node'},
       element('div', {class: 'tree-faction'}, element('strong', {}, faction.name),
         faction.faction_type ? pill(faction.faction_type) : null,
+        faction.alignment ? pill(faction.alignment) : null,
+        faction.behavior ? pill(faction.behavior) : null,
         faction.leader ? muted(`领袖：${faction.leader}`) : null,
         faction.summary ? muted(faction.summary) : null,
         faction.relationships ? details(['势力关系', faction.relationships]) : null),
@@ -4208,6 +4216,8 @@ function createFactionDialog() {
     submit: '保存势力', fields: [
       {name: 'name', label: '势力名称', type: 'text', required: true, maxlength: 160},
       {name: 'faction_type', label: '势力类型', type: 'text', maxlength: 120, placeholder: '例如：宗门、家族、商会'},
+      {name: 'alignment', label: '势力立场', type: 'select', value: '', choices: factionChoiceOptions(factionAlignments)},
+      {name: 'behavior', label: '行事方式（可选）', type: 'select', value: '', choices: factionChoiceOptions(factionBehaviors)},
       {name: 'summary', label: '势力简介', type: 'textarea', required: true, rows: 3},
       {name: 'goal', label: '势力目标', type: 'textarea', rows: 2},
       {name: 'leader', label: '领袖', type: 'text', maxlength: 160},
@@ -5791,6 +5801,8 @@ function factionTemplateCard(item) {
   element('h3', {}, item.name),
   element('p', {class: 'character-kit-summary'}, item.summary || item.goal || '暂无简介'),
   element('div', {class: 'character-kit-tags'},
+    ...(item.alignment ? [element('span', {}, `立场：${item.alignment}`)] : []),
+    ...(item.behavior ? [element('span', {}, item.behavior)] : []),
     ...(item.enemies ? [element('span', {}, `敌对：${item.enemies.slice(0, 12)}`)] : []),
     ...(item.allies ? [element('span', {}, `盟友：${item.allies.slice(0, 12)}`)] : [])));
 }
@@ -5821,6 +5833,8 @@ function factionTemplateDetail(item) {
     templateDetailMeta('模板信息', [
       ['模板来源', item.source || '未注明'],
       ['势力类型', item.faction_type || '其他'],
+      ['势力立场', item.alignment || '未标注'],
+      ['行事方式', item.behavior || '未标注'],
       ['题材', item.genre || '未注明'],
     ]),
   ];
@@ -5828,6 +5842,8 @@ function factionTemplateDetail(item) {
     tone: factionTemplateTone(item), category: item.faction_type || '势力', name: item.name,
     source: item.source,
     tags: [item.genre ? element('span', {}, item.genre) : null,
+      item.alignment ? element('span', {}, item.alignment) : null,
+      item.behavior ? element('span', {}, item.behavior) : null,
       element('span', {}, `成员 ${members.length}`)],
     onBack: () => { factionTemplateDetailId = null; render(); },
     buttons: [button('删除', () => deleteFactionTemplate(item.id), 'danger')],
@@ -5840,7 +5856,8 @@ function factionTemplateLibrary() {
   const filtered = factionTemplateSaved.filter(item => {
     if (factionTemplateSourceFilter.size &&
         !factionTemplateSourceFilter.has(item.source || '未注明')) return false;
-    return !searchText || [item.name, item.source, item.summary, item.faction_type, item.goal, item.enemies]
+    return !searchText || [item.name, item.source, item.summary, item.faction_type, item.alignment,
+      item.behavior, item.goal, item.enemies]
       .some(value => String(value || '').toLowerCase().includes(searchText));
   });
   const detail = filtered.find(item => item.id === factionTemplateDetailId);
@@ -5852,7 +5869,7 @@ function factionTemplateLibrary() {
     factionTemplatePage * factionTemplatePageSize);
   const sources = [...new Set(factionTemplateSaved.map(item => item.source || '未注明'))];
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
-    value: factionTemplateSearch, placeholder: '搜索势力、来源、类型或目标'});
+    value: factionTemplateSearch, placeholder: '搜索势力、来源、类型、立场或目标'});
   search.addEventListener('change', () => { factionTemplateSearch = search.value; factionTemplatePage = 1; render(); });
   const filters = element('div', {class: 'template-filters'},
     characterTemplateMultiFilter('作品', sources.map(value => [value, value]), factionTemplateSourceFilter,
@@ -5884,6 +5901,7 @@ function factionTemplateSummary() {
   return stack(
     factionTemplateBusy ? templateThinkingBlock(factionThinking) : null,
     element('div', {class: 'hero-meta'}, pill(item.faction_type || '势力'), item.genre ? pill(item.genre) : null,
+      item.alignment ? pill(item.alignment) : null, item.behavior ? pill(item.behavior) : null,
       item.source ? pill(item.source) : null),
     element('h3', {class: 'template-summary-name'}, item.name || '未命名势力'),
     item.summary ? prose(item.summary) : null,
@@ -6753,6 +6771,10 @@ function creationEntityFields(entity) {
   ];
   if (entity.kind === 'faction') {
     return [
+      {name: 'alignment', label: '势力立场', type: 'select', value: draft.alignment || '',
+        choices: factionChoiceOptions(factionAlignments)},
+      {name: 'behavior', label: '行事方式（可选）', type: 'select', value: draft.behavior || '',
+        choices: factionChoiceOptions(factionBehaviors)},
       {name: 'goal', label: '当前目标', type: 'textarea', rows: 2, value: draft.goal || ''},
       {name: 'history', label: '部分历史（按时间顺序）', type: 'textarea', rows: 4, value: draft.history || ''},
       {name: 'resources', label: '资源', type: 'textarea', rows: 2, value: draft.resources || ''},
@@ -6897,6 +6919,8 @@ function showFactionCandidates(candidates) {
       element('div', {class: 'hero-meta'},
         element('input', {type: 'checkbox', checked: true, 'data-faction-candidate': String(index)}),
         element('strong', {}, item.name),
+        item.alignment ? pill(item.alignment) : null,
+        item.behavior ? pill(item.behavior) : null,
         item.goal ? pill('有目标') : null),
       item.goal ? prose(`目标：${item.goal}`) : null,
       item.history ? prose(`历史：${item.history}`) : null,
@@ -7003,6 +7027,8 @@ function creationEntityPanel(kind) {
   const cards = items.map(entity => element('article', {class: 'creation-card'}, stack(
     element('div', {class: 'hero-meta'}, element('strong', {}, entity.name),
       pill(`v${entity.version}`), entity.locked ? pill('已定稿', true) : null,
+      entity.draft.alignment ? pill(entity.draft.alignment) : null,
+      entity.draft.behavior ? pill(entity.draft.behavior) : null,
       entity.draft.faction ? pill(entity.draft.faction) : null),
     entity.draft.goal ? prose(`目标：${entity.draft.goal}`) : null,
     entity.draft.history ? prose(`历史：${entity.draft.history}`) : null,
@@ -11167,6 +11193,8 @@ function newNovelRosterCard(character, selected) {
 
 function newNovelRosterFactionCard(faction) {
   const lines = [
+    ['立场', faction.alignment],
+    ['行事方式', faction.behavior],
     ['目标', faction.goal],
     ['资源', faction.resources],
     ['冲突', faction.conflict],

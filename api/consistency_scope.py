@@ -167,7 +167,7 @@ def build_consistency_scope(context: dict, chapters=None, *, include_content=Tru
     faction_ids = {row.get("faction_id") for row in chosen if row.get("faction_id")}
     faction_rows = sorted(context.get("faction") or [],
                           key=lambda row: row.get("id") in other_basis.get("faction", set()), reverse=True)
-    factions = [_pick(row, ("id", "name", "faction_type", "summary", "goal", "leader", "territory",
+    factions = [_pick(row, ("id", "name", "faction_type", "alignment", "behavior", "summary", "goal", "leader", "territory",
                             "advantages", "weaknesses", "relations"),
                       {"summary": 350, "goal": 450, "leader": 200, "territory": 250,
                        "advantages": 350, "weaknesses": 350, "relations": 350})

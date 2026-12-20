@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from api.novel_schemas import RowId, Sequence
 from api.volume_budget import VolumeBudgetError, normalize_ratio, parse_ratio
+from core.faction_alignment import FactionAlignment, FactionBehavior
 
 
 Title = Annotated[str, Field(min_length=1, max_length=200)]
@@ -354,6 +355,8 @@ class FactionNeed(Generated):
     mode: Literal["reuse", "new"] = "new"
     name: str = Field(default="", max_length=160)
     faction_type: str = Field(default="", max_length=120)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     goal: str = Field(default="", max_length=500)
     relation: str = Field(default="", max_length=500)
 
@@ -580,6 +583,8 @@ class CharacterRelationshipDraft(Generated):
 class CharacterFactionDraft(Generated):
     name: Annotated[str, Field(min_length=1, max_length=160)]
     faction_type: str = Field(default="", max_length=120)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     summary: Detail
     goal: str = ""
     leader: str = Field(default="", max_length=160)
@@ -811,6 +816,8 @@ class NewCharacterCandidate(Generated):
 class NewFactionCandidate(Generated):
     name: str = Field(min_length=1, max_length=160)
     faction_type: str = Field(default="", max_length=120)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     summary: str = Field(default="", max_length=2000)
     goal: str = Field(default="", max_length=2000)
     leader: str = Field(default="", max_length=160)
@@ -1223,6 +1230,8 @@ class CreationFactionDraft(Generated):
     """势力草稿：目标、部分历史与可被剧情利用的矛盾。"""
 
     name: str = Field(min_length=1, max_length=80)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     goal: str = Field(min_length=2, max_length=600)
     history: str = Field(min_length=30, max_length=2000)
     resources: str = Field(default="", max_length=800)
@@ -1322,6 +1331,8 @@ class CreationRosterCharacter(Generated):
 class CreationRosterFaction(Generated):
     name: str = Field(min_length=1, max_length=80)
     template_source: str = Field(default="", max_length=160)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     goal: str = Field(default="", max_length=500)
     resources: str = Field(default="", max_length=500)
     conflict: str = Field(default="", max_length=500)
@@ -1580,6 +1591,8 @@ class FactionTemplateDraft(Generated):
     source: str = Field(default="", max_length=200)
     genre: str = Field(default="", max_length=40)
     faction_type: str = Field(default="其他", max_length=20)
+    alignment: FactionAlignment = ""
+    behavior: FactionBehavior = ""
     goal: str = Field(default="", max_length=800)
     doctrine: str = Field(default="", max_length=800)
     resources: str = Field(default="", max_length=800)

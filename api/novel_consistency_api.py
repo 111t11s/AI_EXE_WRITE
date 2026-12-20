@@ -92,7 +92,8 @@ BASIS_FIELDS = {
     "power_system": {"name", "source", "rules", "limitations", "growth_rules"},
     "power_rank": {"name", "description", "breakthrough_condition", "capabilities"},
     "cheat_system": {"name", "cheat_type", "origin", "functions", "limitations", "costs", "growth_path", "story_secret"},
-    "faction": {"name", "faction_type", "summary", "goal", "leader", "territory", "strengths", "weaknesses", "relationships"},
+    "faction": {"name", "faction_type", "alignment", "behavior", "summary", "goal", "leader", "territory",
+                "strengths", "weaknesses", "relationships"},
     "foreshadow": {"title", "category", "summary", "details", "status"},
     "chapter": {"summary", "content"},
 }
@@ -609,7 +610,8 @@ def discovery_context(context, existing_misc=None):
         "world": {key: context["world"].get(key) for key in ("summary", "era", "rules", "cultures")},
         "existing_characters": [{"id": row["id"], "name": row["name"], "role": row["role"]}
                                 for row in context["characters"]],
-        "existing_factions": [{"id": row["id"], "name": row["name"], "faction_type": row.get("faction_type", "")}
+        "existing_factions": [{"id": row["id"], "name": row["name"], "faction_type": row.get("faction_type", ""),
+                               "alignment": row.get("alignment", ""), "behavior": row.get("behavior", "")}
                               for row in context.get("faction", [])],
         "existing_misc_notes": existing_misc or [],
         "chapters": [{"id": row["id"], "chapter_number": row["chapter_number"], "title": row["title"],
@@ -1687,6 +1689,8 @@ def approve_entity(engine, project_id, review):
                 return {"entity_id": int(existing), "entity_type": "faction", "reused": True}
             entity_id = insert_row(connection, faction, world_id=world_id, name=review["name"],
                 faction_type=(details.get("faction_type") or "")[:120],
+                alignment=(details.get("alignment") or "")[:20],
+                behavior=(details.get("behavior") or "")[:16],
                 summary=(details.get("summary") or "正文新登场势力")[:4000],
                 goal=(details.get("goal") or "")[:4000],
                 leader=(details.get("leader") or "")[:160],
