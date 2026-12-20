@@ -12,6 +12,7 @@ const factionAlignments = ['绝对正义', '结果正义', '中立', '利己之�
 const factionBehaviors = ['守序', '务实', '混乱'];
 const factionChoiceOptions = values => [{value: '', label: '未标注'},
   ...values.map(value => ({value, label: value}))];
+const newNovelProtagonistTemplateCategories = ['主角', '女主'];
 const thinkingStorageKey = 'aitxt.thinking';
 // 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
 const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
@@ -10725,7 +10726,7 @@ function openNewNovelTemplatePicker(kind) {
 
   openAction({
     title: `选择${title}`,
-    description: '左侧筛选并勾选模板，右侧查看详情；保存后回填到当前阶段。',
+    description: '左侧筛选并勾选模板，右侧查看详情；保存后回填到当前阶段。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。',
     submit: '保存选择',
     fields: [],
     wide: true,
@@ -10755,8 +10756,8 @@ function newNovelFactionStageReady() {
 }
 
 function newNovelCharacterStageReady() {
-  return Boolean(newNovelRoster && (newNovelRoster.characters || []).length
-    && newNovelProtagonistName && !newNovelRosterBusy);
+  const chosen = newNovelProtagonist();
+  return Boolean(chosen && !newNovelRosterBusy);
 }
 
 function newNovelGoStage(next) {
@@ -10826,7 +10827,7 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
   world: ['name', 'source', 'genre', 'era', 'main_regions', 'civilization_level', 'core_concept',
     'special_feature', 'allowed', 'forbidden', 'power_core', 'use_conditions', 'costs',
     'failure_consequences', 'countermeasures', 'summary', 'analysis'],
-  character: ['name', 'source', 'genre', 'archetype', 'summary', 'motivation', 'conflict'],
+  character: ['name', 'source', 'genre', 'category', 'archetype', 'summary', 'motivation', 'conflict'],
   plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression', 'ending',
     'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
@@ -10909,13 +10910,39 @@ function newNovelStagePayload(key, messages) {
   };
 }
 
+function newNovelSelectedCharacterTemplates() {
+  return [...newNovelSelected.character].map(value =>
+    (newNovelTemplates.character || []).find(item => String(item.id) === String(value))).filter(Boolean);
+}
+
+function newNovelProtagonistTemplateSelected() {
+  return newNovelSelectedCharacterTemplates().some(item =>
+    newNovelProtagonistTemplateCategories.includes(item.category || '其他'));
+}
+
+function newNovelCharacterTemplateCategory(character) {
+  if (character?.template_category) return character.template_category;
+  const template = newNovelSelectedCharacterTemplates().find(item => item.name === character?.template_source);
+  return template?.category || '';
+}
+
+function newNovelCharacterCanBeProtagonist(character) {
+  if (typeof character?.can_be_protagonist === 'boolean') return character.can_be_protagonist;
+  return newNovelProtagonistTemplateCategories.includes(newNovelCharacterTemplateCategory(character));
+}
+
 function newNovelProtagonist() {
-  return (newNovelRoster?.characters || []).find(item => item.name === newNovelProtagonistName) || null;
+  const chosen = (newNovelRoster?.characters || []).find(item => item.name === newNovelProtagonistName);
+  return chosen && newNovelCharacterCanBeProtagonist(chosen) ? chosen : null;
 }
 
 function selectNewNovelProtagonist(name) {
   if (!name || name === newNovelProtagonistName) return;
-  if (!(newNovelRoster?.characters || []).some(item => item.name === name)) return;
+  const character = (newNovelRoster?.characters || []).find(item => item.name === name);
+  if (!character || !newNovelCharacterCanBeProtagonist(character)) {
+    notify('主角只能从「主角」或「女主」模板产生的角色中选择。', 'error');
+    return;
+  }
   newNovelProtagonistName = name;
   newNovelDraft.characterMode = 'single';
   newNovelFlowStart = '';
@@ -11028,6 +11055,12 @@ async function refreshNewNovelCharacters() {
     render();
     return;
   }
+  if (!newNovelProtagonistTemplateSelected()) {
+    newNovelRosterError = '请先在阶段顶部选择至少 1 个「主角」或「女主」类型的角色模板，'
+      + '主角只能从主角模板产生的角色中选择。';
+    render();
+    return;
+  }
   const requestToken = ++newNovelRosterToken;
   newNovelRosterBusy = true;
   newNovelRosterError = '';
@@ -11044,8 +11077,8 @@ async function refreshNewNovelCharacters() {
       summary: data.summary || '',
       key_points: Array.isArray(data.key_points) ? data.key_points : [],
     };
-    const names = (newNovelRoster.characters || []).map(item => item.name);
-    if (!names.includes(newNovelProtagonistName)) newNovelProtagonistName = '';
+    const chosen = (newNovelRoster.characters || []).find(item => item.name === newNovelProtagonistName);
+    if (!chosen || !newNovelCharacterCanBeProtagonist(chosen)) newNovelProtagonistName = '';
     newNovelStageSummaries.character = {
       summary: newNovelRoster.summary,
       key_points: [...newNovelRoster.key_points],
@@ -11349,10 +11382,10 @@ function newNovelChatBlock(key, label) {
           element('span', {}, '创作助手'),
           prose(flowStage
             ? (key === 'faction'
-              ? '右侧关键势力会按世界观与势力模板生成并自动检查；可以在这里直接说想调整哪个势力。'
+              ? '右侧关键势力会按世界观与势力模板生成并自动检查，名称与设定会改名改写、不照搬模板；可以在这里直接说想调整哪个势力。'
               : key === 'character'
-                ? '右侧关键角色已基于已构造的关键势力准备；点选一个角色作为主角，也可以在这里直接说想调整谁。'
-                : '右侧大纲流程图会随对话更新；可以修改开始/结束节点，或在这里补充你的想法。')
+                ? '右侧关键角色已基于已构造的关键势力准备，角色名称与设定会改写；主角只能从「主角」或「女主」模板产生的角色中选择。'
+                : '右侧大纲流程图会随对话更新，世界观与剧情会改名改写、不照搬模板；可以修改开始/结束节点，或在这里补充你的想法。')
             : (newNovelChatBusy ? '正在结合作品基础与参考模板生成候选方案…' : '正在准备候选方案…')))])),
     options.length ? element('div', {class: 'new-novel-chat-options'},
       ...options.map(option => button(`选项 ${option.number}`,
@@ -11370,6 +11403,7 @@ function newNovelFlowFactions(names) {
 }
 
 function newNovelRosterCard(character, selected) {
+  const canSelect = newNovelCharacterCanBeProtagonist(character);
   const lines = [
     ['定位', character.role],
     ['身份', character.identity],
@@ -11383,9 +11417,12 @@ function newNovelRosterCard(character, selected) {
       element('div', {class: 'new-novel-roster-name'},
         element('strong', {}, character.name || '未命名角色'),
         selected ? element('span', {class: 'pill'}, '主角')
-          : (character.template_source ? element('span', {class: 'pill'}, `模板：${character.template_source}`) : null)),
-      button(selected ? '当前主角' : '设为主角', () => selectNewNovelProtagonist(character.name),
-        selected ? 'secondary' : 'primary', selected)),
+          : (character.template_source
+            ? element('span', {class: 'pill'}, `模板：${character.template_source}${character.template_category ? ` · ${character.template_category}` : ''}`)
+            : null)),
+      canSelect ? button(selected ? '当前主角' : '设为主角', () => selectNewNovelProtagonist(character.name),
+        selected ? 'secondary' : 'primary', selected)
+        : element('span', {class: 'pill'}, '非主角模板')),
     element('div', {class: 'new-novel-roster-tags'},
       ...(character.traits || []).slice(0, 6).map(trait => element('span', {class: 'new-novel-chip'}, trait))),
     ...lines.map(([label, value]) => element('p', {class: 'new-novel-roster-line'},
@@ -11558,32 +11595,41 @@ function newNovelFactionBlock() {
 
 function newNovelRosterBlock() {
   const selectedTemplates = newNovelSelected.character.size;
-  const expected = selectedTemplates ? Math.min(selectedTemplates, 30) : 16;
+  const expected = Math.min(selectedTemplates, 30);
   const factionsReady = newNovelFactionStageReady();
-  if (factionsReady && !newNovelRoster && !newNovelRosterBusy && !newNovelLoading && !newNovelRosterError) {
+  const protagonistTemplateReady = newNovelProtagonistTemplateSelected();
+  if (factionsReady && protagonistTemplateReady && !newNovelRoster && !newNovelRosterBusy
+      && !newNovelLoading && !newNovelRosterError) {
     queueMicrotask(() => {
-      if (factionsReady && !newNovelRoster && !newNovelRosterBusy && !newNovelRosterError) void refreshNewNovelCharacters();
+      if (factionsReady && protagonistTemplateReady && !newNovelRoster && !newNovelRosterBusy
+          && !newNovelRosterError) void refreshNewNovelCharacters();
     });
   }
   const characters = newNovelRoster?.characters || [];
   const protagonist = newNovelProtagonist();
   const busy = newNovelRosterBusy;
+  const emptyText = busy ? '正在根据角色模板与已构造势力生成关键角色…'
+    : newNovelLoading ? '正在加载模板…'
+    : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
+    : !protagonistTemplateReady
+      ? '请先选择至少 1 个「主角」或「女主」类型的角色模板；主角只能从主角模板产生的角色中选择。'
+    : '等待关键角色。';
   return element('section', {class: 'new-novel-flow-panel new-novel-roster-panel'},
     element('div', {class: 'new-novel-flow-head'},
       element('div', {class: 'new-novel-flow-heading'},
         element('strong', {}, `关键角色 · ${characters.length || expected}`),
         muted(busy ? '正在根据模板与对话更新…'
           : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
-          : `${protagonist ? `主角：${protagonist.name}` : '点击角色卡设为主角'}`)),
+          : !protagonistTemplateReady ? '请先在阶段顶部选择至少 1 个「主角」或「女主」类型的角色模板。'
+          : `${protagonist ? `主角：${protagonist.name}` : '只能从主角模板产生的角色中选择主角'}`)),
       actions(button('重新生成', () => void refreshNewNovelCharacters(), 'secondary',
-        busy || !factionsReady || newNovelLoading))),
+        busy || !factionsReady || !protagonistTemplateReady || newNovelLoading))),
     newNovelRosterError ? muted(`关键角色生成失败：${newNovelRosterError}`) : null,
     element('div', {class: 'new-novel-flow-scroll new-novel-roster-scroll'},
       ...(characters.length
-        ? characters.map(character => newNovelRosterCard(character, character.name === newNovelProtagonistName))
-        : [muted(busy ? '正在根据角色模板与已构造势力生成关键角色…'
-          : (newNovelLoading ? '正在加载模板…'
-            : (factionsReady ? '等待关键角色。' : '请先完成关键势力构造并通过势力体系检查。')))])));
+        ? characters.map(character => newNovelRosterCard(character,
+          character.name === newNovelProtagonistName && newNovelCharacterCanBeProtagonist(character)))
+        : [muted(emptyText)])));
 }
 
 function newNovelFlowNodeCard(node, kind = 'beat', collapsible = false) {
@@ -11885,8 +11931,10 @@ function newNovelView() {
           newNovelRosterBlock()),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
-          !newNovelRoster || newNovelRosterBusy ? muted('正在根据角色模板与关键势力生成角色。')
-            : !newNovelProtagonistName ? muted('先从右侧角色卡中点选一个主角，再进入大纲构造。') : null,
+          !newNovelProtagonistTemplateSelected()
+            ? muted('请先选择至少 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择。')
+            : !newNovelRoster || newNovelRosterBusy ? muted('正在根据角色模板与关键势力生成角色。')
+            : !newNovelProtagonist() ? muted('只能从主角模板产生的角色中选择主角，再进入大纲构造。') : null,
           button('下一步：大纲构造', () => newNovelGoStage(4), 'primary',
             !newNovelCharacterStageReady())));
     }
@@ -12174,7 +12222,8 @@ function applyNewNovelDraftPayload(payload = {}) {
     ? payload.outline_flow : null;
   newNovelProtagonistName = newNovelRoster && typeof payload.protagonist_name === 'string'
     ? payload.protagonist_name : '';
-  if (newNovelProtagonistName && !(newNovelRoster?.characters || []).some(item => item.name === newNovelProtagonistName)) {
+  if (newNovelProtagonistName && !(newNovelRoster?.characters || []).some(item =>
+      item.name === newNovelProtagonistName && newNovelCharacterCanBeProtagonist(item))) {
     newNovelProtagonistName = '';
   }
   newNovelFlowStart = typeof payload.outline_start === 'string' ? payload.outline_start : '';

@@ -5,7 +5,8 @@ from api.faction_audit import precheck_factions
 from api.writing_schemas import (CreationCharacterOnlyRoster, CreationFactionAudit,
                                  CreationFactionAuditEvidence, CreationFactionAuditFinding,
                                  CreationFactionRoster, CreationRosterCharacter,
-                                 CreationRosterFaction)
+                                 CreationRosterFaction, CreationOutlineFlow,
+                                 CreationFlowNode, CreationFlowCharacterPath)
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -131,7 +132,8 @@ def test_character_roster_from_existing_factions(novel, monkeypatch):
     payload = {
         "stage": "character", "title": "归墟灯", "genre": "东方玄幻", "styles": "冷峻克制",
         "roster_mode": "characters_only",
-        "selected_names": ["角色模板甲"], "selected_templates": [{"name": "角色模板甲"}],
+        "selected_names": ["角色模板甲"],
+        "selected_templates": [{"name": "角色模板甲", "category": "主角"}],
         "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
         "messages": [{"role": "user", "content": "生成关键角色"}],
     }
@@ -143,6 +145,8 @@ def test_character_roster_from_existing_factions(novel, monkeypatch):
     assert seen["count"] == 1
     body = response.json()
     assert body["characters"][0]["faction"] == "灯楼"
+    assert body["characters"][0]["template_category"] == "主角"
+    assert body["characters"][0]["can_be_protagonist"] is True
     assert "factions" not in body
 
     def invented(*args, **kwargs):
@@ -177,3 +181,120 @@ def test_split_draft_persists_v4_fields(novel):
     assert saved["faction_roster"]["factions"][0]["name"] == "灯楼"
     assert saved["faction_audit"]["verdict"] == "pass"
     assert saved["chats"]["faction"][0]["content"] == "生成势力"
+
+
+def test_faction_roster_rejects_copied_template_names_and_retries(novel, monkeypatch):
+    contexts = []
+
+    def copied(role, context, profile=None):
+        contexts.append(context)
+        return CreationFactionRoster(
+            factions=[CreationRosterFaction(**{**FACTION_LAMP, "name": "剑来"})],
+            summary="复用了世界观模板名称。", key_points=[])
+
+    monkeypatch.setattr(agents, "generate", copied)
+    response = novel["client"].post("/api/v1/novel-assistant/faction-roster",
+                                    json=roster_payload(), headers=novel["headers"]["writer"])
+    assert response.status_code == 502
+    assert "原创性" in response.json()["detail"]
+    assert len(contexts) == 2
+    assert "retry_note" in contexts[1]
+    assert "剑来" in contexts[0]["avoid_template_names"]
+    assert "势力模板甲" in contexts[0]["avoid_template_names"]
+
+
+def test_character_roster_requires_protagonist_template(novel, monkeypatch):
+    payload = {
+        "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
+        "roster_mode": "characters_only",
+        "selected_names": ["配角模板甲"],
+        "selected_templates": [{"name": "配角模板甲", "category": "配角"}],
+        "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
+        "messages": [{"role": "user", "content": "生成关键角色"}],
+    }
+    called = []
+    monkeypatch.setattr(agents, "generate", lambda *a, **k: called.append(1))
+    response = novel["client"].post("/api/v1/novel-assistant/character-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 422
+    assert "主角" in response.json()["detail"]
+    assert not called
+
+
+def test_character_roster_marks_only_protagonist_templates(novel, monkeypatch):
+    payload = {
+        "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
+        "roster_mode": "characters_only",
+        "selected_names": ["主角模板甲", "配角模板乙"],
+        "selected_templates": [
+            {"name": "主角模板甲", "category": "主角"},
+            {"name": "配角模板乙", "category": "配角"},
+        ],
+        "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
+        "messages": [{"role": "user", "content": "生成关键角色"}],
+    }
+
+    def generate(role, context, profile=None):
+        return CreationCharacterOnlyRoster(
+            characters=[
+                CreationRosterCharacter(name="沈砚", role="主角", template_source="主角模板甲",
+                                        faction="灯楼"),
+                CreationRosterCharacter(name="顾晚", role="配角", template_source="配角模板乙",
+                                        faction="散人"),
+            ],
+            summary="主角与配角的对照。", key_points=["主角来自主角模板"])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    response = novel["client"].post("/api/v1/novel-assistant/character-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    characters = response.json()["characters"]
+    by_name = {item["name"]: item for item in characters}
+    assert by_name["沈砚"]["can_be_protagonist"] is True
+    assert by_name["沈砚"]["template_category"] == "主角"
+    assert by_name["顾晚"]["can_be_protagonist"] is False
+    assert by_name["顾晚"]["template_category"] == "配角"
+
+    # 角色姓名复制所选模板人物名时会被拒绝并重试，最终 502。
+    calls = []
+
+    def copied(role, context, profile=None):
+        calls.append(context)
+        return CreationCharacterOnlyRoster(
+            characters=[
+                CreationRosterCharacter(name="主角模板甲", role="主角", template_source="主角模板甲",
+                                        faction="灯楼"),
+                CreationRosterCharacter(name="顾晚", role="配角", template_source="配角模板乙",
+                                        faction="散人"),
+            ],
+            summary="复制模板名称。", key_points=[])
+
+    monkeypatch.setattr(agents, "generate", copied)
+    rejected = novel["client"].post("/api/v1/novel-assistant/character-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert rejected.status_code == 502
+    assert len(calls) == 2
+    assert "原创性" in rejected.json()["detail"]
+
+
+def test_outline_flow_rejects_copied_world_template_names(novel, monkeypatch):
+    flow = CreationOutlineFlow(
+        start=CreationFlowNode(title="开局", summary="主角接下旧约。"),
+        end=CreationFlowNode(title="结局", summary="主角还清旧约。"),
+        volumes=[CreationFlowNode(title="第一卷", summary="立约", children=[
+            CreationFlowNode(title="入局", summary="主角进入剑来世界。", characters=["周砚"])])],
+        paths=[CreationFlowCharacterPath(name="周砚", presence="全程", volumes=["第一卷"])],
+        summary="在剑来世界展开的大纲。", key_points=["开篇立约"])
+    monkeypatch.setattr(agents, "generate", lambda *a, **k: flow)
+    payload = {
+        "stage": "world", "title": "归墟灯", "genre": "东方玄幻",
+        "selected_names": ["剑来"], "selected_templates": [{"name": "剑来", "source": "测试书"}],
+        "plot_names": ["完整剧情模板"], "plot_templates": [{"name": "完整剧情模板"}],
+        "protagonist": {"name": "周砚"}, "characters": [{"name": "周砚"}],
+        "factions": [{"name": "灯楼"}],
+        "messages": [{"role": "user", "content": "生成大纲"}],
+    }
+    response = novel["client"].post("/api/v1/novel-assistant/outline-flow",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 502
+    assert "原创性" in response.json()["detail"]

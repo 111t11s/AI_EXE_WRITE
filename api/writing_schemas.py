@@ -1321,6 +1321,8 @@ class CreationRosterCharacter(Generated):
     name: str = Field(min_length=1, max_length=80)
     role: str = Field(default="", max_length=120)
     template_source: str = Field(default="", max_length=160)
+    template_category: str = Field(default="", max_length=20)
+    can_be_protagonist: bool = False
     identity: str = Field(default="", max_length=500)
     motivation: str = Field(default="", max_length=500)
     conflict: str = Field(default="", max_length=500)

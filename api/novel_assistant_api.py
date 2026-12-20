@@ -15,6 +15,7 @@ from db.models import WorldTemplate
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
 from api.database import Database, transaction
 from api.generation_stream import generation_response
+from api.novel_originality import check_original_result, template_avoid_names
 from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.novel_schemas import ProjectCreate
@@ -22,6 +23,7 @@ from api.writing_schemas import (CreationPlanReceipt, CreationStageConstructs, C
                                  CreationRosterFaction, OutlineTheme)
 from agents.outline_skills import OutlineSkillError, outline_skill_selection
 from db import novel_creation_drafts as draft_db
+from core.template_rules import PROTAGONIST_TEMPLATE_CATEGORIES
 
 router = APIRouter(prefix="/novel-assistant")
 _sessions: dict[str, ConversationState] = {}
@@ -224,7 +226,36 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "start": request.start,
         "end": request.end,
         "messages": [message.model_dump() for message in getattr(request, "messages", [])],
+        "avoid_template_names": template_avoid_names(request),
     }
+
+
+async def _generate_checked(role, context, payload, *, label: str, validator=None):
+    """生成结果不得复用所选模板名称/来源名称；不合规时自动重试一次。"""
+    from api.novel_writing_api import generate
+
+    avoid = context.get("avoid_template_names") or []
+    result = await generate(role, context, payload)
+    try:
+        check_original_result(result, avoid)
+        if validator:
+            validator(result, context)
+        return result
+    except ValueError as exc:
+        retry_context = {
+            **context,
+            "retry_note": (f"上一次生成未通过原创性检查：{exc}。"
+                           "模板只作结构参考，必须换用全新名称并改写设定，"
+                           "不得出现所选模板及其来源作品中的名称、专有名词或原文设定。"),
+        }
+        result = await generate(role, retry_context, payload)
+        try:
+            check_original_result(result, avoid)
+            if validator:
+                validator(result, retry_context)
+            return result
+        except ValueError as exc2:
+            raise HTTPException(502, f"{label}未通过原创性校验：{exc2}") from None
 
 
 @router.post("/stage-chat", summary="新建小说阶段确认对话")
@@ -264,7 +295,8 @@ async def faction_roster(request: StageChatRequest, user: CurrentAccount):
         raise HTTPException(422, "关键势力最多 12 个，请减少势力模板后重试")
     context = _stage_context(request, "关键势力构造")
     context["faction_count"] = count
-    result = await generate(agents.CREATION_FACTION_ROSTER, context, WritingInput(model=request.model))
+    result = await _generate_checked(agents.CREATION_FACTION_ROSTER, context,
+                                     WritingInput(model=request.model), label="关键势力")
     return result.model_dump(mode="json")
 
 
@@ -296,7 +328,20 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
             raise HTTPException(422, "关键势力数据不完整，请先完成关键势力构造") from None
         if not factions:
             raise HTTPException(422, "请先在关键势力构造阶段完成关键势力并检查通过")
-        count = len(request.selected_names) if request.selected_names else 16
+        selected = [item for item in request.selected_templates if isinstance(item, dict)]
+        selected_names = [str(name).strip() for name in request.selected_names if str(name).strip()]
+        categories = {}
+        for item in selected:
+            name = str(item.get("name") or "").strip()
+            if name:
+                categories[name] = str(item.get("category") or "").strip()
+        if not selected_names or not selected:
+            raise HTTPException(422, "请至少选择 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择")
+        if not any(category in PROTAGONIST_TEMPLATE_CATEGORIES for category in categories.values()):
+            raise HTTPException(422, "至少需要选择 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择")
+        count = len(selected_names)
+        if len(selected) != count:
+            raise HTTPException(422, "角色模板数据不一致，请重新选择角色模板")
         if count > 30:
             raise HTTPException(422, "角色模板最多选择 30 个，请减少模板后重试")
         allowed = {faction.name.strip() for faction in factions}
@@ -304,12 +349,24 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
         context["count"] = count
         context["factions"] = [faction.model_dump(mode="json") for faction in factions]
         context["faction_names"] = sorted(allowed)
-        result = await generate(agents.CREATION_CHARACTER_ROSTER_FROM_FACTIONS, context,
-                                WritingInput(model=request.model))
-        for item in result.characters:
-            faction = (item.faction or "").strip()
-            if faction and faction != "散人" and faction not in allowed:
-                raise HTTPException(502, f"模型返回了未在关键势力清单中的势力归属「{faction}」，请重试生成")
+
+        def validate_characters(result, _context):
+            sources = [str(item.template_source or "").strip() for item in result.characters]
+            if len(sources) != count or sorted(sources) != sorted(selected_names):
+                raise ValueError("角色图鉴必须与已选角色模板一一对应")
+            for item in result.characters:
+                faction = (item.faction or "").strip()
+                if faction and faction != "散人" and faction not in allowed:
+                    raise ValueError(f"角色「{item.name}」的势力归属「{faction}」不在关键势力清单中")
+                category = categories.get(str(item.template_source or "").strip(), "")
+                item.template_category = category
+                item.can_be_protagonist = category in PROTAGONIST_TEMPLATE_CATEGORIES
+            if not any(item.can_be_protagonist for item in result.characters):
+                raise ValueError("模型没有生成主角或女主模板对应的角色")
+
+        result = await _generate_checked(agents.CREATION_CHARACTER_ROSTER_FROM_FACTIONS, context,
+                                         WritingInput(model=request.model), label="关键角色",
+                                         validator=validate_characters)
         return result.model_dump(mode="json")
 
     count = len(request.selected_names) if request.selected_names else 16
@@ -320,7 +377,8 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
     context = _stage_context(request, "角色生成")
     context["count"] = count
     context["faction_count"] = len(request.faction_names) if request.faction_names else 4
-    result = await generate(agents.CREATION_CHARACTER_ROSTER, context, WritingInput(model=request.model))
+    result = await _generate_checked(agents.CREATION_CHARACTER_ROSTER, context,
+                                     WritingInput(model=request.model), label="关键势力与角色")
     return result.model_dump(mode="json")
 
 
@@ -339,7 +397,8 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
     if not request.plot_names:
         raise HTTPException(422, "大纲构造至少需要选择一个完整剧情模板")
     context = _stage_context(request, "世界观与大纲构造")
-    result = await generate(agents.CREATION_OUTLINE_FLOW, context, WritingInput(model=request.model))
+    result = await _generate_checked(agents.CREATION_OUTLINE_FLOW, context,
+                                     WritingInput(model=request.model), label="大纲流程")
     return result.model_dump(mode="json")
 
 

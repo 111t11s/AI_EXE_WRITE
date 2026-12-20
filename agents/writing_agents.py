@@ -39,6 +39,14 @@ logger = get_logger("writing_agents")
 # 规划角色共用：开篇/钩子形态的可选值与强度约定
 shape_rule = "\n" + shape_prompt()
 BACKSTORY = "你是严谨的中文小说创作者，尊重已有设定与上下文。"
+TEMPLATE_ORIGINALITY_RULE = (
+    "模板只用于借鉴结构、功能与气质，不能沿用所选模板及其来源作品的名称与设定："
+    "必须为世界观、地理、力量体系、势力、角色、招式、功法、物品重新命名并改写设定，"
+    "不得把所选模板的名称、来源作品名或其专有名词（人名/地名/势力名/组织名/招式名/物品名）用作生成结果，"
+    "不得照抄或复述模板原文、人物关系、标志性事件；只保留题材方向、功能定位与冲突结构，"
+    "用新的名称、新的背景与新的因果重新落地。"
+    "context.avoid_template_names 列出了禁止复用的所选模板名称与来源名称，也不得写进生成内容的名称或设定正文。"
+)
 
 
 @dataclass(frozen=True)
@@ -350,7 +358,8 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
     "如果 context.creation_plan.stage_constructs.world 存在，候选必须沿用其中已确认的力量规则、代价与禁忌，"
     "只在世界结构或冲突呈现方式上做差异。"
     "世界观的规则、力量代价、禁区要能互相咬合；三个候选必须在核心冲突来源、力量代价或世界结构上有明显区别。"
-    "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文。"
+    "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文；"
+    "必须为世界名、地名、势力名、力量体系、功法与人物重新命名并改写具体设定。"
     "只输出 CreationWorldSeedList 的三个候选，不解释。",
     CreationWorldSeedList, (),
 )
@@ -435,11 +444,13 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "对应模板名；如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、"
     "多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
     "势力的关系）。"
+    + TEMPLATE_ORIGINALITY_RULE
     + FACTION_ALIGNMENT_GUIDE +
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
-    "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、"
-    "冲突与弧线。如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
+    "不能遗漏、多生成或虚构模板；角色姓名、身份、背景、关系与设定都要原创改写，不得沿用模板人物名、"
+    "来源作品中的专有名词或原文设定，只吸收模板的功能定位、动机类型、冲突类型与弧线结构。"
+    "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
     "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
     "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中，主角"
     "候选也可以属于某个势力。所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新"
@@ -459,6 +470,9 @@ CREATION_FACTION_ROSTER = WritingRole(
     "必须依据世界观模板的规则、力量体系、代价、禁区与地理来设计势力。"
     "如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写对应模板名；"
     "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
+    "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
+    "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/力量体系/功法/物品改用新的原创名称并改写具体设定。"
+    + TEMPLATE_ORIGINALITY_RULE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
@@ -479,11 +493,13 @@ CREATION_FACTION_ROSTER = WritingRole(
 CREATION_FACTION_AUDIT = WritingRole(
     "新建小说·势力体系审核",
     "你是小说势力体系审核员。请审查 context.factions 中的全部关键势力，"
-    "对照 context.selected_templates（已选世界观模板）、context.title/genre/styles/requirements/outline_notes 等作品基础，"
+    "以 context.title/genre/styles/requirements/outline_notes 等作品基础为主要基准；"
+    "context.selected_templates（已选世界观模板）只作规则类型与结构参考——生成结果已改名改写，"
+    "不要因为未沿用模板的名称、地名、势力名、专有名词或原文设定就报错，也不要把模板原文当成必须对齐的硬设定；"
     "以及每个势力的 alignment/behavior/power_rank/base_power/special_power/special_limit/goal/resources/conflict/relation。"
     "只检查以下三类问题：\n"
     "1. basic_power 基础力量一致性：各势力力量梯队与基础力量是否相称、同一尺度下是否有无解释的越级碾压、"
-    "资源/地盘/常规战力/人数是否互相矛盾、是否违背世界观规则；\n"
+    "资源/地盘/常规战力/人数是否互相矛盾、是否违背作品基础与自身关键设定中的规则；\n"
     "2. special_power 特殊力量合理性：特殊力量的来源是否能由世界观规则/资源/历史解释，"
     "是否有明确代价、使用条件、限制或反制，强度是否与势力体量匹配，是否与其他势力的独占设定冲突，"
     "或强到可以直接终结全书核心矛盾；\n"
@@ -491,6 +507,9 @@ CREATION_FACTION_AUDIT = WritingRole(
     "盟友/敌人关系是否与立场明显矛盾。"
     "判定要求：只有明确矛盾、违背硬性设定或明显无解释失衡时才用 severity=\"fix\"；"
     "设定单薄、缺少解释、存在风险但仍可自圆其说时用 \"advise\"；不要为凑数报问题，不要评论文笔。"
+    "另需检查势力名称与核心设定是否直接复用所选模板或来源作品：若发现沿用模板名称、来源作品名、专有名词或原文设定，"
+    "按 basic_power 或 alignment_behavior 给出 severity=\"fix\"。"
+    "势力的 template_source 字段只记录灵感来源模板名，是合法的元数据，不算复用证据，不要据此报错。"
     "不要用“是否有感情”给邪恶减档：" + FACTION_ALIGNMENT_GUIDE +
     "每条问题必须写 category（basic_power/special_power/alignment_behavior）、severity（fix/advise）、title、detail、"
     "factions（涉及势力名，必须来自 context.factions）、evidence、suggestion。"
@@ -512,13 +531,18 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "context.faction_names 是这些关键势力的名称；context.messages 是用户与助手的对话。"
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "角色只能属于 context.faction_names 中的已有势力，或写“散人”；不得新建、改名或虚构势力。"
+    "context.selected_templates 中的 category 标识模板类型：只有 category 为「主角」或「女主」的模板生成的角色"
+    "可以作为主角候选；category 为「反派」「配角」「其他」的模板生成的角色不得写成主角候选。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
-    "不能遗漏、多生成或虚构模板；角色姓名要原创，不要直接照搬模板人物名，但必须吸收模板的身份、动机、冲突与弧线。"
+    "不能遗漏、多生成或虚构模板；角色姓名、身份、背景、关系与设定都要原创改写，不得沿用模板人物名、"
+    "来源作品名及其中的专有名词、人物关系或原文设定，只借鉴模板的功能定位、动机类型、冲突类型与弧线结构。"
     "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
-    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
+    "每个角色写 name、role（身份/叙事定位）、template_source、template_category（对应模板的 category）、"
+    "can_be_protagonist（仅对应模板 category 为「主角」或「女主」时填 true，其余填 false）、identity、motivation、conflict、arc、"
     "traits（2—5 个）、faction（只能是 context.faction_names 中的势力名或“散人”）；尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
-    "所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
+    "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
+    + TEMPLATE_ORIGINALITY_RULE +
     "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterOnlyRoster JSON。",
     CreationCharacterOnlyRoster, (),
@@ -551,7 +575,11 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "context.factions 中每一个关键势力都必须至少出现在一个卷或节点里，势力之间的结盟、对抗与资源争夺"
     "要推动节点因果，不能只作为背景名词；各势力的 alignment/behavior 是既定立场，设计结盟、背叛、合作与转折时要与之相符，不要无故全体转向。"
     "必须把选中的世界观模板规则/势力/地理与多个完整剧情模板的发起、推进、转折、高潮、结局结构融合成一条新大纲；"
-    "多个剧情模板可以各取结构功能，但不要照搬模板人物名或原样复述；不要虚构未选模板。"
+    "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、力量体系、功法、物品与人物关系改用新的原创名称并改写具体设定，"
+    "不得沿用世界模板或来源作品中的世界名、地名、势力名、人物名、功法/体系名或原文设定；"
+    "多个剧情模板可以各取结构功能，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
+    + TEMPLATE_ORIGINALITY_RULE +
+    "生成内容必须与 context.factions/context.characters 中已经构造的原创势力名与角色名保持一致。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
     CreationOutlineFlow, (),
