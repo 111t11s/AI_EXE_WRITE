@@ -14,15 +14,18 @@ PLOT = "references/plot-and-payoff.md"
 LANGUAGE = "references/viewpoint-and-language.md"
 CONFLICT = "references/conflict-and-foreshadowing.md"
 DEVELOPMENT = "references/long-form-planning.md"
+GENRE = "references/genre-and-audience.md"
+PSYCHOLOGY = "references/character-psychology.md"
+SCENE = "references/scene-and-description.md"
 MODE_FILES = {
-    "blueprint": ("references/title-and-introduction.md", CHARACTERS, PLOT, CONFLICT, DEVELOPMENT),
-    "outline": (CHARACTERS, PLOT, CONFLICT, DEVELOPMENT),
-    "characters": (CHARACTERS,),
-    "plan": (CHARACTERS, PLOT, CONFLICT, DEVELOPMENT),
-    "draft": (CHARACTERS, LANGUAGE, PLOT, CONFLICT),
-    "rewrite": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, "references/feedback-and-revision.md"),
-    "continue": (CHARACTERS, LANGUAGE, PLOT, CONFLICT),
-    "polish": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, "references/feedback-and-revision.md"),
+    "blueprint": ("references/title-and-introduction.md", CHARACTERS, PLOT, CONFLICT, DEVELOPMENT, GENRE, PSYCHOLOGY),
+    "outline": (CHARACTERS, PLOT, CONFLICT, DEVELOPMENT, GENRE, PSYCHOLOGY),
+    "characters": (CHARACTERS, PSYCHOLOGY),
+    "plan": (CHARACTERS, PLOT, CONFLICT, DEVELOPMENT, PSYCHOLOGY),
+    "draft": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, SCENE),
+    "rewrite": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, "references/feedback-and-revision.md", SCENE),
+    "continue": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, SCENE),
+    "polish": (CHARACTERS, LANGUAGE, PLOT, CONFLICT, "references/feedback-and-revision.md", SCENE),
 }
 MODE_LABELS = {"blueprint": "小说蓝图", "outline": "大纲设计", "characters": "人物设计",
                "plan": "章节规划", "draft": "正文初稿", "rewrite": "正文重写",

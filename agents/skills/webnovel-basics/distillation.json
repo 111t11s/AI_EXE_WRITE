@@ -23,13 +23,16 @@
   "retention": "完整提示词与方法仅存在本技能目录；不记录外部资料路径，不回读原文，不以外链、原文件或其校验值作为运行条件。原资料由用户管理。",
   "runtime_files": [
     "SKILL.md",
-    "references/title-and-introduction.md",
+    "references/character-psychology.md",
     "references/characters.md",
-    "references/viewpoint-and-language.md",
-    "references/plot-and-payoff.md",
-    "references/feedback-and-revision.md",
     "references/conflict-and-foreshadowing.md",
-    "references/long-form-planning.md"
+    "references/feedback-and-revision.md",
+    "references/genre-and-audience.md",
+    "references/long-form-planning.md",
+    "references/plot-and-payoff.md",
+    "references/scene-and-description.md",
+    "references/title-and-introduction.md",
+    "references/viewpoint-and-language.md"
   ],
   "automatic_modes": {
     "blueprint": [
@@ -38,32 +41,39 @@
       "references/characters.md",
       "references/plot-and-payoff.md",
       "references/conflict-and-foreshadowing.md",
-      "references/long-form-planning.md"
+      "references/long-form-planning.md",
+      "references/genre-and-audience.md",
+      "references/character-psychology.md"
     ],
     "outline": [
       "SKILL.md",
       "references/characters.md",
       "references/plot-and-payoff.md",
       "references/conflict-and-foreshadowing.md",
-      "references/long-form-planning.md"
+      "references/long-form-planning.md",
+      "references/genre-and-audience.md",
+      "references/character-psychology.md"
     ],
     "characters": [
       "SKILL.md",
-      "references/characters.md"
+      "references/characters.md",
+      "references/character-psychology.md"
     ],
     "plan": [
       "SKILL.md",
       "references/characters.md",
       "references/plot-and-payoff.md",
       "references/conflict-and-foreshadowing.md",
-      "references/long-form-planning.md"
+      "references/long-form-planning.md",
+      "references/character-psychology.md"
     ],
     "draft": [
       "SKILL.md",
       "references/characters.md",
       "references/viewpoint-and-language.md",
       "references/plot-and-payoff.md",
-      "references/conflict-and-foreshadowing.md"
+      "references/conflict-and-foreshadowing.md",
+      "references/scene-and-description.md"
     ],
     "rewrite": [
       "SKILL.md",
@@ -71,14 +81,16 @@
       "references/viewpoint-and-language.md",
       "references/plot-and-payoff.md",
       "references/conflict-and-foreshadowing.md",
-      "references/feedback-and-revision.md"
+      "references/feedback-and-revision.md",
+      "references/scene-and-description.md"
     ],
     "continue": [
       "SKILL.md",
       "references/characters.md",
       "references/viewpoint-and-language.md",
       "references/plot-and-payoff.md",
-      "references/conflict-and-foreshadowing.md"
+      "references/conflict-and-foreshadowing.md",
+      "references/scene-and-description.md"
     ],
     "polish": [
       "SKILL.md",
@@ -86,7 +98,8 @@
       "references/viewpoint-and-language.md",
       "references/plot-and-payoff.md",
       "references/conflict-and-foreshadowing.md",
-      "references/feedback-and-revision.md"
+      "references/feedback-and-revision.md",
+      "references/scene-and-description.md"
     ]
   },
   "excluded": [
@@ -250,6 +263,7 @@
   ],
   "additional_reviews": [
     "full-course-distillation.json",
-    "new-writer-distillation.json"
+    "new-writer-distillation.json",
+    "complementary-distillation.json"
   ]
 }

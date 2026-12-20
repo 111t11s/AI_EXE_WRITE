@@ -1,0 +1,37 @@
+{
+  "version": 1,
+  "collection": "写作教程与素材补充抽取（第一批）",
+  "source_dependency": false,
+  "reviewed_extracted_docs": 200,
+  "method": "对已抽取的教程、大纲、新人篇、类型文、场景文案与心理学文本做规模统计、主题覆盖与抽样阅读；类别知识另与现有 12 个大纲专项技能和 24 个技能目录比对，避免重复造方法。",
+  "outputs": {
+    "webnovel-basics": [
+      "SKILL.md",
+      "references/genre-and-audience.md",
+      "references/character-psychology.md",
+      "references/scene-and-description.md"
+    ],
+    "knowledge": [
+      "../knowledge/novel_categories.json",
+      "../knowledge/scene_bank_index.json",
+      "../knowledge/psychology_index.json"
+    ]
+  },
+  "retained": [
+    "类别、子类、受众与标签的层级关系，避免标签堆砌替代读者承诺。",
+    "男频/女频/中性作为阅读侧重点而非内容禁令。",
+    "人物动机、情绪、关系与创伤的可信度约束，不把心理学当诊断。",
+    "场景任务、细节选择、描写密度与场景类型的可执行检查。"
+  ],
+  "excluded": [
+    "成功保证、流量/订阅收益推断、平台时效性信息。",
+    "把心理学术语、微表情或读心术当作确定事实。",
+    "原文长段落、小说桥段与场景句子的逐字复制。",
+    "未抽取完成的 PDF/PPT/旧版 DOC 内容不冒充已审阅。"
+  ],
+  "gaps": [
+    "男频/女频及科幻/言情等旧版 DOC 仍待转换后复核。",
+    "心理学 PDF/PPT 只抽取了少量 TXT，后续只精读与人物相关的章节。",
+    "场景素材目前只建索引与使用规则，尚未接入运行时检索接口。"
+  ]
+}

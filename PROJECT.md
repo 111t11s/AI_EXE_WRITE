@@ -599,7 +599,7 @@ description: <中文一句话>
 - **不做 YAML 解析**：切成 header/body，只校验 `name: <id>` 存在且正文非空；`description` 运行时不读（页面标题来自代码常量）。
 - `references/` 子目录**不会自动扫描**，由各 `*_skills.py` 白名单逐文件读取；多文件以空行拼接。
 - 文件缺失/为空/名称不符 → `*SkillError` → API 转 503。
-- `distillation.json` / `sources.json` / `serial-writing-workflow` 只作溯源与维护用，不进运行时 prompt。
+- `distillation.json` / `sources.json` / `complementary-distillation.json` / `serial-writing-workflow` 只作溯源与维护用，不进运行时 prompt。
 
 ### 10.2 24 个技能
 
@@ -608,7 +608,7 @@ description: <中文一句话>
 | 题材大纲（12 专项 + 1 通用） | `outline-general`（**总是加载**）+ `outline-xuanhuan/urban/wuxia/xianxia/history/scifi/mystery/fantasy/romance/game/apocalypse/supernatural` |
 | 正文写作 | `prose-writing`（SKILL + `references/scene-craft.md`、`story-rhythm.md`，重写再加 `revision.md`） |
 | 开篇 | `opening-chapters`（SKILL + `references/opening-methods.md`） |
-| 网文基础 | `webnovel-basics`（按 8 种模式选文件） |
+| 网文基础 | `webnovel-basics`（按 8 种模式选文件；新增题材/受众、人物心理、场景描写三份白名单引用） |
 | 一致性四阶段 | `consistency-evidence` / `consistency-compare` / `consistency-merge` / `consistency-verify` |
 | 其他 | `chapter-conformance`、`setting-expansion`、`humanizer`（去 AI 味，仅"减弱 AI 痕迹"任务加载）、`serial-writing-workflow`（不自动注入） |
 ### 10.3 题材匹配规则
@@ -619,6 +619,7 @@ description: <中文一句话>
 
 - `opening-chapters` 只在**全书第 1–3 章**加载，判定是 `type(chapter_number) is int and chapter_number in (1,2,3)`（`agents/prose_skills.py:50-53`）。用全书章序，**不用数据库 ID、不用卷内序号**；新卷第一章不算全书开篇。
 - 世界观蓝图加载 `outline_* + webnovel(blueprint)`；项目页"生成/重写世界观"**不加载任何技能**；审读、一致性简单路径、选题不加载技能。
+- `webnovel-basics` 新增三份按任务读取的引用：`genre-and-audience`（蓝图/大纲）、`character-psychology`（蓝图/大纲/角色/章节规划）、`scene-and-description`（正文初稿/续写/重写/润色）；它们同样由 `agents/webnovel_skills.py` 的 `MODE_FILES` 白名单加载，不改变其他角色不加载技能的约束。
 
 ### 10.5 模型调用
 
@@ -643,6 +644,13 @@ description: <中文一句话>
 | 代码围栏 | 闭合的剥掉；未闭合直接判定失败，绝不保存半截 |
 | 纯文本正文 | 仅正文允许非 JSON，其余结构化任务必须 JSON |
 | 新建小说模板原创性 | 所选模板只作结构参考；势力/角色/大纲生成结果不得复用模板名称、来源作品名或原文设定（`template_source` 元数据除外），自动重试一次后仍不合规返回 502；新流程角色构造须至少 1 个 `lead_candidate=true` 的角色模板，主角只能从 `can_be_protagonist` 为 true 的角色中选择（新角色字段 `template_role_position`/`template_functions`）。除名称校验外，大纲阶段增加 `outline-audit` 结构原创性审查：对照所选模板检查开局、金手指、角色功能、势力/反派、升级路线、结局是否复刻；每条结论必须有模板与大纲（或作品基础）双边引文；`fix` 项阻断创建。生成提示词携带 `adaptation_mode`（`reconstruct` 默认 / `elements` / `close`）与 `same_source_groups`，反克隆规则要求至少改写开局事件、金手指/导师功能、势力关系/反派结构、升级路线、主角目标、终局解法中的 4 项，禁止原顺序复现退婚三年之约、戒指老爷爷、收集异火、外院灵火值、丹会、魂殿分殿总殿、献祭成神、帝焰斩魔、异族女王强行结契等标志性桥段组合。前端阶段 1 提供「改编强度」，阶段 2/3/4 显示同源模板风险提示，大纲面板显示结构审查结果并提供「重新审查」；旧草稿首次打开时自动补做审查。阶段 2 可选最多 3 个世界观（1 主 + 最多 2 辅）并按维度融合；`auxiliary_world_templates` 与 `WORLD_FUSION_GUIDE` 约束辅助世界观只提供地理/势力/风俗/历史/冲突母题/力量代价；大纲结构审查新增 `world_fusion` 类别。 |
+
+### 10.7 写作知识库与补充技能引用
+
+- `agents/knowledge/` 是独立的结构化写作知识库，不默认注入运行时 prompt；与 `agents/skills/` 的技能规则分工维护。目录含 `novel_categories.json`（12 个主类别 + 12 个常见标签，记录读者承诺、开局/大纲/人物抓手、常见冲突与偏离信号）、`scene_bank_index.json`（15 套场景文案与 13 个已抽取描写词汇类别的索引）、`psychology_index.json`（23 个心理学文档的主题索引及抽取状态）与 `README.md`。
+- 这三份索引只记录结构、来源和使用规则，不把大体量素材整库拼接；`novel_categories.json` 已有完整的 12 类结构，但尚未接入前端题材选择器或运行时检索接口。
+- `agents/skills/webnovel-basics` 新增 `references/genre-and-audience.md`、`references/character-psychology.md`、`references/scene-and-description.md`，由 `MODE_FILES` 按任务加载；`distillation.json` 的 `runtime_files` 与 `automatic_modes` 同步更新，`complementary-distillation.json` 记录本轮 200 个已抽取文档的覆盖、取舍与缺口。现有 `sources.json` 的 37 条大纲溯源记录保持不变。
+- 当前素材抽取覆盖 521 个清理后文件中的 200 个 `.txt/.docx`（约 232 万字符）；`.doc` 263 个仍是主要缺口，尤其是男频/女频与部分大纲、类型专题资料。
 
 ---
 

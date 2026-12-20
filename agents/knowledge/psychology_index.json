@@ -1,0 +1,245 @@
+{
+  "version": 1,
+  "description": "心理学资料索引。用于人物动机、情绪、关系与创伤的可信度参考；不把人物当病例，不把心理学概念当绝对规律。",
+  "source_root": "meterials/994小说写作教程",
+  "docs": [
+    {
+      "title": "国家心理咨询师培训教材",
+      "source": "4、写作素材一/心理学篇/国家心理咨询师培训教材.txt",
+      "chars": 254873,
+      "themes": [
+        "基础概念",
+        "情绪/认知/动机"
+      ],
+      "extracted": true,
+      "format": ".txt"
+    },
+    {
+      "title": "行为心理学--教你读心术",
+      "source": "4、写作素材一/心理学篇/行为心理学--教你读心术.txt",
+      "chars": 7648,
+      "themes": [
+        "人格与行为",
+        "人际与动机"
+      ],
+      "extracted": true,
+      "format": ".txt"
+    },
+    {
+      "title": "侦探小说开篇方式另类研究（转）",
+      "source": "4、写作素材一/心理学篇/侦探小说开篇方式另类研究（转）.txt",
+      "chars": 2713,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": true,
+      "format": ".txt"
+    },
+    {
+      "title": "侦探的战略思维训练",
+      "source": "4、写作素材一/心理学篇/侦探的战略思维训练.txt",
+      "chars": 1366,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": true,
+      "format": ".txt"
+    },
+    {
+      "title": "FBI教你读心术",
+      "source": "4、写作素材一/心理学篇/FBI教你读心术.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "十四个很准的心理暗示-看人际EQ心理学",
+      "source": "4、写作素材一/心理学篇/十四个很准的心理暗示-看人际EQ心理学.doc",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".doc"
+    },
+    {
+      "title": "国家心理咨询师考试心理治疗学习笔记",
+      "source": "4、写作素材一/心理学篇/国家心理咨询师考试心理治疗学习笔记.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "基础心理学课件",
+      "source": "4、写作素材一/心理学篇/基础心理学课件.ppt",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".ppt"
+    },
+    {
+      "title": "心理咨询师培训教程",
+      "source": "4、写作素材一/心理学篇/心理咨询师培训教程.doc",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".doc"
+    },
+    {
+      "title": "心理咨询师的问诊策略",
+      "source": "4、写作素材一/心理学篇/心理咨询师的问诊策略.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "心理咨询师辅导手册(1)",
+      "source": "4、写作素材一/心理学篇/心理咨询师辅导手册(1).doc",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".doc"
+    },
+    {
+      "title": "心理学与生活",
+      "source": "4、写作素材一/心理学篇/心理学与生活.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "成长心理桉例集",
+      "source": "4、写作素材一/心理学篇/成长心理桉例集.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "最全普通心理学课件",
+      "source": "4、写作素材一/心理学篇/最全普通心理学课件.ppt",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".ppt"
+    },
+    {
+      "title": "爱挑刺的人存在的三种心理",
+      "source": "4、写作素材一/心理学篇/爱挑刺的人存在的三种心理.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "行为背后的心理秘密",
+      "source": "4、写作素材一/心理学篇/行为背后的心理秘密.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "重庆医科大学-心理咨询师培训教材普通心理学(2011年4月)",
+      "source": "4、写作素材一/心理学篇/重庆医科大学-心理咨询师培训教材普通心理学(2011年4月).ppt",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".ppt"
+    },
+    {
+      "title": "集中注意力",
+      "source": "4、写作素材一/心理学篇/集中注意力.doc",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".doc"
+    },
+    {
+      "title": "九型人格(心理学)",
+      "source": "4、写作素材一/心理学资料/九型人格(心理学).ppt",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".ppt"
+    },
+    {
+      "title": "做你自己",
+      "source": "4、写作素材一/心理学资料/做你自己.pdf",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pdf"
+    },
+    {
+      "title": "每天懂一点好玩心理学",
+      "source": "4、写作素材一/心理学资料/每天懂一点好玩心理学.epub",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".epub"
+    },
+    {
+      "title": "让你彻悟人生的555句金玉良言",
+      "source": "4、写作素材一/心理学资料/让你彻悟人生的555句金玉良言.doc",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".doc"
+    },
+    {
+      "title": "骗术集锦",
+      "source": "4、写作素材一/心理学资料/骗术集锦.pps",
+      "chars": 0,
+      "themes": [
+        "心理学参考"
+      ],
+      "extracted": false,
+      "format": ".pps"
+    }
+  ],
+  "usage_rules": [
+    "优先引用基础概念与行为模式，避免据此给人物贴诊断标签。",
+    "人物行为要回到具体处境、认知评价、代价与关系，而不是模板化的人格配方。",
+    "不把‘读心术/微表情’写成确定事实；角色只能根据观察和偏见作判断。",
+    "心理资料只用于提高动机与情绪的可信度，不能替代情节因果和角色个性。"
+  ]
+}

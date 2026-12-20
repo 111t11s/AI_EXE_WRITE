@@ -588,3 +588,9 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 - 辅助世界观可选维度限定为：地理结构、势力生态、社会风俗、历史传说、冲突母题、力量代价。新增 `WORLD_FUSION_GUIDE` 注入势力/角色/大纲提示词：主世界观决定时代、力量体系、境界/等级、代价、禁区与上限；辅助只能按所选维度提供抽象要素，不得引入第二套力量体系/境界表/货币体系，冲突以主世界观为准，且仍禁止照搬辅助模板专名、人物与事件。`template_avoid_names`、`template_source_groups` 纳入辅助世界观；大纲结构审查新增 `world_fusion` 类别检查超范围融合、规则冲突和辅助模板照搬。
 - 前端阶段 2 渲染融合面板：显示主世界观与每个辅助世界观的维度复选框（至少保留一个维度），勾选变化会重置并重新生成关键势力及后续构造；阶段 2/3/4 顶部显示「主世界观 + N 辅助」。旧草稿 world_ids 只有 1 个时仍按单选走，旧草稿缺省 `world_borrow={}`。
 - 验证：`pytest tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py test_deployment.py -q` 64 passed（新增辅助世界观上下文/避免名单用例）。真实 Edge（非 headless、最大化，1528×694）验证 1 主 + 1 辅融合面板、6 个维度选项、勾选「历史传说」后保存草稿持久化，页面无横向溢出；截图 `.tmp-pw/world-fusion-panel.png`。另用真实 Gemini 调 `/novel-assistant/faction-roster`（主斗破苍穹 + 辅完美世界，仅取势力生态/历史传说）返回 4 个原创势力并通过原创性校验。版本串 `world-fusion-20261220`。
+
+写作知识库与补充技能（994 小说写作教程首批抽取）：
+- 确认项目原有 `agents/skills/` 已有 24 个技能（1 个通用大纲 + 12 个题材大纲、`webnovel-basics`、`opening-chapters`、`prose-writing` 等），并已有 `sources.json`、`webnovel-basics/distillation.json` 等溯源记录；`meterials/` 只是用户管理的原始资料，不参与运行时读取。
+- 新增 `agents/knowledge/` 结构化知识库：`novel_categories.json`（12 个主类别 + 12 个标签，记录读者承诺、常见冲突、开局/大纲/人物抓手与偏离信号）、`scene_bank_index.json`（15 套场景文案与 13 个已抽取描写词汇类别索引）、`psychology_index.json`（23 个心理学文档主题索引及抽取状态）和 `README.md`。第一批从 521 个清理后文件中抽取 200 个 `.txt/.docx`（约 232 万字符）用于统计、主题覆盖和抽样；`.doc` 263 个仍是主要缺口。
+- `agents/skills/webnovel-basics` 新增 `references/genre-and-audience.md`、`references/character-psychology.md`、`references/scene-and-description.md`，按任务加入 `MODE_FILES` 白名单：蓝图/大纲读取题材与受众，角色/规划读取人物心理，正文初稿/续写/重写/润色读取场景描写；同时更新 `SKILL.md` 路由、`distillation.json` 的 `automatic_modes`/`runtime_files`，新增 `complementary-distillation.json` 记录本轮取舍与缺口。
+- 验证：`pytest tests/test_webnovel_skills.py tests/test_outline_skills.py tests/test_prose_skills.py tests/test_opening_skills.py -q` 139 passed；同步修正 `test_prose_skills.py` 对资料 JSON 后追加语态锚的解析。本轮无前端改动，版本串沿用 `world-fusion-20261220`。

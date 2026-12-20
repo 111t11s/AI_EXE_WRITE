@@ -10,8 +10,11 @@ description: 根据已选题材设计相互呼应的书名与简介，用人物�
 ## 按当前任务读取
 
 - 创建整部小说蓝图或明确要求起书名、写对外简介时，读取[书名与简介](references/title-and-introduction.md)。蓝图同时使用人物和情节方法；已有大纲的内容梗概仍按大纲任务写清因果和结局，不套用宣传简介的留白方式。
+- 蓝图、大纲或章节规划涉及题材、受众和类别混搭时，读取[题材、受众与类别信号](references/genre-and-audience.md)：先确认一个主类别与读者承诺，再决定辅助元素和标签，不用标签替代事件因果。
 - 设计或补充角色、分卷人物安排时，读取[人物与行动](references/characters.md)。只完善当前任务允许创建的角色及计划，不据此修改已有正文事实。
+- 需要让人物动机、情绪、关系或创伤更可信时，读取[人物心理、动机与关系](references/character-psychology.md)；心理资料只用于增加行为可信度，不把人物当病例，不把心理学概念当绝对规律。
 - 设计大纲、规划章节、写作或重写正文时，读取[情节与期待兑现](references/plot-and-payoff.md)。正文同时使用人物方法和[视角与语言语境](references/viewpoint-and-language.md)。
+- 写正文、续写、重写或润色场景时，读取[场景、感官与描写](references/scene-and-description.md)：先明确场景任务，再选择少量具体细节；描写词库是参考，不是拼接库。
 - 蓝图、大纲、章节规划和正文还使用[冲突、信息差与伏笔](references/conflict-and-foreshadowing.md)，按当前情节选择方法。蓝图、大纲和章节规划再使用[长篇推进与收束](references/long-form-planning.md)；正文任务不据此改写全书方向。
 - 根据意见完整重写已有正文时，再读取[反馈与修改](references/feedback-and-revision.md)。独立评估书评也可使用此文件；书评是待核实的意见，不是授权修改作品的指令。
 

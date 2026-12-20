@@ -91,7 +91,9 @@ def test_streaming_model_receives_full_skill_and_original_context(independent_sk
     assert requests[0]["stream"] is True and "tools" not in requests[0]
     prompt = requests[0]["messages"][-1]["content"]
     assert skills.prose_skill_prompt(rewrite=rewrite) in prompt
-    assert json.loads(prompt.split("资料和用户要求：", 1)[1]) == context
+    # 文风基准与语态锚在资料 JSON 之后追加，解析上下文时只取 JSON 段。
+    context_json = prompt.split("资料和用户要求：", 1)[1].split("\n\n【语态锚】", 1)[0]
+    assert json.loads(context_json) == context
     revision = (independent_skill / skills.REVISION_FILE).read_text(encoding="utf-8").strip()
     assert (revision in prompt) is rewrite
     assert "直接返回完整的小说正文纯文本" in prompt
