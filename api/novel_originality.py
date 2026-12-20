@@ -28,6 +28,40 @@ def template_avoid_names(request) -> list[str]:
     return names[:80]
 
 
+def _source_groups(items) -> list[dict]:
+    groups = {}
+    for kind, item in items:
+        if not isinstance(item, dict):
+            continue
+        source = str(item.get("source") or "").strip()
+        norm = _normalize(source)
+        if not source or not norm:
+            continue
+        group = groups.setdefault(norm, {"source": source, "count": 0, "names": [], "kinds": []})
+        group["count"] += 1
+        name = str(item.get("name") or "").strip()
+        if name and name not in group["names"]:
+            group["names"].append(name)
+        if kind and kind not in group["kinds"]:
+            group["kinds"].append(kind)
+    return sorted(groups.values(), key=lambda item: (-item["count"], item["source"]))[:12]
+
+
+def template_source_groups(request) -> list[dict]:
+    """返回所选模板中来自同一来源作品的数量，供提示词和前端提示同源风险。"""
+    references = getattr(request, "reference_templates", None) or []
+    if references:
+        items = [(str(item.get("template_kind") or "模板"), item)
+                 for item in references if isinstance(item, dict)]
+    else:
+        items = []
+        for kind, field in (("world", "selected_templates"), ("faction", "faction_templates"),
+                            ("plot", "plot_templates")):
+            for item in getattr(request, field, None) or []:
+                items.append((kind, item))
+    return [group for group in _source_groups(items) if group["count"] >= 2]
+
+
 def _texts(value, skip_keys=()) -> list[str]:
     if isinstance(value, dict):
         return [text for key, item in value.items() if key not in skip_keys

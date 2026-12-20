@@ -15,7 +15,7 @@ from db.models import WorldTemplate
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
 from api.database import Database, transaction
 from api.generation_stream import generation_response
-from api.novel_originality import check_original_result, template_avoid_names
+from api.novel_originality import check_original_result, template_avoid_names, template_source_groups
 from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.novel_schemas import ProjectCreate
@@ -96,6 +96,7 @@ class NovelWorkRequest(BaseModel):
     outline_mode: Literal["guided", "free", "strict"] = "guided"
     outline_notes: str = Field(default="", max_length=5000)
     requirements: str = Field(default="", max_length=5000)
+    adaptation_mode: Literal["reconstruct", "elements", "close"] = "reconstruct"
     selected_names: list[str] = Field(default_factory=list, max_length=30)
     selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
     plot_names: list[str] = Field(default_factory=list, max_length=30)
@@ -120,6 +121,11 @@ class FactionAuditRequest(NovelWorkRequest):
     factions: list[CreationRosterFaction] = Field(min_length=1, max_length=12)
 
 
+class OutlineAuditRequest(NovelWorkRequest):
+    outline_flow: dict[str, Any]
+    reference_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=60)
+
+
 class NovelDraftFields(BaseModel):
     """新建小说页面保存的表单字段（与前端 newNovelDraft 对应，snake_case）。"""
 
@@ -136,6 +142,7 @@ class NovelDraftFields(BaseModel):
     outline_notes: str = Field(default="", max_length=5000)
     outline_mode: Literal["guided", "free", "strict"] = "guided"
     character_mode: Literal["auto", "single", "dual", "ensemble"] = "auto"
+    adaptation_mode: Literal["reconstruct", "elements", "close"] = "reconstruct"
 
 
 class NovelDraftSelection(BaseModel):
@@ -190,6 +197,7 @@ class NovelDraftPayload(BaseModel):
     faction_audit: dict[str, Any] | None = None
     character_roster: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
+    outline_audit: dict[str, Any] | None = None
     protagonist_name: str = Field(default="", max_length=80)
     outline_start: str = Field(default="", max_length=2000)
     outline_end: str = Field(default="", max_length=2000)
@@ -214,6 +222,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "outline_mode": request.outline_mode,
         "outline_notes": request.outline_notes,
         "requirements": request.requirements,
+        "adaptation_mode": request.adaptation_mode,
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
         "plot_names": request.plot_names,
@@ -227,6 +236,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "end": request.end,
         "messages": [message.model_dump() for message in getattr(request, "messages", [])],
         "avoid_template_names": template_avoid_names(request),
+        "same_source_groups": template_source_groups(request),
     }
 
 
@@ -403,6 +413,26 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
     result = await _generate_checked(agents.CREATION_OUTLINE_FLOW, context,
                                      WritingInput(model=request.model), label="大纲流程")
     return result.model_dump(mode="json")
+
+
+@router.post("/outline-audit", summary="检查大纲是否只是复刻了模板的剧情骨架")
+async def outline_audit(request: OutlineAuditRequest, user: CurrentAccount):
+    from api.novel_writing_api import generate
+    from api.outline_audit import validate_outline_audit
+    from api.writing_schemas import CreationOutlineFlow, WritingInput
+    from agents import writing_agents as agents
+
+    try:
+        flow = CreationOutlineFlow.model_validate(request.outline_flow)
+    except ValidationError:
+        raise HTTPException(422, "大纲数据不完整，无法进行结构审查") from None
+    references = request.reference_templates or [
+        *request.selected_templates, *request.plot_templates, *request.faction_templates]
+    context = _stage_context(request, "大纲结构原创性审查")
+    context["outline"] = flow.model_dump(mode="json")
+    context["reference_templates"] = references
+    result = await generate(agents.CREATION_OUTLINE_AUDIT, context, WritingInput(model=request.model))
+    return validate_outline_audit(result, request.model_dump(mode="json"), flow, references)
 
 
 @router.get("/drafts", summary="列出当前账号新建小说草稿")

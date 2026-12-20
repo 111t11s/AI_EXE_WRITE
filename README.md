@@ -575,3 +575,10 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 新建小说阶段完整内容查看弹窗：
 - 阶段 2（关键势力构造）、阶段 3（关键角色构造）、阶段 4（大纲构造）右侧面板头部增加「查看」按钮；点击后打开 960px 宽弹窗，展示该阶段完整内容：势力检查报告与全部势力字段、全部角色完整卡片、展开的全部卷/节点与角色走向；弹窗内可滚动查看全部内容且隐藏编辑/设主角按钮。左侧已完成阶段卡片与聊天头部「查看详情」复用同一完整内容弹窗。
 - 验证：真实 Edge（非 headless、最大化，1528×694）续接草稿 #23，依次打开阶段 4/2/3 的「查看」弹窗，大纲 3 卷与角色走向全部展开，势力检查/角色完整卡片均可见；页面无横向溢出。截图 `.tmp-pw/new-novel-view-stage4-main.png`、`.tmp-pw/new-novel-view-outline-modal.png`、`.tmp-pw/new-novel-view-faction-modal.png`、`.tmp-pw/new-novel-view-character-modal.png`。版本串 `new-novel-view-20261220`。
+
+新建小说防结构复刻改造：
+- 阶段 1 新增「改编强度」：`reconstruct`（重构，默认，只借鉴母题/功能位/节奏比例并重写事件链）、`elements`（仅取元素）、`close`（贴近参考）；请求与草稿字段均带 `adaptation_mode`。阶段 2/3/4 在所选模板同源数量 ≥2 时显示同源风险提示（如「斗破苍穹 × 9」）。
+- 生成上下文新增 `same_source_groups`，势力/角色/大纲提示词统一带 `ADAPTATION_MODE_GUIDE`，大纲提示词另带 `ANTI_CLONE_RULE`：要求至少改写开局事件、金手指/导师功能、势力关系/反派结构、升级地图、主角核心目标、终局解决方式中的 4 项，禁止按原顺序复现退婚三年之约、戒指老爷爷、收集异火、外院与灵火值、丹会、魂殿分殿总殿、献祭成神、帝焰斩魔、异族女王强行结契等标志性桥段组合。
+- 新增 `POST /api/v1/novel-assistant/outline-audit`：对照所选世界观/势力/角色/剧情模板审查大纲的 `opening_hook`/`golden_finger`/`character_function`/`faction_antagonist`/`escalation_route`/`ending`/`name_swap`；每条结论须同时提供模板引文与大纲（或作品基础）引文，服务端逐字核验并丢弃无效结论；返回 `verdict`/`summary`/`findings`/`limitations`/`outline_hash`。新增 `CreationOutlineAudit` 等 schema 与 `api/outline_audit.py` 确定性校验/汇总。
+- 大纲生成后前端自动审查，大纲面板显示审查结果并支持「重新审查」；草稿 payload 增加 `outline_audit`；存在 `fix` 或审查未完成/失败时禁用「创建并进入世界观向导」，阶段 4 详情弹窗也展示审查结果；旧草稿首次续接时自动补做审查。草稿 `outline_flow`/`outline_audit` 与 `draft.adaptation_mode` 随自动保存落库（无数据库结构变更）。
+- 验证：`pytest tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py test_deployment.py -q` 63 passed（新增结构审查引文校验与同源/改编强度上下文用例）。真实 Edge（非 headless、最大化，1528×694）续接草稿 #25「灵渊纪」，真实 Gemini 模型自动执行大纲结构审查，返回 `needs_revision`（必须修正 5 项、建议 1 项），界面显示同源模板 9 个提示、「创建并进入世界观向导」禁用；阶段 4「查看」弹窗包含完整审查结果；阶段 1「改编强度」默认重构并可切换。页面无横向溢出。截图 `.tmp-pw/anti-clone-audit-live.png`、`.tmp-pw/anti-clone-audit-modal.png`、`.tmp-pw/anti-clone-stage1.png`。版本串 `anti-clone-outline-20261220`。

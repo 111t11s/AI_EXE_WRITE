@@ -26,7 +26,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
-    CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit)
+    CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -58,6 +58,19 @@ CHARACTER_ROLE_GUIDE = (
     "lead_candidate 只能是 true/false：只有该模板确实可以作为新书主角候选（具备完整视角弧线、明确动机与主动性）时填 true；"
     "纯红颜/道侣、纯反派、纯功能配角、背景人物填 false；女性主角可以填 true，不要因为标签带“女主”就自动填 true。\n"
     "category 是旧兼容字段，可留空，不要用它替代 role_position/role_functions/lead_candidate。"
+)
+ADAPTATION_MODE_GUIDE = (
+    "context.adaptation_mode 是本次改编强度："
+    "reconstruct（重构，默认）只借鉴模板的母题、功能位和节奏比例，必须重写开局事件、金手指、势力关系、升级路线与终局；"
+    "elements（仅取元素）只借鉴少量世界质感、力量形式或角色原型，其余完全原创；"
+    "close（贴近参考）可以保留更多模板结构，但仍不得照搬专名、原文与标志性桥段组合。"
+    "context.same_source_groups 列出同源模板；同源越多越要主动改写，避免把同一部作品的桥段原样搬过来。"
+)
+ANTI_CLONE_RULE = (
+    "反克隆：不得把参考模板复述成同构故事。必须至少改变以下 4 项：开局事件、金手指/导师/伙伴的功能配置、"
+    "势力关系与反派结构、升级地图与卷级事件顺序、主角核心目标、终局解决方式；"
+    "不得按原顺序复现模板的标志性桥段组合（如退婚三年之约、戒指老爷爷、收集异火/灵火、外院内院与灵火值、"
+    "丹会拍卖、魂殿分殿总殿、献祭成神、帝焰斩魔、异族女王强行结契等）。模板只提供抽象功能，不能提供事件答案。"
 )
 
 
@@ -486,7 +499,7 @@ CREATION_FACTION_ROSTER = WritingRole(
     "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/力量体系/功法/物品改用新的原创名称并改写具体设定。"
-    + TEMPLATE_ORIGINALITY_RULE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
@@ -558,7 +571,7 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
     "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
-    + TEMPLATE_ORIGINALITY_RULE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE +
     "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterOnlyRoster JSON。",
     CreationCharacterOnlyRoster, (),
@@ -590,16 +603,45 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "角色数≥4 时，paths 至少要包含一个全程、一个阶段、一个过客，不能所有人都全程陪同。"
     "context.factions 中每一个关键势力都必须至少出现在一个卷或节点里，势力之间的结盟、对抗与资源争夺"
     "要推动节点因果，不能只作为背景名词；各势力的 alignment/behavior 是既定立场，设计结盟、背叛、合作与转折时要与之相符，不要无故全体转向。"
-    "必须把选中的世界观模板规则/势力/地理与多个完整剧情模板的发起、推进、转折、高潮、结局结构融合成一条新大纲；"
+    "只抽取所选世界观模板与剧情模板的功能位、母题与节奏比例，不得直接融合其事件序列；"
+    "必须依据作品基础、已构造势力/角色、context.adaptation_mode 与对话，先立本书自己的核心矛盾、主角目标与关键转折，"
+    "再设计卷级事件；模板不能当剧情答案。"
     "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、力量体系、功法、物品与人物关系改用新的原创名称并改写具体设定，"
     "不得沿用世界模板或来源作品中的世界名、地名、势力名、人物名、功法/体系名或原文设定；"
-    "多个剧情模板可以各取结构功能，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
-    + TEMPLATE_ORIGINALITY_RULE +
+    "多个剧情模板可以各取功能位与节奏比例，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
+    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + TEMPLATE_ORIGINALITY_RULE +
     "生成内容必须与 context.factions/context.characters 中已经构造的原创势力名与角色名保持一致。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
     CreationOutlineFlow, (),
     )
+
+CREATION_OUTLINE_AUDIT = WritingRole(
+    "新建小说·大纲结构审查",
+    "你是新建小说的结构原创性审查员。请对照 context.reference_templates（本次所选的世界观/势力/角色/剧情模板）审查 context.outline，"
+    "判断大纲是否只是把模板的剧情骨架换了名字和设定，而不是真正重写。context.reference_templates 每项含 template_kind、name、source 与模板字段；"
+    "context.adaptation_mode 是本次改编强度（reconstruct/elements/close）；context.title/genre/styles/requirements 等是作品基础。"
+    "只检查结构复刻，不检查文笔、战力数值、设定细节与常识错误；不要因为主角成长、宗门、秘境、学院、打怪升级这些玄幻通用元素报问题。"
+    "检查维度：\n"
+    "1. opening_hook 开局事件：主角初始困境、触发事件、开局承诺是否与某模板同构；\n"
+    "2. golden_finger 金手指：金手指、导师、伙伴的获得方式与功能位是否与模板一一对应；\n"
+    "3. character_function 角色功能：主角团与关键反派的功能配置、关系（导师残魂、异族道侣、宿敌、学院等）是否一一对应；\n"
+    "4. faction_antagonist 势力与反派：势力生态、反派组织层级与目标是否复刻；\n"
+    "5. escalation_route 升级路线：地图顺序、卷级事件与标志性桥段（退婚约战、学院比试、丹会拍卖、分殿总殿、成帝等）是否复刻；\n"
+    "6. ending 结局：终局解决方式（献祭、独成帝、独断万古、重开新纪元等）是否复刻；\n"
+    "7. name_swap 换名不改结构：是否只是把模板专名替换成新名称，核心设定或事件链未改变。\n"
+    "判定：只有出现明确的模板—大纲对应关系时才报问题。severity=fix 用于核心结构直接照搬"
+    "（至少两个核心功能位/多个标志性桥段一一对应，或只换名不换事件链）；severity=advise 用于存在结构相似风险但本作已有明显改动。"
+    "context.adaptation_mode=close 时，允许更多模板结构，只有直接照搬事件链/标志性桥段组合才报 fix；reconstruct/elements 按上述标准严格检查。"
+    "找不出明确对应关系时不要报问题，宁可少报也不要误伤。"
+    "每条 finding 写 category、severity、title、detail、template_refs（涉及模板名）、node_titles（涉及大纲节点/卷/开始结束标题）、"
+    "evidence、suggestion。evidence.source 只能写 reference_templates 中的模板名、outline 中的节点/卷/开始/结束标题，"
+    "或“大纲”/“作品基础”；field 写对应字段名；quote 必须逐字摘抄原文。每条 finding 必须至少有一条模板引文和一条大纲引文"
+    "（引用大纲节点/“大纲”；引用作品基础也可作为本作一侧）。"
+    "无法引用原文或无法形成模板—大纲对照的结论不要输出。没有结构复刻风险就返回空 findings，并在 summary 中说明已通过。"
+    "输出 CreationOutlineAudit JSON。",
+    CreationOutlineAudit, (),
+)
 
 CREATION_FACTION_REWRITE = WritingRole(
     "创作工作台·势力重写",

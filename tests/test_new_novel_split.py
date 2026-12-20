@@ -6,7 +6,9 @@ from api.writing_schemas import (CreationCharacterOnlyRoster, CreationFactionAud
                                  CreationFactionAuditEvidence, CreationFactionAuditFinding,
                                  CreationFactionRoster, CreationRosterCharacter,
                                  CreationRosterFaction, CreationOutlineFlow,
-                                 CreationFlowNode, CreationFlowCharacterPath)
+                                 CreationFlowNode, CreationFlowCharacterPath,
+                                 CreationOutlineAudit, CreationOutlineAuditFinding,
+                                 CreationOutlineAuditEvidence)
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -167,9 +169,12 @@ def test_split_draft_persists_v4_fields(novel):
     headers = novel["headers"]["writer"]
     payload = {
         "flow_version": 4, "stage": 2, "completed_stages": [1],
+        "draft": {"adaptation_mode": "elements"},
         "faction_roster": {"factions": [FACTION_LAMP], "summary": "势力格局", "key_points": ["灯楼"]},
         "faction_audit": {"verdict": "pass", "summary": "通过", "findings": [], "limitations": [],
                           "factions_hash": "abc"},
+        "outline_audit": {"verdict": "pass", "summary": "结构审查通过", "findings": [],
+                          "limitations": [], "outline_hash": "def"},
         "chats": {"faction": [{"role": "user", "content": "生成势力"}]},
         "summaries": {"faction": {"summary": "势力格局", "key_points": ["灯楼"]}},
     }
@@ -183,6 +188,8 @@ def test_split_draft_persists_v4_fields(novel):
     assert saved["flow_version"] == 4
     assert saved["faction_roster"]["factions"][0]["name"] == "灯楼"
     assert saved["faction_audit"]["verdict"] == "pass"
+    assert saved["draft"]["adaptation_mode"] == "elements"
+    assert saved["outline_audit"]["outline_hash"] == "def"
     assert saved["chats"]["faction"][0]["content"] == "生成势力"
 
 
@@ -338,3 +345,88 @@ def test_outline_flow_rejects_copied_world_template_names(novel, monkeypatch):
                                     json=payload, headers=novel["headers"]["writer"])
     assert response.status_code == 502
     assert "原创性" in response.json()["detail"]
+
+
+def test_outline_audit_rejects_structural_clone_and_verifies_quotes(novel, monkeypatch):
+    flow = CreationOutlineFlow(
+        start=CreationFlowNode(title="开局", summary="主角被退婚，立下三年之约，然后被赶出家族。"),
+        end=CreationFlowNode(title="结局", summary="主角突破成帝，重开新纪元。"),
+        volumes=[CreationFlowNode(title="第一卷", summary="退婚立约与戒指老爷爷", children=[
+            CreationFlowNode(title="退婚之约", summary="主角在退婚现场立下三年之约。")])],
+        paths=[CreationFlowCharacterPath(name="主角", presence="全程", volumes=["第一卷"])],
+        summary="废柴退婚、戒指导师与异火升级的经典路径。", key_points=["退婚立约"])
+    finding = CreationOutlineAuditFinding(
+        category="opening_hook", severity="fix", title="开局事件与模板同构",
+        detail="主角被退婚并立三年之约，与所选世界观模板的开局事件直接对应。",
+        template_refs=["斗破苍穹"], node_titles=["开局", "退婚之约"],
+        evidence=[
+            CreationOutlineAuditEvidence(source="斗破苍穹", field="summary",
+                                         quote="退婚立下三年之约"),
+            CreationOutlineAuditEvidence(source="退婚之约", field="summary",
+                                         quote="主角在退婚现场立下三年之约"),
+        ],
+        suggestion="改成与模板不同的开局事件，并重写主角的初始困境。")
+    rewritten = CreationOutlineAudit(summary="发现结构复刻问题。", findings=[finding])
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: rewritten)
+    payload = {
+        "title": "测试书", "genre": "东方玄幻", "styles": "冷峻克制",
+        "selected_names": ["斗破苍穹"], "selected_templates": [{"name": "斗破苍穹", "source": "斗破苍穹"}],
+        "plot_names": ["完美世界"], "plot_templates": [{"name": "完美世界", "source": "完美世界"}],
+        "adaptation_mode": "reconstruct",
+        "outline_flow": flow.model_dump(mode="json"),
+        "reference_templates": [
+            {"name": "斗破苍穹", "source": "斗破苍穹", "template_kind": "world",
+             "summary": "主角退婚立下三年之约，戒指中寄居导师残魂。"},
+            {"name": "完美世界", "source": "完美世界", "template_kind": "plot",
+             "summary": "边地少年经历家族、荒域与异域大战，最终守护苍生。"},
+        ],
+    }
+    response = novel["client"].post("/api/v1/novel-assistant/outline-audit",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["verdict"] == "needs_revision"
+    assert any(item["title"] == "开局事件与模板同构" for item in body["findings"])
+    assert body["outline_hash"]
+
+    bad = CreationOutlineAuditFinding(
+        category="opening_hook", severity="fix", title="编造的问题",
+        detail="模型编造的结构问题。", template_refs=["斗破苍穹"],
+        evidence=[CreationOutlineAuditEvidence(source="斗破苍穹", field="summary", quote="不存在的原文")],
+        suggestion="无需处理。")
+    monkeypatch.setattr(agents, "generate",
+                        lambda *args, **kwargs: CreationOutlineAudit(summary="未发现其他问题。", findings=[bad]))
+    rejected = novel["client"].post("/api/v1/novel-assistant/outline-audit",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert rejected.status_code == 200
+    assert rejected.json()["verdict"] == "pass"
+    assert not rejected.json()["findings"]
+    assert any("1 条" in text for text in rejected.json()["limitations"])
+
+
+def test_generation_context_marks_same_source_and_adaptation_mode(novel, monkeypatch):
+    seen = {}
+
+    def generate(role, context, profile=None):
+        seen.update(context)
+        return CreationFactionRoster(
+            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            summary="同源模板测试。", key_points=["灯楼"])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    payload = roster_payload()
+    payload.update({
+        "adaptation_mode": "elements",
+        "selected_names": ["斗破苍穹"],
+        "selected_templates": [{"name": "斗破苍穹", "source": "《斗破苍穹》"}],
+        "faction_names": ["云岚宗", "魂殿"],
+        "faction_templates": [{"name": "云岚宗", "source": "斗破苍穹"},
+                               {"name": "魂殿", "source": "《斗破苍穹》"}],
+    })
+    response = novel["client"].post("/api/v1/novel-assistant/faction-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert seen["adaptation_mode"] == "elements"
+    groups = seen["same_source_groups"]
+    assert groups[0]["count"] == 3
+    assert set(groups[0]["names"]) == {"斗破苍穹", "云岚宗", "魂殿"}

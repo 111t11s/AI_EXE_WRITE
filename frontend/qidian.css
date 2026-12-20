@@ -282,6 +282,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-roster-section{flex:none;margin:4px 0 0;padding:4px 2px 2px;border-bottom:1px solid #e7ddcc;
   color:#8a7d6b;font-size:.66rem;font-weight:700;letter-spacing:.04em}
 .new-novel-roster-section:first-child{margin-top:0}
+.new-novel-source-warning{flex:none;padding:7px 10px;border:1px solid #e2c58f;border-radius:8px;background:#fff7e8;color:#805a18;font-size:.69rem;line-height:1.45}
+.new-novel-outline-audit{display:grid;gap:6px;flex:none;padding:0 0 4px;border-bottom:1px solid #e7ddcc}
+.new-novel-outline-audit-head{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:0;padding:2px 2px}
+.new-novel-outline-audit-head .button{min-height:26px;padding:3px 9px;font-size:.66rem}
+.new-novel-outline-audit .prose{font-size:.7rem;line-height:1.5;margin:2px 0}
+.new-novel-outline-audit .report-issue{padding:7px 0}
+.new-novel-outline-audit .hero-meta{gap:4px}
 .new-novel-chip{display:inline-flex;align-items:center;padding:1px 6px;border-radius:999px;background:#f3ede2;color:#7a6a56;font-size:.64rem;line-height:1.5}
 .new-novel-chip.protagonist{background:#fff0ee;color:#b71c1c}
 .new-novel-chip.faction{background:#eef3f8;color:#3e5a73}

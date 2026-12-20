@@ -1434,6 +1434,37 @@ class CreationOutlineFlow(Generated):
     key_points: list[str] = Field(default_factory=list, max_length=10)
 
 
+class CreationOutlineAuditEvidence(Generated):
+    source: str = Field(min_length=1, max_length=120)
+    field: str = Field(min_length=1, max_length=80)
+    quote: str = Field(min_length=1, max_length=1000)
+
+
+class CreationOutlineAuditFinding(Generated):
+    category: Literal["opening_hook", "golden_finger", "character_function",
+                      "faction_antagonist", "escalation_route", "ending", "name_swap"]
+    severity: Literal["fix", "advise"]
+    title: str = Field(min_length=2, max_length=200)
+    detail: str = Field(min_length=2, max_length=1500)
+    template_refs: list[str] = Field(default_factory=list, max_length=12)
+    node_titles: list[str] = Field(default_factory=list, max_length=12)
+    evidence: list[CreationOutlineAuditEvidence] = Field(min_length=1, max_length=8)
+    suggestion: str = Field(default="", max_length=1000)
+
+
+class CreationOutlineAudit(Generated):
+    summary: str = Field(min_length=2, max_length=2000)
+    findings: list[CreationOutlineAuditFinding] = Field(default_factory=list, max_length=40)
+
+
+class CreationOutlineAuditReceipt(Generated):
+    verdict: Literal["pass", "needs_revision"]
+    summary: str
+    findings: list[CreationOutlineAuditFinding] = Field(default_factory=list, max_length=60)
+    limitations: list[str] = Field(default_factory=list, max_length=20)
+    outline_hash: str = ""
+
+
 CreationFlowNode.model_rebuild()
 
 
