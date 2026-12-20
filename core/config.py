@@ -61,7 +61,9 @@ class Settings(BaseSettings):
     GEMINI_API_KEY: str = ""
     DEEPSEEK_API_KEY: str = ""
     QWEN_API_KEY: str = ""
-    LOONLINK_API_KEY: str = ""
+    LOONLINK_GEMINI_API_KEY: str = ""
+    LOONLINK_CLAUDE_API_KEY: str = ""
+    LOONLINK_GROK_API_KEY: str = ""
 
     # 热点选题：抓取小说网站榜单；可用“网站名|URL”逗号分隔覆盖默认来源
     TREND_CACHE_MINUTES: int = Field(default=30, ge=1, le=1440)

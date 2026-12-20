@@ -23,7 +23,7 @@ class ModelConfig:
         models = {
             **self.set_deepsee_model(),
             **self.set_gpt_model(),
-            **self.set_loonlink_model(),
+            **self.set_loonlink_gemini_model(),
             **self.set_qwen_model()
         }
         if sum(bool(model["main_model"]) for model in models.values()) != 1:
@@ -104,8 +104,8 @@ class ModelConfig:
             }
         }
 
-    def set_loonlink_model(self) -> dict[str, dict[str, Any]]:
-        api_key = self._setting("LOONLINK_API_KEY")
+    def set_loonlink_gemini_model(self) -> dict[str, dict[str, Any]]:
+        api_key = self._setting("LOONLINK_GEMINI_API_KEY")
         base_url = self._setting("LOONLINK_BASE_URL")
         return {
             "GEMINI_4_CARBON": {
@@ -126,6 +126,53 @@ class ModelConfig:
                 "label": "GEMINI_4_neon",
                 "base_url": base_url,
                 "model_name": "gemini-4-neon",
+                "api_key": api_key,
+                "main_model": False,
+            }
+        }
+
+    def set_loonlink_grok_model(self) -> dict[str, dict[str, Any]]:
+        api_key = self._setting("LOONLINK_GROK_API_KEY")
+        base_url = self._setting("LOONLINK_BASE_URL")
+        return {
+            "grok-4.7":{
+                "label": "GROK 4.7",
+                "base_url": base_url,
+                "model_name": "grok-4.7",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "grok-4.6":{
+                "label": "GROK 4.6",
+                "base_url": base_url,
+                "model_name": "grok-4.6",
+                "api_key": api_key,
+                "main_model": False,
+            }
+        }
+
+    def set_loonlink_claude_model(self) -> dict[str, dict[str, Any]]:
+        api_key = self._setting("LOONLINK_CLAUDE_API_KEY")
+        base_url = self._setting("LOONLINK_BASE_URL")
+        return {
+            "claude-sonnet-5-5":{
+                "label": "CLAUDE SONNET 5-5",
+                "base_url": base_url,
+                "model_name": "claude-sonnet-5-5",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "claude-sonnet-5":{
+                "label": "CLAUDE SONNET 5",
+                "base_url": base_url,
+                "model_name": "claude-sonnet-5",
+                "api_key": api_key,
+                "main_model": False,
+            },
+            "claude-haiku-5-5":{
+                "label": "CLAUDE HAIKU 5-5",
+                "base_url": base_url,
+                "model_name": "claude-haiku-5-5",
                 "api_key": api_key,
                 "main_model": False,
             }
