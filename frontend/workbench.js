@@ -8441,7 +8441,9 @@ const plotProgressionField = {name: 'plot_progression', label: '剧情进展规�
   maxlength: 4000, rows: 4, placeholder: '例如：前半卷追查旧票，中段进入拍卖会，卷末夺回线索但暴露身份；每阶段写明目标、阻碍和结果'};
 const numberField = (name, label, value, min, max) => ({name, label, value, min, max, type: 'number', required: true});
 const modelChoices = () => state.modelOptions.length
-  ? [{value: '', label: '系统默认'}, ...state.modelOptions.map(item => ({value: item.id, label: item.model}))]
+  ? [{value: '', label: '系统默认',
+      detail: state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '跟随系统主模型'},
+    ...state.modelOptions.map(item => ({value: item.id, label: item.model, detail: item.label}))]
   : [];
 
 const knowledgeCategoryLabels = {worldbuilding: '世界观构造', outline: '大纲', prose: '正文'};
@@ -9773,18 +9775,56 @@ async function loadModels() {
 
 function syncModelPicker() {
   const control = $('current-model-control');
-  const select = $('current-model');
+  const button = $('current-model-button');
   const choices = modelChoices();
   control.hidden = choices.length === 0;
-  const values = choices.map(choice => choice.value);
-  select.replaceChildren(...choices.map(choice => element('option', {value: choice.value}, choice.label)));
-  if (!values.includes(state.modelChoice)) state.modelChoice = '';
-  select.value = state.modelChoice;
-  select.disabled = state.modelOptions.length < 2;
+  if (!choices.some(choice => choice.value === state.modelChoice)) state.modelChoice = '';
+  const selected = choices.find(choice => choice.value === state.modelChoice) || choices[0];
+  button.replaceChildren(
+    element('span', {class: 'rail-model-button-value'}, selected?.label || ''),
+    element('span', {class: 'rail-model-button-arrow', 'aria-hidden': 'true'}, '▾'));
+  button.disabled = state.modelOptions.length < 2;
   const systemLabel = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
-  select.title = systemLabel ? `账号主模型：选择“系统默认”时跟随系统（${systemLabel}）` : '账号主模型';
+  button.title = systemLabel ? `账号主模型：选择“系统默认”时跟随系统（${systemLabel}）` : '账号主模型';
   const thinking = $('thinking-toggle');
   if (thinking) thinking.checked = state.thinking;
+}
+
+function openModelPicker() {
+  if (!state.modelOptions.length || state.modelOptions.length < 2) return;
+  let selected = state.modelChoice;
+  const list = element('div', {class: 'model-picker-options'});
+  const render = () => {
+    list.replaceChildren(...modelChoices().map(choice => element('button', {
+      type: 'button',
+      class: `model-picker-option${choice.value === selected ? ' selected' : ''}`,
+      'aria-pressed': choice.value === selected ? 'true' : 'false',
+      click: () => { selected = choice.value; render(); },
+    },
+    element('span', {class: 'model-picker-name'}, choice.label),
+    element('span', {class: 'model-picker-detail'}, choice.detail || ''),
+    choice.value === selected ? element('span', {class: 'model-picker-check', 'aria-hidden': 'true'}, '✓') : null)));
+  };
+  render();
+  openAction({
+    title: '选择账号主模型',
+    description: '选择后设为当前账号的默认模型；选择「系统默认」则跟随系统主模型。',
+    submit: '确定',
+    fields: [],
+    extra: list,
+    send: async () => api('/models/default', {method: 'PUT', data: {model: selected || null}}),
+    success: result => {
+      state.modelOptions = result.items || state.modelOptions;
+      state.modelSystemDefault = result.system_default || state.modelSystemDefault;
+      state.modelChoice = result.account_default || '';
+      syncModelPicker();
+      const chosen = state.modelChoice
+        ? (state.modelOptions.find(item => item.id === state.modelChoice)?.model || state.modelChoice) : '';
+      const system = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
+      return state.modelChoice ? `已将 ${chosen} 设为账号主模型。`
+        : (system ? `已改为跟随系统默认模型（${system}）。` : '已改为跟随系统默认模型。');
+    },
+  });
 }
 
 const worldTemplateFieldDefs = [
@@ -13029,28 +13069,7 @@ $('world-template-modes').querySelectorAll('button').forEach(button => {
 });
 $('world-template-analyze').onclick = analyzeWorldTemplateText;
 $('save-world-template').onclick = saveWorldTemplate;
-$('current-model').addEventListener('change', async event => {
-  const select = event.target;
-  const previous = state.modelChoice;
-  const value = select.value || '';
-  select.disabled = true;
-  try {
-    const result = await api('/models/default', {method: 'PUT', data: {model: value || null}});
-    state.modelOptions = result.items || state.modelOptions;
-    state.modelSystemDefault = result.system_default || state.modelSystemDefault;
-    state.modelChoice = result.account_default || '';
-    syncModelPicker();
-    const chosen = state.modelChoice
-      ? (state.modelOptions.find(item => item.id === state.modelChoice)?.model || state.modelChoice) : '';
-    const system = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
-    notify(state.modelChoice ? `已将 ${chosen} 设为账号主模型。`
-      : (system ? `已改为跟随系统默认模型（${system}）。` : '已改为跟随系统默认模型。'));
-  } catch (error) {
-    state.modelChoice = previous;
-    syncModelPicker();
-    notify(`保存账号主模型失败：${error.message}`, 'error');
-  }
-});
+$('current-model-button').addEventListener('click', openModelPicker);
 $('thinking-toggle').checked = state.thinking;
 $('thinking-toggle').addEventListener('change', event => {
   state.thinking = event.target.checked;

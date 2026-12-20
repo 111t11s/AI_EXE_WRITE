@@ -100,6 +100,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   background:#fafafa;color:#333;font-size:.72rem;
 }
 .rail .rail-model-control select option{background:#fff;color:#333}
+.rail .rail-model-button{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;min-height:30px;padding:4px 8px;border:1px solid #e4e4e4;border-radius:4px;background:#fafafa;color:#333;font-size:.72rem;text-align:left;box-shadow:none;transform:none}
+.rail .rail-model-button:hover:enabled{border-color:#d8261c;background:#fff6f5;transform:none}
+.rail .rail-model-button:disabled{opacity:.8;cursor:default}
+.rail-model-button-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rail-model-button-arrow{flex:none;color:#8a8378;font-size:.66rem}
 .rail .rail-thinking{
   flex:none;display:flex;align-items:center;gap:4px;margin:0;padding:0;border:0;
   background:transparent;color:#666;font-size:.73rem;white-space:nowrap;cursor:pointer;
@@ -514,4 +519,19 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .tag-picker-dialog .tag-picker-tab{padding:9px 0 8px}
 @media(max-width:620px){
   .tag-picker-dialog .tag-picker-tabs{gap:0 14px}
+}
+
+/* 账号主模型弹窗 */
+.model-picker-options{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.model-picker-option{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-height:54px;padding:9px 30px 9px 12px;border:1px solid #e4e4e4;border-radius:8px;background:#fff;color:#333;text-align:left;font-size:.82rem;box-shadow:none;transform:none}
+.model-picker-option:hover:enabled{border-color:#d8261c;background:#fff6f5;transform:none}
+.model-picker-option.selected{border-color:#d8261c;background:#fff6f5}
+.model-picker-name{font-weight:650}
+.model-picker-detail{font-size:.7rem;color:#8a8378}
+.model-picker-check{position:absolute;right:10px;top:8px;color:#d8261c;font-weight:700}
+@media(max-width:620px){
+  .model-picker-options{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:420px){
+  .model-picker-options{grid-template-columns:1fr}
 }

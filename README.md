@@ -1,4 +1,4 @@
-# 墨间 · 小说工作台
+﻿# 墨间 · 小说工作台
 
 > 项目全貌、架构与开发约定见 **[PROJECT.md](PROJECT.md)**，改动本仓库前请先读它；本文件只记录功能变更。
 
@@ -611,4 +611,9 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 选项弹窗分组标签换行：
 - 修复 16 个题材分组标签在弹窗内横向溢出、右侧「轻小说」等标签被裁切的问题；分组标签改为自动换行展示全部，弹窗内无横向滚动条。
 - 验证：真实 Edge（非 headless、最大化）题材弹窗 16 个分组标签全部可见，标签容器 `scrollWidth=738`、`clientWidth=738`，无横向裁切；题材/文风选择与确认回填正常。版本串 `new-novel-choice-wrap-20261221`。
+
+Claude/Grok 模型注册与账号主模型弹窗：
+- 修复 `core/model_config.py` 的 `get_model()` 漏合并 `set_loonlink_claude_model()` / `set_loonlink_grok_model()`：新增 Claude Sonnet 5-5、Claude Sonnet 5、Claude Haiku 5-5、Grok 4.7、Grok 4.6，模型清单由 11 个档位增至 16 个；Loonlink 密钥从 `LOONLINK_CLAUDE_API_KEY` / `LOONLINK_GROK_API_KEY` 读取，服务端 `.env` 已确认存在这些键。
+- 顶栏账号主模型从原生下拉改为按钮 + 选项弹窗：弹窗包含「系统默认」和全部已配置模型，显示模型名与标签，确认后调用 `PUT /models/default` 并刷新当前账号主模型；保留原有账号默认模型持久化与回退逻辑。
+- 新增回归测试 `tests/test_model_registration.py`，通过；相关测试 `pytest test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 64 passed。真实 Edge（非 headless、最大化）验证模型弹窗列出 Claude/Grok 选项并可选择保存。版本串 `model-popup-3col-20261221`。
 

@@ -111,7 +111,7 @@ FastAPI app (main.py)
 | 文件 | 职责 |
 |---|---|
 | `config.py` | Pydantic Settings，`.env` 驱动；HOST/PORT/DB_*/模型密钥/日志/请求限额/CORS/`AUTH_SESSION_HOURS` |
-| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Qwen/Loonlink 四组共 11 个档位，强制"恰好一个 `main_model`"（当前 `DEEPSEEK_FLASH`），密钥只从环境变量注入 |
+| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Qwen/Loonlink 四组共 16 个档位，强制"恰好一个 `main_model`"（当前 `DEEPSEEK_FLASH`），密钥只从环境变量注入 |
 | `models.py` | 把模型清单转成 `ModelProfile`；`resolve_profile(id)` 解析档位、`default_profile_id()` 回退主模型、`safe_error_reason()` 脱敏 `sk-*` |
 | `identity.py` | ContextVar `AUTH_TOKEN`，把当前用户令牌传给 MCP 子进程 |
 | `app_logging.py` | 单例日志、轮转、JSON 格式、请求 ID、`configure_external_logging()` |
@@ -623,7 +623,7 @@ description: <中文一句话>
 
 ### 10.5 模型调用
 
-- `core/model_config.py` 定义 11 个档位，强制恰好一个 `main_model`（当前 `DEEPSEEK_FLASH`）；profile id 是小写键名（`deepseek_flash`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
+- `core/model_config.py` 定义 16 个档位，强制恰好一个 `main_model`（当前 `DEEPSEEK_FLASH`）；profile id 是小写键名（`deepseek_flash`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
 - 请求体可选 `model`，省略时使用账号主模型（`app_account.default_model`，由 `GET/PUT /api/v1/models` 读写），账号未设置或所设模型已不可用时回退系统 `main_model`；未知或未配置完整（缺密钥/地址）的显式模型在调用前就失败（不浪费一次生成）。
 - `agents/llm_streaming.py` **不管重试、超时、temperature**：超时来自 `ModelProfile.timeout`（默认 120 s），重试在调用方（`max_retries=0`，仅在"空内容/只有思考"时回退一次非流式；工具返回 5xx 时回退无工具请求）。未设置 `max_tokens`。
 
@@ -676,6 +676,7 @@ description: <中文一句话>
 
 ### 11.2 导航结构（两级）
 
+- 顶栏账号主模型控件：`#current-model` 原生下拉改为 `#current-model-button` 按钮 + `openModelPicker()` 弹窗（`openAction`，系统默认与模型档案网格，显示模型名、标签与当前选中态），确认后调用 `PUT /models/default` 并刷新；只展示 `GET /models` 返回的已配置档案。`core/model_config.get_model()` 已合并 `set_loonlink_claude_model()` 与 `set_loonlink_grok_model()`，共 16 个档位（Claude Sonnet 5-5/Sonnet 5/Haiku 5-5、Grok 4.7/4.6）。
 - **顶部 `.topnav`**（`index.html` 内、`<header class="rail">` 中，品牌与工具之间）：项目书架 / 角色模板库 / 剧情模板 / 世界观模板 / 势力模板 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
 - **顶部 `header.rail`** 同时承载品牌、账号主模型选择、深度思考、账号切换/修改密码/退出、公共书架外链和「＋ 创作工作台」红色按钮；页脚 `.rail-footer` 单独显示连接状态与接口文档。旧的深色左栏已移除。模型下拉的“系统默认”选项表示清除账号主模型、跟随系统默认；选择具体模型会调用 `PUT /models/default` 保存到当前账号，按账号而不是浏览器隔离。
 - **顶部 `#section-submenu`**（header 第二行）：显示当前栏目的子菜单。
@@ -761,7 +762,7 @@ description: <中文一句话>
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 应用配置 | `.env` → `core/config.py` | HOST/PORT、DB_*、日志、CORS、`AUTH_REGISTRATION_ENABLED`、`AUTH_SESSION_HOURS`（默认 720 h） |
-| 模型清单 | `core/model_config.py`（**只此一处**） | 11 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 4 Carbon/hydrogen/neon（Loonlink）、Qwen 3.8 Flash、GLM 5.4；`main_model` 必须恰好 1 个 |
+| 模型清单 | `core/model_config.py`（**只此一处**） | 16 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 4 Carbon/hydrogen/neon（Loonlink）、Claude Sonnet 5-5/Sonnet 5/Haiku 5-5（Loonlink）、Grok 4.7/4.6（Loonlink）、Qwen 3.8 Flash、GLM 5.4；`main_model` 必须恰好 1 个 |
 | 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`QWEN_*`、`LOONLINK_*`；旧 `GEMINI_*` 不再用于模型清单 |
 | 榜单来源 | `.env` `TREND_NOVEL_SOURCE_URLS`（`网站名\|URL` 逗号分隔）+ `TREND_CACHE_MINUTES`（30）、`TREND_TIMEOUT`（8） | 仅热点选题使用 |
 | MCP 自调用 | `AITXT_API_BASE_URL`、`AITXT_AUTH_TOKEN` | 默认由 `main.py` 按端口生成；MCP 超时 300 s |
@@ -779,8 +780,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 85 个 `test_*.py`，`pytest tests --collect-only` 当前收集 911 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 920 例）。
+- `tests/` 86 个 `test_*.py`，`pytest tests --collect-only` 当前收集 912 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 921 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 - **测试生成账号约定**：端到端、全流程、批量生成测试统一使用已有账号名为 `admin` 的账号及其自己的项目，不再注册临时普通账号；`is_admin` 权限是否启用由环境决定。若启用管理员权限，它也只能只读查看其他账号的小说，不能用 admin 修改他人作品来跑生成。admin 密码不写入仓库/脚本/日志，由用户提供或复用已授权会话。
 
@@ -794,7 +795,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 911 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 912 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

@@ -5,17 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#191923">
   <title>墨间 · 小说工作台</title>
-<link rel="stylesheet" href="/workbench.css?v=new-novel-choice-wrap-20261221">
-<link rel="stylesheet" href="/qidian.css?v=new-novel-choice-wrap-20261221">
-<script src="/runtime-config.js?v=new-novel-choice-wrap-20261221"></script>
+<link rel="stylesheet" href="/workbench.css?v=model-popup-3col-20261221">
+<link rel="stylesheet" href="/qidian.css?v=model-popup-3col-20261221">
+<script src="/runtime-config.js?v=model-popup-3col-20261221"></script>
   <script type="importmap">
     {"imports": {
-    "/workbench.js": "/workbench.js?v=new-novel-choice-wrap-20261221",
-    "/api-client.js": "/api-client.js?v=new-novel-choice-wrap-20261221",
-    "/generation-stream.js": "/generation-stream.js?v=new-novel-choice-wrap-20261221"
+    "/workbench.js": "/workbench.js?v=model-popup-3col-20261221",
+    "/api-client.js": "/api-client.js?v=model-popup-3col-20261221",
+    "/generation-stream.js": "/generation-stream.js?v=model-popup-3col-20261221"
     }}
   </script>
-<script defer src="/bootstrap.js?v=new-novel-choice-wrap-20261221"></script>
+<script defer src="/bootstrap.js?v=model-popup-3col-20261221"></script>
 </head>
 <body>
   <section class="panel empty startup-status" id="startup-status" role="status">
@@ -38,7 +38,7 @@
         <button class="topnav-item" type="button" id="approval-center" aria-controls="section-submenu" aria-current="false">审批中心 <span class="topnav-count" id="approval-count">0</span></button>
       </nav>
       <div class="header-tools">
-        <label class="rail-model-control" id="current-model-control" title="账号主模型：未单独选择时所有生成都使用它；选择“系统默认”则跟随系统主模型"><span class="sr-only">账号主模型</span><select id="current-model" aria-label="账号主模型" disabled></select></label>
+        <div class="rail-model-control" id="current-model-control" title="账号主模型：未单独选择时所有生成都使用它；选择“系统默认”则跟随系统主模型"><span class="sr-only">账号主模型</span><button id="current-model-button" class="rail-model-button" type="button" aria-label="选择账号主模型" disabled></button></div>
         <label class="rail-thinking" id="thinking-control" title="关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略">
           <input type="checkbox" id="thinking-toggle"> 深度思考
         </label>
