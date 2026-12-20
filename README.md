@@ -594,3 +594,8 @@ UI 调整（第一轮）：工作台改为「纸墨」视觉——暖纸背景�
 - 新增 `agents/knowledge/` 结构化知识库：`novel_categories.json`（12 个主类别 + 12 个标签，记录读者承诺、常见冲突、开局/大纲/人物抓手与偏离信号）、`scene_bank_index.json`（15 套场景文案与 13 个已抽取描写词汇类别索引）、`psychology_index.json`（23 个心理学文档主题索引及抽取状态）和 `README.md`。第一批从 521 个清理后文件中抽取 200 个 `.txt/.docx`（约 232 万字符）用于统计、主题覆盖和抽样；`.doc` 263 个仍是主要缺口。
 - `agents/skills/webnovel-basics` 新增 `references/genre-and-audience.md`、`references/character-psychology.md`、`references/scene-and-description.md`，按任务加入 `MODE_FILES` 白名单：蓝图/大纲读取题材与受众，角色/规划读取人物心理，正文初稿/续写/重写/润色读取场景描写；同时更新 `SKILL.md` 路由、`distillation.json` 的 `automatic_modes`/`runtime_files`，新增 `complementary-distillation.json` 记录本轮取舍与缺口。
 - 验证：`pytest tests/test_webnovel_skills.py tests/test_outline_skills.py tests/test_prose_skills.py tests/test_opening_skills.py -q` 139 passed；同步修正 `test_prose_skills.py` 对资料 JSON 后追加语态锚的解析。本轮无前端改动，版本串沿用 `world-fusion-20261220`。
+
+模板选择弹窗 UI 调整：
+- 世界观/角色/完整剧情/势力模板弹窗的左侧筛选由多行标签改为「搜索框 + 单行类别下拉」，避免 21 个类别把列表挤到只剩一行；弹窗宽 1180px、高 `100dvh - 24px`，页脚只保留右对齐的「保存选择」，右侧详情和左侧列表分别内部滚动，页面无横向或纵向滚动。移动端筛选换行、底部按钮全宽。
+- 验证：真实 Edge（非 headless、最大化，1910×868）打开本地新建小说阶段 2 的世界观模板弹窗：类别下拉默认「全部」显示 28 个模板，切换「抽象小说」显示 8 个；列表容器高 405px，详情容器内部滚动，`scrollWidth=1528`、`clientWidth=1528`，无横向溢出；勾选模板后保存按钮可用。截图 `.tmp-pw/template-picker-ui-all.png`、`.tmp-pw/template-picker-ui-abstract.png`。版本串 `template-picker-ui-20261220`。
+

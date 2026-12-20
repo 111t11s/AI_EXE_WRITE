@@ -477,3 +477,27 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   .hero.overview-hero .hero-cover{display:none}
   .rail-footer{padding:10px 14px}
 }
+
+/* 模板选择弹窗：压缩筛选区和页脚，把高度留给模板列表与详情 */
+.dialog.template-picker-dialog{width:min(1180px,calc(100% - 24px));height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);padding:16px 20px}
+.template-picker-dialog #action-form{gap:0}
+.template-picker-dialog .dialog-head{margin-bottom:8px;padding:10px 46px 10px}
+.template-picker-dialog #action-description{font-size:.78rem;line-height:1.45;margin:4px auto 10px;max-width:90ch}
+.template-picker-dialog #action-fields{flex:1;min-height:0;margin-top:0;overflow:hidden}
+.template-picker-toolbar{display:flex;align-items:center;gap:8px}
+.template-picker-search{flex:1 1 auto;min-width:0}
+.template-picker-search input{height:36px}
+.template-picker-filter{width:150px;flex:0 0 150px;height:36px;border:1px solid #e2d9c8;border-radius:8px;background:#fdfaf3;padding:0 8px;color:#4a463e;font-size:.78rem}
+.template-picker-left{gap:8px}
+.template-picker-item{padding:8px 10px}
+.template-picker-detail{padding:12px 14px}
+.dialog.template-picker-dialog .dialog-foot{margin-top:8px;padding-top:8px;border-top:1px solid #e2d9c8;display:flex;justify-content:flex-end;gap:8px}
+.dialog.template-picker-dialog .dialog-foot .button{min-height:36px;flex:0 0 auto;width:auto}
+.dialog.template-picker-dialog .dialog-foot .primary{min-width:140px}
+@media(max-width:760px){
+  .dialog.template-picker-dialog{width:calc(100% - 16px);height:calc(100dvh - 16px);max-height:calc(100dvh - 16px);padding:12px}
+  .template-picker-toolbar{flex-wrap:wrap}
+  .template-picker-filter{width:100%;flex:1 1 100%}
+  .dialog.template-picker-dialog .dialog-foot{display:grid;grid-template-columns:minmax(0,1fr)}
+  .dialog.template-picker-dialog .dialog-foot .button{width:100%}
+}

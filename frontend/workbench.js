@@ -10748,7 +10748,8 @@ function openNewNovelTemplatePicker(kind) {
   const list = element('div', {class: 'template-picker-list'});
   const detail = element('div', {class: 'template-picker-detail'});
   const search = element('input', {type: 'search', placeholder: '搜索模板名称、来源或简介'});
-  const chips = element('div', {class: 'template-picker-filters'});
+  const filterSelect = element('select', {class: 'template-picker-filter', 'aria-label': '筛选模板类别'},
+    filters.map(value => element('option', {value}, value)));
 
   const renderDetail = item => {
     const nodes = [
@@ -10777,15 +10778,11 @@ function openNewNovelTemplatePicker(kind) {
       Array.isArray(item.nodes) && item.nodes.length ? element('div', {class: 'template-picker-nodes'},
         muted(`剧情节点（${item.nodes.length}）`),
         ...item.nodes.slice(0, 8).map(node => muted(`· ${node.title || node.summary || '未命名节点'}`))) : null,
-      muted('点击左侧其他模板可切换详情。'),
     ];
     detail.replaceChildren(...nodes.filter(Boolean));
   };
 
   const renderList = () => {
-    chips.replaceChildren(...filters.map(value => element('button', {type: 'button',
-      class: `template-picker-chip${value === activeFilter ? ' active' : ''}`,
-      click: () => { activeFilter = value; renderList(); }}, value)));
     const keyword = query.trim();
     const visible = items.filter(item => {
       const filterValue = (kind === 'character' ? characterTemplateRolePosition(item) : item.category)
@@ -10820,10 +10817,12 @@ function openNewNovelTemplatePicker(kind) {
   };
 
   search.addEventListener('input', () => { query = search.value; renderList(); });
+  filterSelect.addEventListener('change', () => { activeFilter = filterSelect.value; renderList(); });
   const layout = element('div', {class: 'template-picker-layout'},
     element('div', {class: 'template-picker-left'},
-      element('div', {class: 'template-picker-search'}, search),
-      chips,
+      element('div', {class: 'template-picker-toolbar'},
+        element('div', {class: 'template-picker-search'}, search),
+        filterSelect),
       list),
     detail);
   renderList();
@@ -10831,8 +10830,8 @@ function openNewNovelTemplatePicker(kind) {
   openAction({
     title: `选择${title}`,
     description: kind === 'world'
-      ? '左侧筛选并勾选世界观模板，右侧查看详情；最多选 3 个，第一个为主世界观，其余为辅助融合参考，保存后在阶段顶部选择辅助借鉴维度。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。'
-      : '左侧筛选并勾选模板，右侧查看详情；保存后回填到当前阶段。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。',
+      ? '左侧勾选，右侧查看详情；最多选 3 个，第一个为主世界观，其余为辅助融合参考。模板只借鉴结构与功能，生成结果会改名改写。'
+      : '左侧勾选，右侧查看详情；保存后回填当前阶段。模板只借鉴结构与功能，生成结果会改名改写。',
     submit: '保存选择',
     fields: [],
     wide: true,
