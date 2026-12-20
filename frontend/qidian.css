@@ -508,3 +508,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-choice:focus-visible{border-color:var(--accent);box-shadow:0 0 0 3px #3d5a7318;outline:none}
 .new-novel-choice-value{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .new-novel-choice-arrow{flex:none;color:#8a8378;font-size:.76rem}
+
+/* 选项弹窗分组标签：换行展示全部分组，避免横向裁切 */
+.tag-picker-dialog .tag-picker-tabs{flex-wrap:wrap;overflow:visible;gap:0 18px;padding-top:0;padding-bottom:0}
+.tag-picker-dialog .tag-picker-tab{padding:9px 0 8px}
+@media(max-width:620px){
+  .tag-picker-dialog .tag-picker-tabs{gap:0 14px}
+}
