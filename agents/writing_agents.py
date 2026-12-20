@@ -72,6 +72,14 @@ ANTI_CLONE_RULE = (
     "不得按原顺序复现模板的标志性桥段组合（如退婚三年之约、戒指老爷爷、收集异火/灵火、外院内院与灵火值、"
     "丹会拍卖、魂殿分殿总殿、献祭成神、帝焰斩魔、异族女王强行结契等）。模板只提供抽象功能，不能提供事件答案。"
 )
+WORLD_FUSION_GUIDE = (
+    "context.selected_templates 中的唯一世界观是主世界观，决定时代、力量体系、境界/等级、代价、禁区与力量上限。"
+    "context.auxiliary_world_templates 是最多两个可选辅助世界观，每项带 borrow_dimensions；"
+    "辅助世界观只能提供 borrow_dimensions 列出的维度，可选维度只有：地理结构、势力生态、社会风俗、历史传说、冲突母题、力量代价。"
+    "不得从辅助世界观引入第二套完整力量体系、第二套境界表、第二套货币体系或与主世界观冲突的规则；"
+    "发生任何规则冲突时一律以主世界观为准。辅助世界观只提供抽象要素，不得照搬其专名、人物、剧情事件、组织名号或原文设定。"
+    "没有辅助世界观时按单一世界观正常生成。"
+)
 
 
 @dataclass(frozen=True)
@@ -491,7 +499,8 @@ CREATION_FACTION_ROSTER = WritingRole(
     "新建小说·关键势力构造",
     "用户正在新建小说，处在关键势力构造阶段。context 中的 title、genre、styles、tags、audience、"
     "perspective、words、ratio、requirements、outline_mode、outline_notes 是作品基础；"
-    "context.selected_names 是唯一选择的世界观模板名，context.selected_templates 是该世界观模板的完整可见内容；"
+    "context.selected_names 是唯一选择的主世界观模板名，context.selected_templates 是该主世界观模板的完整可见内容；"
+    "context.auxiliary_world_templates 是最多两个可选辅助世界观，只在 borrow_dimensions 限定的维度提供融合参考，冲突时以主世界观为准；"
     "context.faction_names 是用户选择的势力模板名，context.faction_templates 是这些势力模板的可见内容；"
     "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
     "必须依据世界观模板的规则、力量体系、代价、禁区与地理来设计势力。"
@@ -499,7 +508,7 @@ CREATION_FACTION_ROSTER = WritingRole(
     "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/力量体系/功法/物品改用新的原创名称并改写具体设定。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
@@ -571,7 +580,7 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
     "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE +
     "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterOnlyRoster JSON。",
     CreationCharacterOnlyRoster, (),
@@ -581,7 +590,8 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "新建小说·大纲流程图",
     "用户正在新建小说，处在大纲构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
     "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与"
-    "context.selected_templates 是唯一一个世界观模板；context.plot_names 与 context.plot_templates 是"
+    "context.selected_templates 是唯一一个主世界观模板；context.auxiliary_world_templates 是最多两个可选辅助融合参考，"
+    "只在 borrow_dimensions 限定的维度提供要素；context.plot_names 与 context.plot_templates 是"
     "用户选择的多个完整剧情模板；context.protagonist 是用户选中的主角；"
     "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.factions 是角色生成阶段得到的"
     "全部关键势力；context.messages 是用户与助手的对话；"
@@ -609,7 +619,7 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、力量体系、功法、物品与人物关系改用新的原创名称并改写具体设定，"
     "不得沿用世界模板或来源作品中的世界名、地名、势力名、人物名、功法/体系名或原文设定；"
     "多个剧情模板可以各取功能位与节奏比例，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
-    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + TEMPLATE_ORIGINALITY_RULE +
+    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + TEMPLATE_ORIGINALITY_RULE +
     "生成内容必须与 context.factions/context.characters 中已经构造的原创势力名与角色名保持一致。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
@@ -620,6 +630,7 @@ CREATION_OUTLINE_AUDIT = WritingRole(
     "新建小说·大纲结构审查",
     "你是新建小说的结构原创性审查员。请对照 context.reference_templates（本次所选的世界观/势力/角色/剧情模板）审查 context.outline，"
     "判断大纲是否只是把模板的剧情骨架换了名字和设定，而不是真正重写。context.reference_templates 每项含 template_kind、name、source 与模板字段；"
+    "如果 context.auxiliary_world_templates 非空，它们只是按 borrow_dimensions 抽取要素的辅助世界观；主世界观由 context.selected_templates 提供。"
     "context.adaptation_mode 是本次改编强度（reconstruct/elements/close）；context.title/genre/styles/requirements 等是作品基础。"
     "只检查结构复刻，不检查文笔、战力数值、设定细节与常识错误；不要因为主角成长、宗门、秘境、学院、打怪升级这些玄幻通用元素报问题。"
     "检查维度：\n"
@@ -630,6 +641,8 @@ CREATION_OUTLINE_AUDIT = WritingRole(
     "5. escalation_route 升级路线：地图顺序、卷级事件与标志性桥段（退婚约战、学院比试、丹会拍卖、分殿总殿、成帝等）是否复刻；\n"
     "6. ending 结局：终局解决方式（献祭、独成帝、独断万古、重开新纪元等）是否复刻；\n"
     "7. name_swap 换名不改结构：是否只是把模板专名替换成新名称，核心设定或事件链未改变。\n"
+    "8. world_fusion 世界观融合：辅助世界观是否被超范围使用（引入第二套力量体系/境界/货币，或与主世界观规则冲突），"
+    "辅助专名/人物/事件是否被照搬；按维度正常融合且冲突已解决时不要报问题。\n"
     "判定：只有出现明确的模板—大纲对应关系时才报问题。severity=fix 用于核心结构直接照搬"
     "（至少两个核心功能位/多个标志性桥段一一对应，或只换名不换事件链）；severity=advise 用于存在结构相似风险但本作已有明显改动。"
     "context.adaptation_mode=close 时，允许更多模板结构，只有直接照搬事件链/标志性桥段组合才报 fix；reconstruct/elements 按上述标准严格检查。"

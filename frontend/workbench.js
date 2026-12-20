@@ -10505,6 +10505,7 @@ const newNovelDraft = {
   adaptationMode: 'reconstruct',
 };
 const newNovelSelected = {world: new Set(), character: new Set(), plot: new Set(), faction: new Set()};
+let newNovelWorldBorrow = {};
 let newNovelTemplates = {world: [], character: [], plot: [], faction: []};
 let newNovelLoading = false;
 let newNovelTemplateError = '';
@@ -10575,6 +10576,7 @@ async function openNewNovelWorkbench() {
   newNovelSaveBusy = false;
   newNovelTemplateError = '';
   for (const kind of ['world', 'character', 'plot', 'faction']) newNovelSelected[kind].clear();
+  newNovelWorldBorrow = {};
   for (const key of ['world', 'faction', 'character', 'plot']) {
     newNovelChat[key] = [];
     delete newNovelStageSummaries[key];
@@ -10703,7 +10705,7 @@ function newNovelTemplateCompactPicker(kind, title) {
   const loading = newNovelLoading;
   const failed = Boolean(newNovelTemplateError);
   const label = loading ? '模板加载中…' : failed ? '模板加载失败'
-    : kind === 'world' ? `${title}：${names[0] || '未选'}`
+    : kind === 'world' ? `${title}：${newNovelWorldLabel()}`
       : `${title}：${names.length ? `已选 ${names.length}/${newNovelTemplateLimit(kind)}` : '未选'}`;
   const control = failed
     ? button('重新加载模板', () => void reloadNewNovelTemplates(), 'secondary', loading)
@@ -10732,10 +10734,9 @@ function openNewNovelTemplatePicker(kind) {
   if (newNovelTemplateError) { notify('模板加载失败，请先重新加载模板。', 'error'); return; }
   const items = newNovelTemplates[kind] || [];
   if (!items.length) { notify('暂无可用模板。', 'error'); return; }
-  const title = {world: '世界观模板', character: '角色模板', plot: '完整剧情', faction: '势力模板'}[kind] || '模板';
-  let selected = new Set(newNovelSelected[kind]);
-  if (kind === 'world' && selected.size > 1) selected = new Set([[...selected][0]]);
-  if (kind !== 'world' && selected.size > newNovelTemplateLimit(kind)) {
+    const title = {world: '世界观模板', character: '角色模板', plot: '完整剧情', faction: '势力模板'}[kind] || '模板';
+    let selected = new Set(newNovelSelected[kind]);
+    if (kind !== 'world' && selected.size > newNovelTemplateLimit(kind)) {
     selected = new Set([...selected].slice(0, newNovelTemplateLimit(kind)));
   }
   const previous = new Set(newNovelSelected[kind]);
@@ -10801,12 +10802,6 @@ function openNewNovelTemplatePicker(kind) {
     list.replaceChildren(...visible.map(item => {
       const box = element('input', {type: 'checkbox', checked: selected.has(String(item.id))});
       box.addEventListener('change', () => {
-        if (kind === 'world' && box.checked) {
-          selected.clear();
-          selected.add(String(item.id));
-          for (const other of list.querySelectorAll('input[type="checkbox"]')) if (other !== box) other.checked = false;
-          return;
-        }
         if (box.checked && selected.size >= newNovelTemplateLimit(kind) && !selected.has(String(item.id))) {
           box.checked = false;
           notify(kind === 'character' ? '角色模板最多选择 30 个。'
@@ -10835,7 +10830,9 @@ function openNewNovelTemplatePicker(kind) {
 
   openAction({
     title: `选择${title}`,
-    description: '左侧筛选并勾选模板，右侧查看详情；保存后回填到当前阶段。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。',
+    description: kind === 'world'
+      ? '左侧筛选并勾选世界观模板，右侧查看详情；最多选 3 个，第一个为主世界观，其余为辅助融合参考，保存后在阶段顶部选择辅助借鉴维度。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。'
+      : '左侧筛选并勾选模板，右侧查看详情；保存后回填到当前阶段。模板只借鉴结构与功能，生成结果会改名并改写设定，不复用模板名称与原文。',
     submit: '保存选择',
     fields: [],
     wide: true,
@@ -10854,7 +10851,9 @@ function openNewNovelTemplatePicker(kind) {
 }
 
 function newNovelWorldTemplateReady() {
-  return newNovelSelectedTemplateSnapshots('world').length === 1;
+  const entries = newNovelSelectedWorldEntries();
+  return entries.length >= 1 && entries.length <= newNovelTemplateLimit('world')
+    && entries.slice(1).every(entry => (newNovelWorldBorrow[entry.id] || []).length > 0);
 }
 
 function newNovelFactionStageReady() {
@@ -10891,7 +10890,7 @@ function newNovelGoStage(next) {
   if (target > newNovelStage && target >= 3 && !newNovelFactionStageReady()) {
     notify(newNovelWorldTemplateReady()
       ? '请先完成关键势力构造并通过势力体系检查。'
-      : '请先在关键势力构造阶段选择 1 个世界观模板。', 'error');
+      : '请先在关键势力构造阶段选择主世界观，并为辅助世界观选择至少一个借鉴维度。', 'error');
     return;
   }
   if (target > newNovelStage && target >= 4 && !newNovelCharacterStageReady()) {
@@ -10956,23 +10955,61 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
 };
 
 function newNovelSelectedTemplateSnapshots(key) {
-  const fields = NEW_NOVEL_TEMPLATE_FIELDS[key] || ['name', 'summary'];
   const limit = newNovelTemplateLimit(key);
-  const maxLength = key === 'character' ? 220 : key === 'faction' ? 300 : 800;
   return [...newNovelSelected[key]].map(value =>
-    (newNovelTemplates[key] || []).find(item => String(item.id) === value)).filter(Boolean).slice(0, limit).map(item => {
-      const snapshot = {};
-      for (const field of fields) {
-        const value = item[field];
-        if (Array.isArray(value)) snapshot[field] = value.join('、').slice(0, maxLength);
-        else if (value) snapshot[field] = String(value).slice(0, maxLength);
-      }
-      return snapshot;
-    });
+    (newNovelTemplates[key] || []).find(item => String(item.id) === value))
+    .filter(Boolean).slice(0, limit).map(item => newNovelTemplateSnapshot(key, item));
+}
+
+function newNovelTemplateSnapshot(kind, item) {
+  const fields = NEW_NOVEL_TEMPLATE_FIELDS[kind] || ['name', 'summary'];
+  const maxLength = kind === 'character' ? 220 : kind === 'faction' ? 300 : 800;
+  const snapshot = {};
+  for (const field of fields) {
+    const value = item[field];
+    if (Array.isArray(value)) snapshot[field] = value.join('、').slice(0, maxLength);
+    else if (value) snapshot[field] = String(value).slice(0, maxLength);
+  }
+  return snapshot;
+}
+
+const NEW_NOVEL_WORLD_DIMENSIONS = [
+  {key: 'geography', label: '地理结构'},
+  {key: 'faction_ecology', label: '势力生态'},
+  {key: 'culture', label: '社会风俗'},
+  {key: 'history', label: '历史传说'},
+  {key: 'conflict_theme', label: '冲突母题'},
+  {key: 'power_cost', label: '力量代价'},
+];
+
+function newNovelSelectedWorldEntries() {
+  const limit = newNovelTemplateLimit('world');
+  return [...newNovelSelected.world].map(value => {
+    const item = (newNovelTemplates.world || []).find(entry => String(entry.id) === String(value));
+    return item ? {id: String(value), snapshot: newNovelTemplateSnapshot('world', item)} : null;
+  }).filter(Boolean).slice(0, limit);
+}
+
+function ensureNewNovelWorldBorrowDefaults() {
+  const entries = newNovelSelectedWorldEntries();
+  const next = {};
+  for (const entry of entries.slice(1)) {
+    const current = (newNovelWorldBorrow[entry.id] || [])
+      .filter(key => NEW_NOVEL_WORLD_DIMENSIONS.some(dimension => dimension.key === key));
+    next[entry.id] = current.length ? current : ['faction_ecology'];
+  }
+  newNovelWorldBorrow = next;
+}
+
+function newNovelWorldLabel() {
+  const entries = newNovelSelectedWorldEntries();
+  if (!entries.length) return '未选择';
+  const primary = entries[0].snapshot.name || '未命名';
+  return entries.length > 1 ? `${primary} + ${entries.length - 1} 辅助` : primary;
 }
 
 function newNovelTemplateLimit(kind) {
-  return kind === 'world' ? 1 : kind === 'plot' ? 12 : kind === 'faction' ? 12 : 30;
+  return kind === 'world' ? 3 : kind === 'plot' ? 12 : kind === 'faction' ? 12 : 30;
 }
 
 function newNovelSameSourceGroups() {
@@ -11001,16 +11038,66 @@ function newNovelSameSourceWarning() {
   return element('div', {class: 'new-novel-source-warning'},
     `同源模板 ${top.count} 个：${top.source}（${top.names.slice(0, 4).join('、')}`
     + `${top.names.length > 4 ? ' 等' : ''}）。同源参考过多会放大原著结构复刻风险，`
-    + '建议每部作品最多选 1 个，或保持「重构」改编强度。');
+    + '建议减少同源辅助世界观，或保持「重构」改编强度。');
+}
+
+function toggleNewNovelWorldDimension(id, key, checked) {
+  const current = new Set(newNovelWorldBorrow[id] || []);
+  if (checked) current.add(key);
+  else if (current.size <= 1) {
+    notify('辅助世界观至少保留一个借鉴维度。', 'error');
+    render();
+    return;
+  } else current.delete(key);
+  newNovelWorldBorrow[id] = [...current];
+  if (newNovelFactionRoster || newNovelRoster || newNovelOutlineFlow) {
+    notify('借鉴维度已变化，正在重置后续构造。', '', 3000);
+    refreshNewNovelStageChatForTemplate('world');
+    return;
+  }
+  render();
+  scheduleNewNovelAutoSave();
+}
+
+function newNovelWorldFusionPanel() {
+  const entries = newNovelSelectedWorldEntries();
+  if (entries.length <= 1) return null;
+  const primary = entries[0];
+  const auxiliary = entries.slice(1);
+  return element('div', {class: 'new-novel-world-fusion'},
+    element('div', {class: 'new-novel-world-fusion-head'},
+      element('strong', {}, '世界观融合（实验）'),
+      muted('第一个选中的是主世界观（更换需取消后重选）；辅助世界观只按所选维度抽取，规则冲突一律以主世界观为准。')),
+    element('div', {class: 'new-novel-world-fusion-row'},
+      pill('主世界观'), element('strong', {}, primary.snapshot.name || '未命名'),
+      muted('决定时代、力量体系、境界、代价、禁区与力量上限。')),
+    ...auxiliary.map(entry => {
+      const dims = new Set(newNovelWorldBorrow[entry.id] || []);
+      return element('div', {class: 'new-novel-world-fusion-row'},
+        pill('辅助'), element('strong', {}, entry.snapshot.name || '未命名'),
+        element('div', {class: 'new-novel-world-dimensions'},
+          ...NEW_NOVEL_WORLD_DIMENSIONS.map(dimension => {
+            const box = element('input', {type: 'checkbox', checked: dims.has(dimension.key)});
+            box.addEventListener('change', () => toggleNewNovelWorldDimension(entry.id, dimension.key, box.checked));
+            return element('label', {class: 'new-novel-world-dim'},
+              box, element('span', {}, dimension.label));
+          })));
+    }),
+    muted('辅助世界观不会引入第二套完整力量体系；请避免同时选择同源或设定冲突过多的世界观。'));
 }
 
 function newNovelOutlineTemplatesReady() {
-  return newNovelSelectedTemplateSnapshots('world').length === 1
+  return newNovelWorldTemplateReady()
     && newNovelSelectedTemplateSnapshots('plot').length >= 1;
 }
 
 function newNovelWorkPayload(key) {
-  const worldTemplates = newNovelSelectedTemplateSnapshots('world');
+  const worldEntries = newNovelSelectedWorldEntries();
+  const worldTemplates = worldEntries.slice(0, 1).map(entry => entry.snapshot);
+  const auxiliaryWorldTemplates = worldEntries.slice(1).map(entry => ({
+    ...entry.snapshot,
+    borrow_dimensions: [...(newNovelWorldBorrow[entry.id] || ['faction_ecology'])],
+  }));
   const factionTemplates = newNovelSelectedTemplateSnapshots('faction');
   const characterTemplates = newNovelSelectedTemplateSnapshots('character');
   const plotTemplates = newNovelSelectedTemplateSnapshots('plot');
@@ -11038,6 +11125,7 @@ function newNovelWorkPayload(key) {
     adaptation_mode: newNovelDraft.adaptationMode || 'reconstruct',
     selected_names: templates.map(item => item.name).filter(Boolean),
     selected_templates: templates,
+    auxiliary_world_templates: auxiliaryWorldTemplates,
     plot_names: plotTemplates.map(item => item.name).filter(Boolean),
     plot_templates: plotTemplates,
     faction_names: factionNames,
@@ -11216,7 +11304,7 @@ async function refreshNewNovelCharacters() {
   if (!newNovelFactionStageReady()) {
     newNovelRosterError = newNovelWorldTemplateReady()
       ? '请先完成关键势力构造并通过势力体系检查。'
-      : '请先在关键势力构造阶段选择 1 个世界观模板。';
+      : '请先在关键势力构造阶段选择主世界观，并为辅助世界观选择至少一个借鉴维度。';
     render();
     return;
   }
@@ -11410,6 +11498,7 @@ function refreshNewNovelStageChatForTemplate(kind) {
     newNovelFactionAuditError = '';
     newNovelCompleted.delete(2);
     clearNewNovelDependentStages();
+    if (kind === 'world') ensureNewNovelWorldBorrowDefaults();
     notify(kind === 'world'
       ? '世界观模板已更新，正在按新模板重新生成关键势力…'
       : '势力模板已更新，正在按新模板重新生成关键势力…', '', 3000);
@@ -11867,7 +11956,7 @@ function newNovelFlowNodeCard(node, kind = 'beat', collapsible = false) {
 const NEW_NOVEL_OUTLINE_AUDIT_LABELS = {
   opening_hook: '开局事件', golden_finger: '金手指', character_function: '角色功能',
   faction_antagonist: '势力与反派', escalation_route: '升级路线', ending: '结局',
-  name_swap: '换名不改结构',
+  name_swap: '换名不改结构', world_fusion: '世界观融合',
 };
 
 function newNovelOutlineAuditContent() {
@@ -11922,8 +12011,15 @@ function newNovelOutlineAuditSection() {
 }
 
 function newNovelOutlineReferenceTemplates() {
-  return ['world', 'faction', 'character', 'plot'].flatMap(kind =>
-    newNovelSelectedTemplateSnapshots(kind).map(item => ({...item, template_kind: kind})));
+  const worlds = newNovelSelectedWorldEntries().map((entry, index) => ({
+    ...entry.snapshot,
+    template_kind: index === 0 ? 'world' : 'world_aux',
+    ...(index === 0 ? {} : {
+      borrow_dimensions: [...(newNovelWorldBorrow[entry.id] || ['faction_ecology'])],
+    }),
+  }));
+  return [...worlds, ...['faction', 'character', 'plot'].flatMap(kind =>
+    newNovelSelectedTemplateSnapshots(kind).map(item => ({...item, template_kind: kind})))];
 }
 
 function openNewNovelFlowEndsEditor() {
@@ -11969,7 +12065,7 @@ function newNovelOutlineFlowBlock() {
       element('div', {class: 'new-novel-flow-heading'}, element('strong', {}, '完整大纲流程图'),
           muted(`主角：${protagonist.name} · 等待模板`))),
       element('div', {class: 'new-novel-flow-scroll new-novel-flow-empty'},
-        muted(`${newNovelWorldTemplateReady() ? '' : '请先在关键势力构造阶段选择 1 个世界观模板；'}`
+      muted(`${newNovelWorldTemplateReady() ? '' : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度；'}`
           + '请在阶段顶部选择至少 1 个完整剧情模板（可多选，最多 12 个）。')));
   }
   if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelLoading && !newNovelOutlineError) {
@@ -12282,12 +12378,13 @@ function newNovelView() {
           newNovelTemplateCompactPicker('world', '世界观'),
           newNovelTemplateCompactPicker('faction', '势力模板'))),
         newNovelSameSourceWarning(),
+        newNovelWorldFusionPanel(),
         element('div', {class: 'new-novel-flow-split'},
           newNovelChatBlock('faction', '关键势力构造'),
           newNovelFactionBlock()),
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(1), 'secondary')),
-          !worldReady ? muted('请先选择 1 个世界观模板。')
+            !worldReady ? muted('请先选择主世界观；辅助世界观至少保留一个借鉴维度。')
             : !newNovelFactionRoster || newNovelFactionBusy ? muted('正在生成关键势力，完成后会自动检查。')
             : newNovelFactionAuditError ? muted(`势力体系检查失败：${newNovelFactionAuditError}，请点击「重新检查」。`)
             : newNovelFactionAuditBusy || !newNovelFactionAudit ? muted('正在检查势力体系…')
@@ -12314,7 +12411,7 @@ function newNovelView() {
             !newNovelCharacterStageReady())));
     }
     if (newNovelStage === 4) {
-      const worldName = newNovelSelectedTemplateSnapshots('world')[0]?.name || '未选择';
+      const worldName = newNovelWorldLabel();
       return stack(
         newNovelStageBar(4, '大纲构造', actions(
           element('span', {class: 'muted', title: '世界观模板在关键势力构造阶段选择'}, `世界观：${worldName}`),
@@ -12330,7 +12427,7 @@ function newNovelView() {
           actions(button('上一步', () => newNovelGoStage(3), 'secondary')),
           !newNovelOutlineTemplatesReady() ? muted(newNovelWorldTemplateReady()
             ? '请先在阶段顶部选择至少 1 个完整剧情模板。'
-            : '请先在关键势力构造阶段选择 1 个世界观模板，并在阶段顶部选择至少 1 个完整剧情模板。')
+            : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度，再在阶段顶部选择至少 1 个完整剧情模板。')
             : !newNovelOutlineFlow ? muted('流程图会随角色、模板与对话更新；完整大纲生成并通过结构审查后即可创建作品。')
             : newNovelOutlineBusy ? muted('正在生成完整大纲流程图…')
             : newNovelOutlineAuditError ? muted(`大纲结构审查失败：${newNovelOutlineAuditError}，请点击「重新审查」。`)
@@ -12523,6 +12620,8 @@ function newNovelDraftPayload() {
     character_roster: newNovelRoster,
     outline_flow: newNovelOutlineFlow,
     outline_audit: newNovelOutlineAudit,
+    world_borrow: Object.fromEntries(Object.entries(newNovelWorldBorrow)
+      .map(([key, value]) => [key, [...value]])),
     protagonist_name: newNovelProtagonistName,
     outline_start: newNovelFlowStart,
     outline_end: newNovelFlowEnd,
@@ -12575,9 +12674,11 @@ function applyNewNovelDraftPayload(payload = {}) {
     } else delete newNovelStageSummaries[kind];
   }
   newNovelSelected.faction = new Set((selected.faction_ids || []).map(String));
-  if (newNovelSelected.world.size > 1) {
-    newNovelSelected.world = new Set([[...newNovelSelected.world][0]]);
+  newNovelWorldBorrow = {};
+  for (const [key, value] of Object.entries(payload.world_borrow || {})) {
+    if (Array.isArray(value)) newNovelWorldBorrow[String(key)] = value.map(String);
   }
+  ensureNewNovelWorldBorrowDefaults();
   newNovelChatDraft = typeof payload.chat_input === 'string' ? payload.chat_input : '';
   newNovelChatBusy = false;
   newNovelSummaryBusy = false;

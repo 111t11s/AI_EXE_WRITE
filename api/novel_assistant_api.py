@@ -99,6 +99,7 @@ class NovelWorkRequest(BaseModel):
     adaptation_mode: Literal["reconstruct", "elements", "close"] = "reconstruct"
     selected_names: list[str] = Field(default_factory=list, max_length=30)
     selected_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
+    auxiliary_world_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=2)
     plot_names: list[str] = Field(default_factory=list, max_length=30)
     plot_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=30)
     faction_names: list[str] = Field(default_factory=list, max_length=20)
@@ -198,6 +199,7 @@ class NovelDraftPayload(BaseModel):
     character_roster: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
     outline_audit: dict[str, Any] | None = None
+    world_borrow: dict[str, list[str]] = Field(default_factory=dict)
     protagonist_name: str = Field(default="", max_length=80)
     outline_start: str = Field(default="", max_length=2000)
     outline_end: str = Field(default="", max_length=2000)
@@ -225,6 +227,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "adaptation_mode": request.adaptation_mode,
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
+        "auxiliary_world_templates": request.auxiliary_world_templates,
         "plot_names": request.plot_names,
         "plot_templates": request.plot_templates,
         "faction_names": request.faction_names,

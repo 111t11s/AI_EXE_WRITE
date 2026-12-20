@@ -283,6 +283,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
   color:#8a7d6b;font-size:.66rem;font-weight:700;letter-spacing:.04em}
 .new-novel-roster-section:first-child{margin-top:0}
 .new-novel-source-warning{flex:none;padding:7px 10px;border:1px solid #e2c58f;border-radius:8px;background:#fff7e8;color:#805a18;font-size:.69rem;line-height:1.45}
+.new-novel-world-fusion{display:grid;gap:4px;flex:none;padding:7px 9px;border:1px solid #d8c6a8;border-radius:8px;background:#fcf9f1}
+.new-novel-world-fusion-head{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:.69rem}
+.new-novel-world-fusion-head .muted{font-size:.64rem;margin:0}
+.new-novel-world-fusion-row{display:flex;flex-wrap:wrap;align-items:center;gap:5px;font-size:.69rem;color:#4b453d}
+.new-novel-world-fusion-row .pill{font-size:.6rem}
+.new-novel-world-fusion-row .muted{font-size:.64rem;margin:0}
+.new-novel-world-dimensions{display:flex;flex-wrap:wrap;gap:3px 8px;flex-basis:100%;padding-left:4px}
+.new-novel-world-dim{display:inline-flex;align-items:center;gap:3px;font-size:.66rem;color:#5c5042;cursor:pointer}
+.new-novel-world-dim input{width:12px;height:12px;margin:0}
 .new-novel-outline-audit{display:grid;gap:6px;flex:none;padding:0 0 4px;border-bottom:1px solid #e7ddcc}
 .new-novel-outline-audit-head{display:flex;align-items:center;justify-content:space-between;gap:6px;border-bottom:0;padding:2px 2px}
 .new-novel-outline-audit-head .button{min-height:26px;padding:3px 9px;font-size:.66rem}

@@ -430,3 +430,32 @@ def test_generation_context_marks_same_source_and_adaptation_mode(novel, monkeyp
     groups = seen["same_source_groups"]
     assert groups[0]["count"] == 3
     assert set(groups[0]["names"]) == {"斗破苍穹", "云岚宗", "魂殿"}
+
+
+def test_world_fusion_auxiliary_templates_reach_generation_context(novel, monkeypatch):
+    seen = {}
+
+    def generate(role, context, profile=None):
+        seen.update(context)
+        return CreationFactionRoster(
+            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            summary="辅助世界观融合测试。", key_points=["灯楼"])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    payload = roster_payload()
+    payload.update({
+        "selected_names": ["斗破苍穹"],
+        "selected_templates": [{"name": "斗破苍穹", "source": "斗破苍穹"}],
+        "auxiliary_world_templates": [{
+            "name": "完美世界", "source": "完美世界",
+            "borrow_dimensions": ["势力生态", "社会风俗"],
+            "summary": "辅助参考不应带入第二套力量体系。",
+        }],
+        "faction_names": [], "faction_templates": [],
+    })
+    response = novel["client"].post("/api/v1/novel-assistant/faction-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert seen["auxiliary_world_templates"][0]["name"] == "完美世界"
+    assert seen["auxiliary_world_templates"][0]["borrow_dimensions"] == ["势力生态", "社会风俗"]
+    assert "完美世界" in seen["avoid_template_names"]

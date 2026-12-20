@@ -130,7 +130,7 @@ def validate_outline_audit(report, request_data: dict, flow, reference_templates
             "suggestion": item.suggestion.strip(),
         })
     order = {"name_swap": 0, "opening_hook": 1, "golden_finger": 2, "character_function": 3,
-             "faction_antagonist": 4, "escalation_route": 5, "ending": 6}
+             "faction_antagonist": 4, "escalation_route": 5, "ending": 6, "world_fusion": 7}
     valid.sort(key=lambda item: (0 if item["severity"] == "fix" else 1,
                                  order.get(item["category"], 9)))
     limitations = []

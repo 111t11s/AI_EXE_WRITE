@@ -1442,7 +1442,7 @@ class CreationOutlineAuditEvidence(Generated):
 
 class CreationOutlineAuditFinding(Generated):
     category: Literal["opening_hook", "golden_finger", "character_function",
-                      "faction_antagonist", "escalation_route", "ending", "name_swap"]
+                      "faction_antagonist", "escalation_route", "ending", "name_swap", "world_fusion"]
     severity: Literal["fix", "advise"]
     title: str = Field(min_length=2, max_length=200)
     detail: str = Field(min_length=2, max_length=1500)

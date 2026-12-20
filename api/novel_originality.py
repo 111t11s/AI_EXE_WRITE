@@ -14,7 +14,8 @@ def template_avoid_names(request) -> list[str]:
     names, seen = [], set()
     for group in (getattr(request, "selected_templates", None),
                   getattr(request, "faction_templates", None),
-                  getattr(request, "plot_templates", None)):
+                  getattr(request, "plot_templates", None),
+                  getattr(request, "auxiliary_world_templates", None)):
         for item in group or []:
             if not isinstance(item, dict):
                 continue
@@ -56,7 +57,7 @@ def template_source_groups(request) -> list[dict]:
     else:
         items = []
         for kind, field in (("world", "selected_templates"), ("faction", "faction_templates"),
-                            ("plot", "plot_templates")):
+                            ("plot", "plot_templates"), ("world_aux", "auxiliary_world_templates")):
             for item in getattr(request, field, None) or []:
                 items.append((kind, item))
     return [group for group in _source_groups(items) if group["count"] >= 2]
