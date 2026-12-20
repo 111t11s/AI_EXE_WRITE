@@ -12,7 +12,9 @@ const factionAlignments = ['绝对正义', '结果正义', '中立', '利己之�
 const factionBehaviors = ['守序', '务实', '混乱'];
 const factionChoiceOptions = values => [{value: '', label: '未标注'},
   ...values.map(value => ({value, label: value}))];
-const newNovelProtagonistTemplateCategories = ['主角', '女主'];
+const characterRolePositions = ['主角', '核心角色', '配角', '背景群像'];
+const characterRoleFunctions = ['男主', '女主', '红颜·道侣', '反派·对手', '导师·引路人', '亲人·羁绊',
+  '盟友·战友', '组织·阵营核心', '特殊存在', '其他'];
 const thinkingStorageKey = 'aitxt.thinking';
 // 深度思考开关默认开启；关闭后生成请求会带 thinking=false，请模型不要输出思考过程。
 const savedThinking = () => { try { return localStorage.getItem(thinkingStorageKey) !== 'off'; } catch { return true; } };
@@ -1591,7 +1593,9 @@ function templateTaskResultPanel(job, result) {
   if (job.kind === 'character_template_extend') {
     const template = result.template || {};
     return panel('角色模板已扩展并保存', stack(
-      element('div', {class: 'hero-meta'}, template.category ? pill(template.category) : null,
+      element('div', {class: 'hero-meta'},
+        template.role_position ? pill(template.role_position) : template.category ? pill(template.category) : null,
+        template.lead_candidate ? pill('可作主角候选') : null,
         template.source ? pill(template.source) : null),
       element('h3', {}, template.name || '角色模板'),
       template.summary ? prose(template.summary) : null,
@@ -1634,7 +1638,9 @@ function templateTaskResultPanel(job, result) {
     result.summary ? prose(result.summary) : null,
     pagedResultItems(templates, item => element('section', {class: 'analysis-technique'},
       element('h3', {}, item.name || '未命名模板'),
-      element('div', {class: 'hero-meta'}, item.category ? pill(item.category) : null,
+      element('div', {class: 'hero-meta'},
+        item.role_position ? pill(item.role_position) : item.category ? pill(item.category) : null,
+        item.lead_candidate ? pill('可作主角候选') : null,
         item.template_type ? pill(item.template_type) : null,
         item.source ? pill(item.source) : null),
       item.summary ? prose(item.summary) : null)),
@@ -4278,7 +4284,8 @@ let characterTemplateAnalyzing = false;
 let characterTemplateAnalyzed = false;
 let characterTemplateCreating = false;
 let characterTemplateSharedFilter = new Set();
-let characterTemplateCategoryFilter = new Set();
+let characterTemplatePositionFilter = new Set();
+let characterTemplateFunctionFilter = new Set();
 let characterTemplateGenreFilter = new Set();
 let characterTemplateSourceFilter = new Set();
 let characterTemplatePage = 1;
@@ -4293,7 +4300,31 @@ let characterTemplateEditingId = null;
 let characterTemplateLatestReply = '';
 let characterTemplateLoadError = '';
 const characterTemplatePageSize = 6;
-const characterTemplateCategories = ['主角', '反派', '女主', '配角', '其他'];
+
+function characterTemplateRolePosition(item) {
+  const position = String(item?.role_position || '').trim();
+  if (characterRolePositions.includes(position)) return position;
+  const legacy = {'主角': '主角', '女主': '核心角色', '反派': '核心角色', '配角': '配角', '其他': '背景群像'};
+  return legacy[String(item?.category || '').trim()] || '配角';
+}
+
+function characterTemplateRoleFunctions(item) {
+  if (Array.isArray(item?.role_functions)) {
+    return item.role_functions.filter(value => characterRoleFunctions.includes(value));
+  }
+  const legacy = {'女主': ['女主'], '反派': ['反派·对手'], '其他': ['其他']};
+  return legacy[String(item?.category || '').trim()] || [];
+}
+
+function characterTemplateLeadCandidate(item) {
+  if (typeof item?.lead_candidate === 'boolean') return item.lead_candidate;
+  if (item?.role_position) return item.role_position === '主角';
+  return String(item?.category || '').trim() === '主角';
+}
+
+function characterTemplateTone(item) {
+  return {'主角': 'sage', '核心角色': 'sky', '配角': 'sand', '背景群像': 'plain'}[characterTemplateRolePosition(item)] || 'plain';
+}
 
 function characterTemplateAnalysis(item) {
   const analysis = String(item.analysis || '').trim();
@@ -4305,7 +4336,8 @@ function characterTemplateAnalysis(item) {
 function characterTemplateCard(item, index, selectable = false) {
   const key = selectable ? `result-${index}` : `saved-${item.id}`;
   const expanded = characterTemplateExpanded === key;
-  const category = item.category || '其他';
+  const position = characterTemplateRolePosition(item);
+  const functions = characterTemplateRoleFunctions(item);
   const own = String(item.account_id) === String(account?.id);
   const checkbox = selectable ? element('input', {type: 'checkbox', checked: true,
     'data-template-index': String(index), click: event => event.stopPropagation()}) : null;
@@ -4325,11 +4357,13 @@ function characterTemplateCard(item, index, selectable = false) {
       element('strong', {}, item.name),
       item.source ? element('span', {class: 'template-source'}, item.source) : null),
     element('div', {class: 'hero-meta'},
-      pill(category),
+      pill(position),
+      characterTemplateLeadCandidate(item) ? pill('可作主角候选') : null,
       item.is_shared ? pill('全账号共享') : null,
       !selectable && !own ? pill('他人共享') : null)),
   element('p', {class: 'template-intro'}, item.summary || '暂无简介'),
   expanded ? stack(
+    functions.length ? element('div', {class: 'template-meta'}, ...functions.map(fn => pill(fn))) : null,
     item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
     item.motivation ? muted(`核心动机：${item.motivation}`) : null,
     item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
@@ -4380,12 +4414,14 @@ function characterTemplateMultiFilter(label, options, selected, onChange = null)
 }
 
 function characterTemplateFilters() {
-  const categories = [...new Set(characterTemplateSaved.map(item => item.category || '其他'))];
+  const positions = [...new Set(characterTemplateSaved.map(characterTemplateRolePosition))];
+  const functions = [...new Set(characterTemplateSaved.flatMap(characterTemplateRoleFunctions))];
   const genres = [...new Set(characterTemplateSaved.map(item => item.genre || '未分类'))];
   const sources = [...new Set(characterTemplateSaved.map(item => item.source || '未注明'))];
   return element('div', {class: 'template-filters'},
     characterTemplateMultiFilter('共享', [['shared', '共享'], ['private', '非共享']], characterTemplateSharedFilter),
-    characterTemplateMultiFilter('角色类型', categories.map(value => [value, value]), characterTemplateCategoryFilter),
+    characterTemplateMultiFilter('角色定位', positions.map(value => [value, value]), characterTemplatePositionFilter),
+    characterTemplateMultiFilter('功能标签', functions.map(value => [value, value]), characterTemplateFunctionFilter),
     characterTemplateMultiFilter('作品类型', genres.map(value => [value, value]), characterTemplateGenreFilter),
     characterTemplateMultiFilter('作品', sources.map(value => [value, value]), characterTemplateSourceFilter));
 }
@@ -4406,7 +4442,8 @@ async function openCharacterTemplateByName(name, source) {
     return;
   }
   characterTemplateSharedFilter.clear();
-  characterTemplateCategoryFilter.clear();
+  characterTemplatePositionFilter.clear();
+  characterTemplateFunctionFilter.clear();
   characterTemplateGenreFilter.clear();
   characterTemplateSourceFilter.clear();
   characterTemplateSearch = '';
@@ -4439,7 +4476,7 @@ async function openFactionTemplateByName(name, source) {
 }
 
 function characterTemplateListCard(item, selected) {
-  const category = item.category || '其他';
+  const position = characterTemplateRolePosition(item);
   return element('button', {type: 'button', class: 'template-library-item',
     'aria-current': selected ? 'true' : 'false',
     click: () => { characterTemplateSelectedId = item.id; render(); }},
@@ -4448,16 +4485,20 @@ function characterTemplateListCard(item, selected) {
     item.source ? element('span', {}, item.source) : null),
   element('p', {}, item.summary || '暂无简介'),
   element('div', {class: 'template-library-item-meta'},
-    pill(category), item.is_shared ? pill('共享') : null));
+    pill(position), characterTemplateLeadCandidate(item) ? pill('可作主角候选') : null,
+    item.is_shared ? pill('共享') : null));
 }
 
 function characterTemplateDetail(item) {
   if (!item) return muted('左侧没有可展示的模板。');
   const own = String(item.account_id) === String(account?.id);
+  const position = characterTemplateRolePosition(item);
+  const functions = characterTemplateRoleFunctions(item);
   return element('div', {class: 'template-detail-wrap'},
     element('div', {class: 'template-detail-head'},
       element('div', {class: 'hero-meta'},
-        item.category ? pill(item.category) : null,
+        pill(position),
+        characterTemplateLeadCandidate(item) ? pill('可作主角候选') : null,
         item.is_shared ? pill('全账号共享') : null,
         !own ? pill('他人共享') : null,
         item.source ? pill(item.source) : null),
@@ -4465,6 +4506,7 @@ function characterTemplateDetail(item) {
       item.source ? muted(`模板来源：${item.source}`) : null),
     element('div', {class: 'template-detail-scroll'}, stack(
       item.summary ? prose(item.summary) : null,
+      functions.length ? muted(`功能标签：${functions.join('、')}`) : null,
       item.traits?.length ? element('div', {class: 'template-meta'}, ...item.traits.map(trait => pill(trait))) : null,
       item.motivation ? muted(`核心动机：${item.motivation}`) : null,
       item.conflict ? muted(`主要冲突：${item.conflict}`) : null,
@@ -4483,17 +4525,21 @@ function characterTemplateDetail(item) {
 }
 
 function characterKitCard(item) {
-  const category = item.category || '其他';
+  const position = characterTemplateRolePosition(item);
+  const functions = characterTemplateRoleFunctions(item);
   const factions = Array.isArray(item.factions) ? item.factions : [];
-  const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[category] || 'plain';
+  const tone = characterTemplateTone(item);
+  const marks = [characterTemplateLeadCandidate(item) ? '可作主角' : '', item.is_shared ? '共享' : '']
+    .filter(Boolean).join(' · ');
   return element('button', {type: 'button', class: `character-kit-card tone-${tone}`,
     click: () => { characterTemplateDetailId = item.id; render(); }},
   element('div', {class: 'character-kit-card-top'},
     element('span', {class: 'character-kit-category'},
-      item.source ? `${item.source.startsWith('《') ? item.source : `《${item.source}》`}:${category}` : category),
-    item.is_shared ? element('span', {class: 'character-kit-shared'}, '共享') : null),
+      item.source ? `${item.source.startsWith('《') ? item.source : `《${item.source}》`}:${position}` : position),
+    marks ? element('span', {class: 'character-kit-shared'}, marks) : null),
   element('h3', {}, item.name),
   element('div', {class: 'character-kit-tags'},
+    ...functions.map(name => element('span', {}, name)),
     ...(factions.length ? factions.map(name => element('span', {class: 'faction-chip'}, name))
       : [element('span', {class: 'faction-chip'}, '散人')]),
     ...(item.traits || []).map(trait => element('span', {}, trait))),
@@ -4542,7 +4588,10 @@ function characterKitDetail(item) {
   const own = String(item.account_id) === String(account?.id);
   const factions = Array.isArray(item.factions) ? item.factions : [];
   const tags = (Array.isArray(item.tags) ? item.tags : []).filter(tag => tag && tag !== '散人');
-  const tone = {'主角': 'sage', '反派': 'rose', '女主': 'sky', '配角': 'sand'}[item.category] || 'plain';
+  const position = characterTemplateRolePosition(item);
+  const functions = characterTemplateRoleFunctions(item);
+  const lead = characterTemplateLeadCandidate(item);
+  const tone = characterTemplateTone(item);
   const factionContent = factions.length
     ? element('div', {class: 'template-meta'}, ...factions.map(name =>
       element('button', {type: 'button', class: 'faction-link', title: '查看势力模板',
@@ -4563,7 +4612,9 @@ function characterKitDetail(item) {
     templateDetailMeta('模板信息', [
       ['模板来源', item.source || '未注明'],
       ['作品类型', item.genre || '未分类'],
-      ['角色分类', item.category || '其他'],
+      ['角色定位', position],
+      ['功能标签', functions.length ? functions.join('、') : '未标注'],
+      ['主角候选', lead ? '是' : '否'],
       ['功能定位', item.archetype || '未填写'],
     ]),
     tags.length ? templateDetailSection('标签', element('div', {class: 'template-meta'},
@@ -4576,12 +4627,53 @@ function characterKitDetail(item) {
         : muted('来自其他账号的共享模板')),
   ];
   return templateDetailShell({
-    tone, category: item.category || '其他', name: item.name, source: item.source,
-    tags: (item.traits || []).map(trait => element('span', {}, trait)),
+    tone, category: position, name: item.name, source: item.source,
+    tags: [...functions.map(name => element('span', {}, name)),
+      ...(item.traits || []).map(trait => element('span', {}, trait))],
     onBack: () => { characterTemplateDetailId = null; render(); },
-    buttons: [own ? button('扩展角色', () => startCharacterTemplateChat(item), 'secondary') : null,
+    buttons: [own ? button('编辑分类', () => editCharacterTemplateClassification(item), 'secondary') : null,
+      own ? button('扩展角色', () => startCharacterTemplateChat(item), 'secondary') : null,
       own ? button('删除', () => deleteCharacterTemplate(item.id), 'danger') : null],
     main, aside,
+  });
+}
+
+function editCharacterTemplateClassification(item) {
+  const currentPosition = characterTemplateRolePosition(item);
+  const currentFunctions = characterTemplateRoleFunctions(item);
+  const fields = [
+    {name: 'role_position', label: '叙事位置', type: 'select', value: currentPosition,
+      choices: characterRolePositions.map(value => ({value, label: value}))},
+  ];
+  const extra = element('div', {class: 'character-role-edit-extra'},
+    element('div', {class: 'control'},
+      element('span', {}, '功能标签（可多选）'),
+      element('div', {class: 'character-role-function-grid'},
+        ...characterRoleFunctions.map((value, index) => element('label', {class: 'control-checkbox'},
+          element('input', {type: 'checkbox', name: `function_${index}`,
+            checked: currentFunctions.includes(value)}), value)))),
+    element('label', {class: 'control control-checkbox'},
+      element('input', {type: 'checkbox', name: 'lead_candidate',
+        checked: characterTemplateLeadCandidate(item)}),
+      '主角候选（新小说阶段 3：只有主角候选模板产生的角色可设为主角）'));
+  openAction({
+    title: `编辑分类 · ${item.name}`,
+    description: '叙事位置表示角色在故事中的层级；功能标签可多选；主角候选资格单独控制新小说阶段 3 能否将该模板产生的角色设为主角。',
+    submit: '保存分类',
+    fields,
+    extra,
+    send: async data => {
+      const roleFunctions = characterRoleFunctions.filter((_, index) =>
+        data[`function_${index}`] === true || data[`function_${index}`] === 'on');
+      const result = await api(`/character-templates/${item.id}`, {method: 'PATCH', data: {
+        role_position: data.role_position,
+        role_functions: roleFunctions,
+        lead_candidate: Boolean(data.lead_candidate),
+      }});
+      return result.item || result;
+    },
+    success: () => '角色分类已保存。',
+    after: async () => { await loadCharacterTemplates(); },
   });
 }
 
@@ -4605,12 +4697,12 @@ function markCharacterTagOverflow() {
 
 function characterTemplateStats() {
   const sharedCount = characterTemplateSaved.filter(item => item.is_shared).length;
-  const categoryCount = new Set(characterTemplateSaved.map(item => item.category || '其他')).size;
+  const positionCount = new Set(characterTemplateSaved.map(characterTemplateRolePosition)).size;
   const genreCount = new Set(characterTemplateSaved.map(item => item.genre || '未分类')).size;
   return element('div', {class: 'character-kit-stats'},
     element('div', {}, element('strong', {}, String(characterTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
     element('div', {}, element('strong', {}, String(sharedCount).padStart(2, '0')), element('span', {}, '全账号共享')),
-    element('div', {}, element('strong', {}, String(categoryCount).padStart(2, '0')), element('span', {}, '角色分类')),
+    element('div', {}, element('strong', {}, String(positionCount).padStart(2, '0')), element('span', {}, '角色定位')),
     element('div', {}, element('strong', {}, String(genreCount).padStart(2, '0')), element('span', {}, '作品类型')));
 }
 
@@ -4625,14 +4717,17 @@ function characterTemplateSavedPanel() {
       const sharing = item.is_shared ? 'shared' : 'private';
       if (!characterTemplateSharedFilter.has(sharing)) return false;
     }
-    if (characterTemplateCategoryFilter.size &&
-        !characterTemplateCategoryFilter.has(item.category || '其他')) return false;
+    if (characterTemplatePositionFilter.size &&
+        !characterTemplatePositionFilter.has(characterTemplateRolePosition(item))) return false;
+    if (characterTemplateFunctionFilter.size &&
+        !characterTemplateRoleFunctions(item).some(value => characterTemplateFunctionFilter.has(value))) return false;
     if (characterTemplateGenreFilter.size &&
         !characterTemplateGenreFilter.has(item.genre || '未分类')) return false;
     if (characterTemplateSourceFilter.size &&
         !characterTemplateSourceFilter.has(item.source || '未注明')) return false;
     const search = characterTemplateSearch.trim().toLowerCase();
-    return !search || [item.name, item.source, item.genre, item.summary, ...(item.traits || [])]
+    return !search || [item.name, item.source, item.genre, item.summary,
+      characterTemplateRolePosition(item), ...characterTemplateRoleFunctions(item), ...(item.traits || [])]
       .some(value => String(value || '').toLowerCase().includes(search));
   });
   const detail = filtered.find(item => item.id === characterTemplateDetailId);
@@ -4642,8 +4737,6 @@ function characterTemplateSavedPanel() {
   characterTemplatePage = Math.min(Math.max(1, characterTemplatePage), pages);
   const rows = filtered.slice((characterTemplatePage - 1) * characterTemplatePageSize,
     characterTemplatePage * characterTemplatePageSize);
-  const sharedCount = characterTemplateSaved.filter(item => item.is_shared).length;
-  const categoryCount = new Set(characterTemplateSaved.map(item => item.category || '其他')).size;
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
     value: characterTemplateSearch, placeholder: '搜索角色、来源或性格标签'});
   search.addEventListener('change', () => { characterTemplateSearch = search.value; characterTemplatePage = 1; render(); });
@@ -5124,7 +5217,8 @@ function openTemplateBatchDeleteDialog(kind) {
   const visibleItems = () => {
     const keyword = query.trim().toLowerCase();
     if (!keyword) return ownTemplates;
-    return ownTemplates.filter(item => [item.name, item.source, item.genre, item.category,
+    return ownTemplates.filter(item => [item.name, item.source, item.genre, item.role_position,
+      ...(item.role_functions || []), item.category,
       item.template_type, item.faction_type, item.summary]
       .some(value => String(value || '').toLowerCase().includes(keyword)));
   };
@@ -5150,7 +5244,7 @@ function openTemplateBatchDeleteDialog(kind) {
         else selected.delete(id);
         syncControls();
       });
-      const type = item.template_type || item.faction_type || item.category || item.genre || '';
+      const type = item.template_type || item.faction_type || item.role_position || item.category || item.genre || '';
       return element('label', {class: 'template-batch-delete-item'},
         box,
         element('span', {class: 'template-batch-delete-copy'},
@@ -7286,7 +7380,8 @@ function creationTemplatePanel() {
       change: event => creationTemplateToggle('character', item.id, event.target.checked)}),
     element('strong', {}, item.name),
     item.source ? muted(item.source) : null,
-    item.category ? pill(item.category) : null));
+    item.role_position ? pill(item.role_position) : item.category ? pill(item.category) : null,
+    item.lead_candidate ? pill('可作主角候选') : null));
   const plotRows = plots.map(item => element('label', {class: 'creation-template-option'},
     element('input', {type: 'checkbox', checked: state.workshopPlotSelection.has(String(item.id)),
       change: event => creationTemplateToggle('plot', item.id, event.target.checked)}),
@@ -10111,7 +10206,8 @@ function renderCreateWorkTemplateOptions(loading = false) {
             }}),
           element('strong', {}, item.name),
           item.source ? muted(item.source) : null,
-          item.category ? pill(item.category) : item.template_type ? pill(item.template_type) : null))))))));
+          item.role_position ? pill(item.role_position) : item.category ? pill(item.category)
+            : item.template_type ? pill(item.template_type) : null))))))));
 }
 
 async function loadCreateWorkTemplateOptions() {
@@ -10640,7 +10736,8 @@ function openNewNovelTemplatePicker(kind) {
   let activeFilter = '全部';
   let query = '';
   const filters = ['全部', ...new Set(items.map(item =>
-    item.category || item.template_type || item.faction_type || item.genre || '未分类'))];
+    (kind === 'character' ? characterTemplateRolePosition(item) : item.category)
+      || item.template_type || item.faction_type || item.genre || '未分类'))];
   const list = element('div', {class: 'template-picker-list'});
   const detail = element('div', {class: 'template-picker-detail'});
   const search = element('input', {type: 'search', placeholder: '搜索模板名称、来源或简介'});
@@ -10650,13 +10747,18 @@ function openNewNovelTemplatePicker(kind) {
     const nodes = [
       element('div', {class: 'template-picker-detail-head'},
         element('strong', {}, item.name || '未命名模板'),
-        item.category ? pill(item.category) : item.template_type ? pill(item.template_type)
-          : item.faction_type ? pill(item.faction_type) : null),
+        (kind === 'character' ? pill(characterTemplateRolePosition(item))
+          : (item.category ? pill(item.category) : item.template_type ? pill(item.template_type)
+            : item.faction_type ? pill(item.faction_type) : null))),
       item.source ? muted(`来源：${item.source}`) : null,
       item.summary ? prose(item.summary) : null,
       item.core_concept ? prose(`核心概念：${item.core_concept}`) : null,
       item.genre ? muted(`题材：${item.genre}`) : null,
       item.role ? muted(`角色定位：${item.role}`) : null,
+      kind === 'character' && item.role_functions?.length
+        ? muted(`功能标签：${item.role_functions.join('、')}`) : null,
+      kind === 'character' && typeof item.lead_candidate === 'boolean'
+        ? muted(`可作主角候选：${item.lead_candidate ? '是' : '否'}`) : null,
       item.motivation ? muted(`动机：${item.motivation}`) : null,
       item.goal ? muted(`目标：${item.goal}`) : null,
       item.resources ? muted(`资源：${item.resources}`) : null,
@@ -10679,7 +10781,8 @@ function openNewNovelTemplatePicker(kind) {
       click: () => { activeFilter = value; renderList(); }}, value)));
     const keyword = query.trim();
     const visible = items.filter(item => {
-      const filterValue = item.category || item.template_type || item.faction_type || item.genre || '未分类';
+      const filterValue = (kind === 'character' ? characterTemplateRolePosition(item) : item.category)
+        || item.template_type || item.faction_type || item.genre || '未分类';
       const haystack = [item.name, item.source, item.summary, item.analysis, item.goal]
         .filter(Boolean).join(' ');
       return (activeFilter === '全部' || filterValue === activeFilter) &&
@@ -10827,7 +10930,8 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
   world: ['name', 'source', 'genre', 'era', 'main_regions', 'civilization_level', 'core_concept',
     'special_feature', 'allowed', 'forbidden', 'power_core', 'use_conditions', 'costs',
     'failure_consequences', 'countermeasures', 'summary', 'analysis'],
-  character: ['name', 'source', 'genre', 'category', 'archetype', 'summary', 'motivation', 'conflict'],
+  character: ['name', 'source', 'genre', 'category', 'role_position', 'role_functions', 'lead_candidate',
+    'archetype', 'summary', 'motivation', 'conflict'],
   plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression', 'ending',
     'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
@@ -10917,18 +11021,30 @@ function newNovelSelectedCharacterTemplates() {
 
 function newNovelProtagonistTemplateSelected() {
   return newNovelSelectedCharacterTemplates().some(item =>
-    newNovelProtagonistTemplateCategories.includes(item.category || '其他'));
+    typeof item.lead_candidate === 'boolean' ? item.lead_candidate
+      : (item.role_position ? item.role_position === '主角' : (item.category || '') === '主角'));
 }
 
-function newNovelCharacterTemplateCategory(character) {
-  if (character?.template_category) return character.template_category;
+function newNovelCharacterTemplateRole(character) {
+  if (character?.template_role_position) return character.template_role_position;
+  if (character?.template_category) {
+    return {'主角': '主角', '女主': '核心角色', '反派': '核心角色', '配角': '配角', '其他': '背景群像'}[character.template_category]
+      || character.template_category;
+  }
   const template = newNovelSelectedCharacterTemplates().find(item => item.name === character?.template_source);
-  return template?.category || '';
+  return template ? characterTemplateRolePosition(template) : '';
 }
 
 function newNovelCharacterCanBeProtagonist(character) {
   if (typeof character?.can_be_protagonist === 'boolean') return character.can_be_protagonist;
-  return newNovelProtagonistTemplateCategories.includes(newNovelCharacterTemplateCategory(character));
+  const template = newNovelSelectedCharacterTemplates().find(item => item.name === character?.template_source);
+  return template ? newNovelProtagonistTemplateSelectedFor(template) : false;
+}
+
+function newNovelProtagonistTemplateSelectedFor(template) {
+  if (typeof template?.lead_candidate === 'boolean') return template.lead_candidate;
+  if (template?.role_position) return template.role_position === '主角';
+  return String(template?.category || '').trim() === '主角';
 }
 
 function newNovelProtagonist() {
@@ -10940,7 +11056,7 @@ function selectNewNovelProtagonist(name) {
   if (!name || name === newNovelProtagonistName) return;
   const character = (newNovelRoster?.characters || []).find(item => item.name === name);
   if (!character || !newNovelCharacterCanBeProtagonist(character)) {
-    notify('主角只能从「主角」或「女主」模板产生的角色中选择。', 'error');
+    notify('主角只能从标记为「可作主角候选」的角色模板产生的角色中选择。', 'error');
     return;
   }
   newNovelProtagonistName = name;
@@ -11056,8 +11172,8 @@ async function refreshNewNovelCharacters() {
     return;
   }
   if (!newNovelProtagonistTemplateSelected()) {
-    newNovelRosterError = '请先在阶段顶部选择至少 1 个「主角」或「女主」类型的角色模板，'
-      + '主角只能从主角模板产生的角色中选择。';
+    newNovelRosterError = '请先在阶段顶部选择至少 1 个标记为「可作主角候选」的角色模板，'
+      + '主角只能从主角候选模板产生的角色中选择。';
     render();
     return;
   }
@@ -11384,7 +11500,7 @@ function newNovelChatBlock(key, label) {
             ? (key === 'faction'
               ? '右侧关键势力会按世界观与势力模板生成并自动检查，名称与设定会改名改写、不照搬模板；可以在这里直接说想调整哪个势力。'
               : key === 'character'
-                ? '右侧关键角色已基于已构造的关键势力准备，角色名称与设定会改写；主角只能从「主角」或「女主」模板产生的角色中选择。'
+                ? '右侧关键角色已基于已构造的关键势力准备，角色名称与设定会改写；主角只能从标记为「可作主角候选」的角色模板产生的角色中选择。'
                 : '右侧大纲流程图会随对话更新，世界观与剧情会改名改写、不照搬模板；可以修改开始/结束节点，或在这里补充你的想法。')
             : (newNovelChatBusy ? '正在结合作品基础与参考模板生成候选方案…' : '正在准备候选方案…')))])),
     options.length ? element('div', {class: 'new-novel-chat-options'},
@@ -11418,7 +11534,7 @@ function newNovelRosterCard(character, selected) {
         element('strong', {}, character.name || '未命名角色'),
         selected ? element('span', {class: 'pill'}, '主角')
           : (character.template_source
-            ? element('span', {class: 'pill'}, `模板：${character.template_source}${character.template_category ? ` · ${character.template_category}` : ''}`)
+            ? element('span', {class: 'pill'}, `模板：${character.template_source}${newNovelCharacterTemplateRole(character) ? ` · ${newNovelCharacterTemplateRole(character)}` : ''}`)
             : null)),
       canSelect ? button(selected ? '当前主角' : '设为主角', () => selectNewNovelProtagonist(character.name),
         selected ? 'secondary' : 'primary', selected)
@@ -11612,7 +11728,7 @@ function newNovelRosterBlock() {
     : newNovelLoading ? '正在加载模板…'
     : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
     : !protagonistTemplateReady
-      ? '请先选择至少 1 个「主角」或「女主」类型的角色模板；主角只能从主角模板产生的角色中选择。'
+      ? '请先选择至少 1 个标记为「可作主角候选」的角色模板；主角只能从主角候选模板产生的角色中选择。'
     : '等待关键角色。';
   return element('section', {class: 'new-novel-flow-panel new-novel-roster-panel'},
     element('div', {class: 'new-novel-flow-head'},
@@ -11620,8 +11736,8 @@ function newNovelRosterBlock() {
         element('strong', {}, `关键角色 · ${characters.length || expected}`),
         muted(busy ? '正在根据模板与对话更新…'
           : !factionsReady ? '请先完成关键势力构造并通过势力体系检查。'
-          : !protagonistTemplateReady ? '请先在阶段顶部选择至少 1 个「主角」或「女主」类型的角色模板。'
-          : `${protagonist ? `主角：${protagonist.name}` : '只能从主角模板产生的角色中选择主角'}`)),
+        : !protagonistTemplateReady ? '请先在阶段顶部选择至少 1 个标记为「可作主角候选」的角色模板。'
+        : `${protagonist ? `主角：${protagonist.name}` : '只能从可作主角候选的模板产生的角色中选择主角'}`)),
       actions(button('重新生成', () => void refreshNewNovelCharacters(), 'secondary',
         busy || !factionsReady || !protagonistTemplateReady || newNovelLoading))),
     newNovelRosterError ? muted(`关键角色生成失败：${newNovelRosterError}`) : null,
@@ -11932,9 +12048,9 @@ function newNovelView() {
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(2), 'secondary')),
           !newNovelProtagonistTemplateSelected()
-            ? muted('请先选择至少 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择。')
+            ? muted('请先选择至少 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择。')
             : !newNovelRoster || newNovelRosterBusy ? muted('正在根据角色模板与关键势力生成角色。')
-            : !newNovelProtagonist() ? muted('只能从主角模板产生的角色中选择主角，再进入大纲构造。') : null,
+            : !newNovelProtagonist() ? muted('只能从可作主角候选的模板产生的角色中选择主角，再进入大纲构造。') : null,
           button('下一步：大纲构造', () => newNovelGoStage(4), 'primary',
             !newNovelCharacterStageReady())));
     }

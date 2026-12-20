@@ -133,7 +133,8 @@ def test_character_roster_from_existing_factions(novel, monkeypatch):
         "stage": "character", "title": "归墟灯", "genre": "东方玄幻", "styles": "冷峻克制",
         "roster_mode": "characters_only",
         "selected_names": ["角色模板甲"],
-        "selected_templates": [{"name": "角色模板甲", "category": "主角"}],
+        "selected_templates": [{"name": "角色模板甲", "category": "主角", "role_position": "主角",
+                                "role_functions": ["男主"], "lead_candidate": True}],
         "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
         "messages": [{"role": "user", "content": "生成关键角色"}],
     }
@@ -146,6 +147,8 @@ def test_character_roster_from_existing_factions(novel, monkeypatch):
     body = response.json()
     assert body["characters"][0]["faction"] == "灯楼"
     assert body["characters"][0]["template_category"] == "主角"
+    assert body["characters"][0]["template_role_position"] == "主角"
+    assert body["characters"][0]["template_functions"] == ["男主"]
     assert body["characters"][0]["can_be_protagonist"] is True
     assert "factions" not in body
 
@@ -208,7 +211,8 @@ def test_character_roster_requires_protagonist_template(novel, monkeypatch):
         "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
         "roster_mode": "characters_only",
         "selected_names": ["配角模板甲"],
-        "selected_templates": [{"name": "配角模板甲", "category": "配角"}],
+        "selected_templates": [{"name": "配角模板甲", "role_position": "配角",
+                                "role_functions": ["组织·阵营核心"], "lead_candidate": False}],
         "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
         "messages": [{"role": "user", "content": "生成关键角色"}],
     }
@@ -221,14 +225,47 @@ def test_character_roster_requires_protagonist_template(novel, monkeypatch):
     assert not called
 
 
+def test_character_roster_allows_explicit_lead_candidate_for_core_role(novel, monkeypatch):
+    payload = {
+        "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
+        "roster_mode": "characters_only",
+        "selected_names": ["引路人模板"],
+        "selected_templates": [{"name": "引路人模板", "role_position": "核心角色",
+                                "role_functions": ["导师·引路人", "盟友·战友"],
+                                "lead_candidate": True}],
+        "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
+        "messages": [{"role": "user", "content": "生成关键角色"}],
+    }
+    monkeypatch.setattr(agents, "generate", lambda role, context, profile=None: CreationCharacterOnlyRoster(
+        characters=[CreationRosterCharacter(
+            name="沈砚", role="引路人", template_source="引路人模板", faction="灯楼")],
+        summary="引路人也可作为新书主角候选。", key_points=[]))
+    response = novel["client"].post("/api/v1/novel-assistant/character-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    character = response.json()["characters"][0]
+    assert character["template_role_position"] == "核心角色"
+    assert character["template_functions"] == ["导师·引路人", "盟友·战友"]
+    assert character["can_be_protagonist"] is True
+
+    from core.template_rules import template_lead_candidate
+    assert template_lead_candidate({"lead_candidate": True}) is True
+    assert template_lead_candidate({"role_position": "配角", "lead_candidate": False}) is False
+    assert template_lead_candidate({"role_position": "主角"}) is True
+    assert template_lead_candidate({"category": "主角"}) is True
+    assert template_lead_candidate({"category": "女主"}) is False
+
+
 def test_character_roster_marks_only_protagonist_templates(novel, monkeypatch):
     payload = {
         "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
         "roster_mode": "characters_only",
         "selected_names": ["主角模板甲", "配角模板乙"],
         "selected_templates": [
-            {"name": "主角模板甲", "category": "主角"},
-            {"name": "配角模板乙", "category": "配角"},
+            {"name": "主角模板甲", "category": "主角", "role_position": "主角",
+             "role_functions": ["男主"], "lead_candidate": True},
+            {"name": "配角模板乙", "category": "配角", "role_position": "配角",
+             "role_functions": ["组织·阵营核心"], "lead_candidate": False},
         ],
         "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
         "messages": [{"role": "user", "content": "生成关键角色"}],
@@ -252,8 +289,11 @@ def test_character_roster_marks_only_protagonist_templates(novel, monkeypatch):
     by_name = {item["name"]: item for item in characters}
     assert by_name["沈砚"]["can_be_protagonist"] is True
     assert by_name["沈砚"]["template_category"] == "主角"
+    assert by_name["沈砚"]["template_role_position"] == "主角"
+    assert by_name["沈砚"]["template_functions"] == ["男主"]
     assert by_name["顾晚"]["can_be_protagonist"] is False
     assert by_name["顾晚"]["template_category"] == "配角"
+    assert by_name["顾晚"]["template_role_position"] == "配角"
 
     # 角色姓名复制所选模板人物名时会被拒绝并重试，最终 502。
     calls = []

@@ -29,6 +29,7 @@ This is the new canonical structure for the novel-design workflow. The legacy XM
 - migrate_expected_words.py: adds novel_project.target_word_count for the whole-book expected word budget; deployment/expected-words.sql is the schema-admin migration.
 - migrate_volume_ratio.py: adds novel_project.volume_ratio for 343/352/3223 volume splitting; deployment/volume-ratio.sql is the schema-admin migration.
 - migrate_generation_requests.py: adds app_generation_job.request so failed generation tasks can restore their original form input; deployment/generation-requests.sql is the schema-admin migration.
+- migrate_character_template_roles.py: adds app_character_template.role_position, role_functions and lead_candidate, and maps legacy category values; deployment/character-template-roles.sql is the schema-admin migration.
 - `reset_password.py`: interactive administrator password reset that revokes all sessions.
 
 小说和问答会话使用 `account_id` 绑定账号，所有子资源沿外键链继承小说归属。API 自动填写账号 ID，不接受客户端指定或修改归属。已有小说统一绑定 `admin` 的命令见 [部署说明](../deployment/README.md#账号与旧小说迁移)。

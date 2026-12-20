@@ -50,6 +50,7 @@
 --   app_character_template.charm（角色魅力）       python -m db.migrate_character_template_charm / deployment/character-template-charm.sql
 --   app_character_template.factions / app_faction_template.members  python -m db.migrate_template_factions / deployment/template-factions.sql
 --   app_character_template.skills（技能档案）       python -m db.migrate_character_template_skills / deployment/character-template-skills.sql
+--   app_character_template 角色分类三列             python -m db.migrate_character_template_roles / deployment/character-template-roles.sql
 SELECT CONCAT('缺表：', n.t) AS missing
 FROM (
 SELECT 'app_account' AS t
@@ -226,6 +227,12 @@ SELECT 'app_account' AS t, 'preferences' AS c
     SELECT 'app_character_template' AS t, 'genre' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'category' AS c
+    UNION ALL
+    SELECT 'app_character_template' AS t, 'role_position' AS c
+    UNION ALL
+    SELECT 'app_character_template' AS t, 'role_functions' AS c
+    UNION ALL
+    SELECT 'app_character_template' AS t, 'lead_candidate' AS c
     UNION ALL
     SELECT 'app_character_template' AS t, 'charm' AS c
     UNION ALL

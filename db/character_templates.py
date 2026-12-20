@@ -8,6 +8,8 @@ from sqlalchemy import (BigInteger, Boolean, Column, DateTime, ForeignKey, Integ
 from sqlalchemy.dialects.mysql import BIGINT
 
 from api.database import transaction
+from core.template_rules import (LEGACY_CATEGORY_FUNCTIONS, LEGACY_CATEGORY_TO_POSITION,
+                                 ROLE_FUNCTIONS, ROLE_POSITIONS)
 
 
 metadata = MetaData()
@@ -24,6 +26,9 @@ character_template = Table(
     Column("source", String(200), nullable=False, default=""),
     Column("genre", String(40), nullable=False, default=""),
     Column("category", String(20), nullable=False, default="其他"),
+    Column("role_position", String(20), nullable=False, default="配角"),
+    Column("role_functions", Text, nullable=False, default="[]"),
+    Column("lead_candidate", Boolean, nullable=False, default=False),
     Column("archetype", String(80), nullable=False, default=""),
     Column("summary", Text, nullable=False, default=""),
     Column("traits", Text, nullable=False, default="[]"),
@@ -99,10 +104,64 @@ def _category(category, archetype, name) -> str:
     return "其他"
 
 
+def _clean_functions(value) -> list[str]:
+    cleaned, seen = [], set()
+    for raw in value if isinstance(value, list) else []:
+        text = str(raw or "").strip()
+        if text in ROLE_FUNCTIONS and text not in seen:
+            seen.add(text)
+            cleaned.append(text)
+        if len(cleaned) >= 8:
+            break
+    return cleaned
+
+
+def _legacy_category(position: str, functions: list[str]) -> str:
+    """保持旧 category 字段与旧客户端兼容，由新分类反向推导。"""
+    if position == "主角":
+        return "主角"
+    if "反派·对手" in functions:
+        return "反派"
+    if position == "核心角色":
+        return "女主" if ("女主" in functions or "红颜·道侣" in functions) else "配角"
+    if position == "背景群像":
+        return "其他"
+    return "配角"
+
+
+def _classification(item: dict, name: str) -> dict:
+    """统一新旧分类字段；旧 category 仅在缺少新字段时作为映射依据。"""
+    raw_category = str(item.get("category") or "").strip()
+    legacy = raw_category in LEGACY_CATEGORY_TO_POSITION
+    raw_position = str(item.get("role_position") or "").strip()
+    guess = _category(raw_category if legacy else "", item.get("archetype"), name)
+    if raw_position in ROLE_POSITIONS:
+        position = raw_position
+    elif legacy:
+        position = LEGACY_CATEGORY_TO_POSITION[raw_category]
+    else:
+        position = LEGACY_CATEGORY_TO_POSITION.get(guess, "配角")
+    functions = _clean_functions(item.get("role_functions"))
+    if not functions and not raw_position:
+        functions = list(LEGACY_CATEGORY_FUNCTIONS.get(raw_category if legacy else guess, ()))
+    lead = bool(item.get("lead_candidate"))
+    if not raw_position:
+        lead = (raw_category if legacy else guess) == "主角"
+    return {
+        "category": _legacy_category(position, functions),
+        "role_position": position,
+        "role_functions": functions,
+        "lead_candidate": lead,
+    }
+
+
 def _row(row) -> dict:
     return {
         "id": row["id"], "name": row["name"], "source": row["source"],
         "genre": row["genre"], "category": row["category"],
+        "role_position": row["role_position"],
+        "role_functions": _load_list(row["role_functions"]),
+        "lead_candidate": bool(row["lead_candidate"]),
         "archetype": row["archetype"], "summary": row["summary"],
         "traits": _load_list(row["traits"]), "motivation": row["motivation"],
         "conflict": row["conflict"], "arc": row["arc"], "appeal": row["appeal"],
@@ -165,9 +224,13 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 continue
             key = _normalize_key(name, source)
             factions = _clean_factions(item.get("factions"))
+            classification = _classification(item, name)
             values = {
                 "genre": str(item.get("genre") or "").strip()[:40],
-                "category": _category(item.get("category"), item.get("archetype"), name),
+                "category": classification["category"],
+                "role_position": classification["role_position"],
+                "role_functions": json.dumps(classification["role_functions"], ensure_ascii=False),
+                "lead_candidate": classification["lead_candidate"],
                 "archetype": str(item.get("archetype") or "").strip()[:80],
                 "summary": str(item.get("summary") or "").strip(),
                 "traits": json.dumps(item.get("traits") or [], ensure_ascii=False),
@@ -202,9 +265,13 @@ def update_template(engine, account_id: int, template_id: int, item: dict) -> di
     if not name:
         return None
     factions = _clean_factions(item.get("factions"))
+    classification = _classification(item, name)
     values = {
         "name": name, "source": source,
-        "category": _category(item.get("category"), item.get("archetype"), name),
+        "category": classification["category"],
+        "role_position": classification["role_position"],
+        "role_functions": json.dumps(classification["role_functions"], ensure_ascii=False),
+        "lead_candidate": classification["lead_candidate"],
         "archetype": str(item.get("archetype") or "").strip()[:80],
         "summary": str(item.get("summary") or "").strip(),
         "traits": json.dumps(item.get("traits") or [], ensure_ascii=False),
@@ -253,6 +320,28 @@ def set_template_shared(engine, account_id: int, template_id: int, shared: bool)
         result = connection.execute(update(character_template).where(
             character_template.c.id == template_id,
             character_template.c.account_id == account_id).values(is_shared=bool(shared)))
+        if not result.rowcount:
+            return None
+        row = connection.execute(select(character_template).where(
+            character_template.c.id == template_id)).mappings().one()
+    return _row(row)
+
+
+def set_template_classification(engine, account_id: int, template_id: int, role_position: str,
+                                role_functions: list[str], lead_candidate: bool) -> dict | None:
+    """只更新角色定位、功能标签与主角候选资格，不触碰人物正文。"""
+    position = str(role_position or "").strip()
+    if position not in ROLE_POSITIONS:
+        return None
+    functions = _clean_functions(role_functions)
+    with transaction(engine) as connection:
+        result = connection.execute(update(character_template).where(
+            character_template.c.id == template_id,
+            character_template.c.account_id == account_id).values(
+            category=_legacy_category(position, functions),
+            role_position=position,
+            role_functions=json.dumps(functions, ensure_ascii=False),
+            lead_candidate=bool(lead_candidate)))
         if not result.rowcount:
             return None
         row = connection.execute(select(character_template).where(

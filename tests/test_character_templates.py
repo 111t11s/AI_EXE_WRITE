@@ -430,3 +430,68 @@ def test_single_character_template_task_retries_then_succeeds(novel, monkeypatch
     assert job["status"] == "completed"
     assert job["result"]["created"] == 1
     assert len(calls) == 3
+
+
+def test_character_template_two_layer_classification_and_patch(novel):
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    candidate = CharacterTemplateDraft(
+        name="分类验证", source="测试书", role_position="核心角色",
+        role_functions=["导师·引路人", "盟友·战友"], lead_candidate=False,
+        summary="用于验证叙事位置、功能标签与主角候选资格。",
+    ).model_dump()
+    saved = client.post("/api/v1/character-templates",
+                        json={"templates": [candidate]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = saved.json()["items"][0]
+    assert item["role_position"] == "核心角色"
+    assert item["role_functions"] == ["导师·引路人", "盟友·战友"]
+    assert item["lead_candidate"] is False
+    # 旧 category 仍反向兼容：核心角色 + 导师/盟友 → 配角。
+    assert item["category"] == "配角"
+
+    updated = client.patch(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"role_position": "主角", "role_functions": ["男主"], "lead_candidate": True},
+        headers=headers)
+    assert updated.status_code == 200, updated.text
+    body = updated.json()["item"]
+    assert body["role_position"] == "主角"
+    assert body["role_functions"] == ["男主"]
+    assert body["lead_candidate"] is True
+    assert body["category"] == "主角"
+
+    romance = client.patch(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"role_position": "核心角色", "role_functions": ["女主", "红颜·道侣"],
+              "lead_candidate": False},
+        headers=headers)
+    assert romance.status_code == 200
+    body = romance.json()["item"]
+    assert body["role_position"] == "核心角色"
+    assert body["role_functions"] == ["女主", "红颜·道侣"]
+    assert body["category"] == "女主"
+
+    invalid_position = client.patch(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"role_position": "女主"}, headers=headers)
+    assert invalid_position.status_code == 422
+    invalid_function = client.patch(
+        f"/api/v1/character-templates/{item['id']}",
+        json={"role_functions": ["不存在的标签"]}, headers=headers)
+    assert invalid_function.status_code == 422
+
+
+def test_character_template_legacy_category_maps_to_new_fields(novel):
+    headers = novel["headers"]["writer"]
+    candidate = CharacterTemplateDraft(
+        name="旧女主分类", source="测试书", category="女主",
+        summary="旧客户端按 category 提交的模板。").model_dump()
+    saved = novel["client"].post(
+        "/api/v1/character-templates", json={"templates": [candidate]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    item = saved.json()["items"][0]
+    assert item["role_position"] == "核心角色"
+    assert item["role_functions"] == ["女主"]
+    assert item["lead_candidate"] is False
+    assert item["category"] == "女主"

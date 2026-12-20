@@ -23,7 +23,7 @@ from api.writing_schemas import (CreationPlanReceipt, CreationStageConstructs, C
                                  CreationRosterFaction, OutlineTheme)
 from agents.outline_skills import OutlineSkillError, outline_skill_selection
 from db import novel_creation_drafts as draft_db
-from core.template_rules import PROTAGONIST_TEMPLATE_CATEGORIES
+from core.template_rules import template_lead_candidate
 
 router = APIRouter(prefix="/novel-assistant")
 _sessions: dict[str, ConversationState] = {}
@@ -330,15 +330,15 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
             raise HTTPException(422, "请先在关键势力构造阶段完成关键势力并检查通过")
         selected = [item for item in request.selected_templates if isinstance(item, dict)]
         selected_names = [str(name).strip() for name in request.selected_names if str(name).strip()]
-        categories = {}
+        template_info = {}
         for item in selected:
             name = str(item.get("name") or "").strip()
             if name:
-                categories[name] = str(item.get("category") or "").strip()
+                template_info[name] = item
         if not selected_names or not selected:
-            raise HTTPException(422, "请至少选择 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择")
-        if not any(category in PROTAGONIST_TEMPLATE_CATEGORIES for category in categories.values()):
-            raise HTTPException(422, "至少需要选择 1 个「主角」或「女主」类型的角色模板，主角只能从主角模板产生的角色中选择")
+            raise HTTPException(422, "请至少选择 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择")
+        if not any(template_lead_candidate(item) for item in selected):
+            raise HTTPException(422, "至少需要选择 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择")
         count = len(selected_names)
         if len(selected) != count:
             raise HTTPException(422, "角色模板数据不一致，请重新选择角色模板")
@@ -358,11 +358,14 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
                 faction = (item.faction or "").strip()
                 if faction and faction != "散人" and faction not in allowed:
                     raise ValueError(f"角色「{item.name}」的势力归属「{faction}」不在关键势力清单中")
-                category = categories.get(str(item.template_source or "").strip(), "")
-                item.template_category = category
-                item.can_be_protagonist = category in PROTAGONIST_TEMPLATE_CATEGORIES
+                template = template_info.get(str(item.template_source or "").strip(), {})
+                item.template_category = str(template.get("category") or "")
+                item.template_role_position = str(template.get("role_position") or "")
+                item.template_functions = [str(value) for value in (template.get("role_functions") or [])
+                                           if str(value).strip()]
+                item.can_be_protagonist = template_lead_candidate(template)
             if not any(item.can_be_protagonist for item in result.characters):
-                raise ValueError("模型没有生成主角或女主模板对应的角色")
+                raise ValueError("模型没有生成主角候选模板对应的角色")
 
         result = await _generate_checked(agents.CREATION_CHARACTER_ROSTER_FROM_FACTIONS, context,
                                          WritingInput(model=request.model), label="关键角色",

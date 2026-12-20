@@ -665,7 +665,11 @@ class CharacterTemplateDraft(Generated):
     name: Annotated[str, Field(min_length=1, max_length=160)]
     source: str = Field(default="", max_length=200)
     genre: str = Field(default="", max_length=40)
+    # category 仅为旧客户端/旧数据兼容字段，新分类使用下面三个字段。
     category: str = Field(default="其他", max_length=20)
+    role_position: str = Field(default="", max_length=20)
+    role_functions: list[str] = Field(default_factory=list, max_length=8)
+    lead_candidate: bool = False
     archetype: str = Field(default="", max_length=80)
     summary: Annotated[str, Field(min_length=1, max_length=2500)]
     traits: list[str] = Field(default_factory=list, max_length=8)
@@ -1322,6 +1326,8 @@ class CreationRosterCharacter(Generated):
     role: str = Field(default="", max_length=120)
     template_source: str = Field(default="", max_length=160)
     template_category: str = Field(default="", max_length=20)
+    template_role_position: str = Field(default="", max_length=20)
+    template_functions: list[str] = Field(default_factory=list, max_length=8)
     can_be_protagonist: bool = False
     identity: str = Field(default="", max_length=500)
     motivation: str = Field(default="", max_length=500)

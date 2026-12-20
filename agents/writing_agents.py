@@ -47,6 +47,18 @@ TEMPLATE_ORIGINALITY_RULE = (
     "用新的名称、新的背景与新的因果重新落地。"
     "context.avoid_template_names 列出了禁止复用的所选模板名称与来源名称，也不得写进生成内容的名称或设定正文。"
 )
+CHARACTER_ROLE_GUIDE = (
+    "角色分类使用以下字段，不要再用单一 category 代替：\n"
+    "role_position 只能是「主角、核心角色、配角、背景群像」之一："
+    "主角=视角核心/主线第一推动者（含男主、女主、双主、群像核心）；"
+    "核心角色=贯穿多卷的重要角色（导师、引路人、感情线核心、红颜/道侣、重要宿敌/阶段Boss）；"
+    "配角=局部推动、关系网或功能位；背景群像=传说、路人、组织群体、气氛角色。\n"
+    "role_functions 从「男主、女主、红颜·道侣、反派·对手、导师·引路人、亲人·羁绊、盟友·战友、"
+    "组织·阵营核心、特殊存在、其他」中多选（可空数组），描述主角位性别/关系与阵营功能，不单独决定主角资格。\n"
+    "lead_candidate 只能是 true/false：只有该模板确实可以作为新书主角候选（具备完整视角弧线、明确动机与主动性）时填 true；"
+    "纯红颜/道侣、纯反派、纯功能配角、背景人物填 false；女性主角可以填 true，不要因为标签带“女主”就自动填 true。\n"
+    "category 是旧兼容字段，可留空，不要用它替代 role_position/role_functions/lead_candidate。"
+)
 
 
 @dataclass(frozen=True)
@@ -197,13 +209,14 @@ CHARACTER_TEMPLATE_CHAT = WritingRole(
     "context.template 是上一轮已经整理出的模板，可能为空。"
     "你必须先自己完成分析，不要把补充剧情、性格或关系的责任推给用户。"
     "只要角色名与作品能对应到知名公开作品，即使 user 只说「分析人物性格」，也要直接输出完整 template："
-    "name/source/genre/category/archetype/summary/traits/motivation/conflict/arc/appeal/charm/skills/factions/analysis 全部按公开设定填写。"
+    "name/source/genre/archetype/role_position/role_functions/lead_candidate/summary/traits/motivation/conflict/arc/appeal/charm/skills/factions/analysis 全部按公开设定填写。"
     "每轮 template 必须返回完整的当前模板，不是只返回本轮 diff，也不要把已有字段清空；"
     "summary、analysis 要整合本轮新信息，让右侧总结能直接看到变化。"
     "先在心里识别作品；用户写的作品名可能有错别字或简称（例如「武乾坤」应为《武动乾坤》），纠正后在 source 写正确作品名。"
     "reply 用 1—3 句概括你确认的人物核心，并可追问一个能继续细化的问题；不要把「资料不足」当回复。"
     "只有角色完全无法对应任何公开作品时，才追问澄清，不要编造。"
-    "category 只能是「主角、反派、女主、配角、其他」；factions 写该角色所属的势力名称列表（可多个；"
+    + CHARACTER_ROLE_GUIDE +
+    "factions 写该角色所属的势力名称列表（可多个；"
     "没有势力返回空数组；只写有把握的公开设定，不要写「散人」）；summary 写性格与经历，motivation 写核心动机，"
     "conflict 写主要冲突，arc 写成长弧线，appeal 写读者记忆点，charm 写角色魅力（性格反差、行动方式、关系张力、代价选择等），"
     "skills 写技能档案（能力、功法、招式、特长等；角色没有技能时留空）；"
@@ -222,7 +235,8 @@ CHARACTER_TEMPLATE_ANALYST = WritingRole(
     "但同名角色属于不同作品时必须按 source 分开，绝不能合并。source 写真实作品名，source_url 留空。"
     "name 写角色名，genre 写出处作品类型（如东方玄幻、都市、科幻、历史），source 写作品名；"
     "factions 写该角色所属的势力名称列表（可多个；没有势力返回空数组；只写有把握的公开设定，"
-    "不要写「散人」，后端会自动加散人标签）；category 只能从「主角、反派、女主、配角、其他」中选一个，"
+    "不要写「散人」，后端会自动加散人标签）；"
+    + CHARACTER_ROLE_GUIDE +
     "archetype 写该角色在作品中的功能定位，不要写泛化原型标签；"
     "summary 写性格与关键经历，motivation 写核心动机，conflict 写主要冲突，arc 写成长弧线，appeal 写读者记忆点，"
     "charm 写角色魅力（性格反差、行动方式、关系张力、代价选择等具体吸引力），"
@@ -531,15 +545,17 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "context.faction_names 是这些关键势力的名称；context.messages 是用户与助手的对话。"
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "角色只能属于 context.faction_names 中的已有势力，或写“散人”；不得新建、改名或虚构势力。"
-    "context.selected_templates 中的 category 标识模板类型：只有 category 为「主角」或「女主」的模板生成的角色"
-    "可以作为主角候选；category 为「反派」「配角」「其他」的模板生成的角色不得写成主角候选。"
+    "context.selected_templates 中的 role_position/role_functions/lead_candidate 标识模板定位与用途："
+    "只有 lead_candidate=true 的模板生成的角色可以作为主角候选，其余模板生成的角色不得写成主角候选；"
+    "selected_templates 中的 category 是旧兼容字段，可忽略。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
     "不能遗漏、多生成或虚构模板；角色姓名、身份、背景、关系与设定都要原创改写，不得沿用模板人物名、"
     "来源作品名及其中的专有名词、人物关系或原文设定，只借鉴模板的功能定位、动机类型、冲突类型与弧线结构。"
     "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
-    "每个角色写 name、role（身份/叙事定位）、template_source、template_category（对应模板的 category）、"
-    "can_be_protagonist（仅对应模板 category 为「主角」或「女主」时填 true，其余填 false）、identity、motivation、conflict、arc、"
-    "traits（2—5 个）、faction（只能是 context.faction_names 中的势力名或“散人”）；尽量让角色分布在多个势力中，"
+    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
+    "traits（2—5 个）、faction（只能是 context.faction_names 中的势力名或“散人”）；"
+    "template_role_position、template_functions、template_category、can_be_protagonist 可留空，服务端会按所选模板权威回填；"
+    "尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
     "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
     + TEMPLATE_ORIGINALITY_RULE +
@@ -1242,7 +1258,18 @@ def character_template_prompt(templates: list | None) -> str:
         summary = str(item.get("summary") or "").strip()[:300]
         if not name:
             continue
-        lines.append(f"- {name}（{source or '来源未注明'}，{archetype or '原型'}）：{summary}")
+        role_bits = []
+        position = str(item.get("role_position") or "").strip()
+        if position:
+            role_bits.append(position)
+        functions = [str(value) for value in (item.get("role_functions") or []) if str(value).strip()]
+        if functions:
+            role_bits.append("、".join(functions[:6]))
+        if item.get("lead_candidate"):
+            role_bits.append("可作主角候选")
+        if not role_bits:
+            role_bits.append(archetype or str(item.get("category") or "") or "原型")
+        lines.append(f"- {name}（{source or '来源未注明'}，{' / '.join(role_bits)}）：{summary}")
     return "\n".join(lines) if len(lines) > 1 else ""
 
 
@@ -1326,8 +1353,14 @@ def creation_template_prompt(context: dict) -> str:
                      f"{str(item.get('core_concept') or '')[:300]}；力量：{str(item.get('power_core') or '')[:300]}；"
                      f"代价：{str(item.get('costs') or '')[:250]}")
     for item in characters[:12]:
+        role_bits = [str(item.get("role_position") or item.get("category") or "其他")]
+        functions = [str(value) for value in (item.get("role_functions") or []) if str(value).strip()]
+        if functions:
+            role_bits.append("、".join(functions[:6]))
+        if item.get("lead_candidate"):
+            role_bits.append("可作主角候选")
         lines.append(f"- 角色模板：{item.get('name')}（{item.get('source') or '来源未注明'}，"
-                     f"{item.get('category') or '其他'}）：{str(item.get('summary') or '')[:300]}"
+                     f"{' / '.join(role_bits)}）：{str(item.get('summary') or '')[:300]}"
                      f"；动机：{str(item.get('motivation') or '')[:200]}；"
                      f"弧线：{str(item.get('arc') or '')[:300]}")
     for item in plots[:8]:

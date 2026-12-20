@@ -613,6 +613,8 @@ button.health-check[aria-current="true"]{border-color:var(--green);background:#e
 /* 弹窗里的复选框字段 */
 .control-checkbox{display:flex;align-items:center;gap:8px;font-size:.82rem;color:var(--muted)}
 .control-checkbox input{width:16px;height:16px;margin:0;accent-color:var(--green)}
+.character-role-function-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 14px}
+.character-role-edit-extra{display:flex;flex-direction:column;gap:12px}
 
 /* 任务中心筛选：种类/生成状态/日期三项同行，具体条件收进下拉框（种类、状态可多选） */
 .task-center-main{grid-template-rows:auto minmax(0,1fr)}

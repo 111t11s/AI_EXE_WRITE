@@ -18,14 +18,15 @@ from api.template_links import (remove_character_links, start_missing_faction_ta
                                 sync_character_links)
 from api.writing_schemas import (CharacterTemplateChatMessage, CharacterTemplateChatRequest,
                                  CharacterTemplateDraft, WritingInput)
+from core.template_rules import ROLE_FUNCTIONS, ROLE_POSITIONS
 from db import character_templates as template_db
 
 
 router = APIRouter(prefix="/character-templates", tags=["角色模板库"])
 
-DRAFT_FIELDS = ("name", "source", "genre", "category", "archetype", "summary", "traits",
-                "motivation", "conflict", "arc", "appeal", "charm", "skills", "factions", "tags",
-                "source_url", "analysis")
+DRAFT_FIELDS = ("name", "source", "genre", "category", "role_position", "role_functions",
+                "lead_candidate", "archetype", "summary", "traits", "motivation", "conflict",
+                "arc", "appeal", "charm", "skills", "factions", "tags", "source_url", "analysis")
 
 
 class CharacterTemplateAnalyzeRequest(WritingInput):
@@ -53,8 +54,15 @@ class CharacterTemplateSaveRequest(BaseModel):
     templates: list[CharacterTemplateDraft] = Field(min_length=1, max_length=20)
 
 
-class CharacterTemplateShareRequest(BaseModel):
-    shared: bool
+class CharacterTemplatePatchRequest(BaseModel):
+    shared: bool | None = None
+    role_position: str | None = None
+    role_functions: list[str] | None = None
+    lead_candidate: bool | None = None
+
+
+# 旧名字保留给已有导入/调用方。
+CharacterTemplateShareRequest = CharacterTemplatePatchRequest
 
 
 def _draft_fields(row: dict) -> dict:
@@ -130,6 +138,9 @@ async def _batch_analyze_characters(items, payload: CharacterTemplateBatchAnalyz
                 "created": result["created"], "updated": result["updated"],
                 "summary": result["summary"],
                 "templates": [{"name": row.get("name"), "category": row.get("category"),
+                               "role_position": row.get("role_position"),
+                               "role_functions": row.get("role_functions"),
+                               "lead_candidate": row.get("lead_candidate"),
                                "source": row.get("source")} for row in result["templates"]],
             }
             warning = None
@@ -175,6 +186,9 @@ async def _extend_character(engine, account_id: int, template_id: int,
     for key, value in updated.items():
         if key == "factions":
             if key in provided:
+                merged[key] = value
+        elif key in {"role_position", "role_functions", "lead_candidate", "category"}:
+            if key in provided and value not in (None, "", [], {}):
                 merged[key] = value
         elif value not in (None, "", [], {}):
             merged[key] = value
@@ -256,6 +270,9 @@ async def chat_character_template(payload: CharacterTemplateChatRequest,
         if key == "factions":
             if key in provided:
                 base[key] = value
+        elif key in {"role_position", "role_functions", "lead_candidate", "category"}:
+            if key in provided and value not in (None, "", [], {}):
+                base[key] = value
         elif value not in (None, "", [], {}):
             base[key] = value
     return {"reply": artifact.reply, "template": base or None}
@@ -300,13 +317,37 @@ async def update_character_template(template_id: int, payload: CharacterTemplate
     return {"item": item}
 
 
-@router.patch("/{template_id}", summary="设置角色模板是否共享给全账号")
-async def share_character_template(template_id: int, payload: CharacterTemplateShareRequest,
+@router.patch("/{template_id}", summary="设置角色模板共享状态或角色分类")
+async def patch_character_template(template_id: int, payload: CharacterTemplatePatchRequest,
                                    account: CurrentAccount, engine: Database):
-    item = await run_in_threadpool(
-        template_db.set_template_shared, engine, account.id, template_id, payload.shared)
-    if not item:
-        raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    fields = payload.model_fields_set
+    item = None
+    if payload.shared is not None:
+        item = await run_in_threadpool(
+            template_db.set_template_shared, engine, account.id, template_id, payload.shared)
+        if not item:
+            raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    if any(key in fields for key in ("role_position", "role_functions", "lead_candidate")):
+        if payload.role_position is not None and payload.role_position not in ROLE_POSITIONS:
+            raise HTTPException(
+                422, "角色定位只能是：主角 / 核心角色 / 配角 / 背景群像")
+        if payload.role_functions is not None:
+            invalid = [value for value in payload.role_functions if value not in ROLE_FUNCTIONS]
+            if invalid:
+                raise HTTPException(422, f"功能标签不支持：{'、'.join(invalid)}")
+        existing = await run_in_threadpool(template_db.get_template, engine, account.id, template_id)
+        if not existing:
+            raise HTTPException(404, "角色模板不存在或不属于当前账号")
+        role_position = payload.role_position if payload.role_position is not None else existing["role_position"]
+        role_functions = payload.role_functions if payload.role_functions is not None else existing["role_functions"]
+        lead_candidate = payload.lead_candidate if payload.lead_candidate is not None else existing["lead_candidate"]
+        item = await run_in_threadpool(
+            template_db.set_template_classification, engine, account.id, template_id,
+            role_position, role_functions, lead_candidate)
+        if not item:
+            raise HTTPException(404, "角色模板不存在或不属于当前账号")
+    if item is None:
+        raise HTTPException(422, "没有可更新的字段")
     return {"item": item}
 
 
