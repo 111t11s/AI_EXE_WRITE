@@ -652,6 +652,7 @@ description: <中文一句话>
 - 这三份索引只记录结构、来源和使用规则，不把大体量素材整库拼接；`novel_categories.json` 已有完整的 12 类结构，但尚未接入前端题材选择器或运行时检索接口。
 - `agents/skills/webnovel-basics` 新增 `references/genre-and-audience.md`、`references/character-psychology.md`、`references/scene-and-description.md`，由 `MODE_FILES` 按任务加载；`distillation.json` 的 `runtime_files` 与 `automatic_modes` 同步更新，`complementary-distillation.json` 记录本轮 200 个已抽取文档的覆盖、取舍与缺口。现有 `sources.json` 的 37 条大纲溯源记录保持不变。
 - 当前素材抽取覆盖 521 个清理后文件中的 200 个 `.txt/.docx`（约 232 万字符）；`.doc` 263 个仍是主要缺口，尤其是男频/女频与部分大纲、类型专题资料。
+- 原创科幻模板套装（账号模板库）：世界观 8 个（地球停转前，我们开了家维修站；时间管理局临时工；火星没有墓地；记忆二手市场；月球背面的收费站；人类最后的快递员；冬眠舱房东；深空灯塔守夜人），完整剧情 8 个（同名，来源 `原创·科幻剧情`），势力 8 个（赤道维修联合站；时间管理局；火星殡葬与回收站；记忆交易所；月背航道收费站；最后一公里快递站；深眠公寓租客联盟；深空灯塔守夜人协会，来源 `原创·科幻势力`），角色 10 个（林河；苏禾；贺川；周岚；沈青禾；陈渡；陆小满；顾长明；宁舟；许棠，来源 `原创·科幻角色`，其中 8 个主角候选、2 个核心角色，角色与势力的 `factions`/`members` 双向同步）。
 
 ---
 
