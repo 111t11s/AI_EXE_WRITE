@@ -10967,6 +10967,63 @@ function openNewNovelTemplatePicker(kind) {
   const search = element('input', {type: 'search', placeholder: '搜索模板名称、来源或简介'});
   const filterSelect = element('select', {class: 'template-picker-filter', 'aria-label': '筛选模板类别'},
     filters.map(value => element('option', {value}, value)));
+  const worldFusionPanel = kind === 'world' ? element('div', {class: 'new-novel-world-fusion'}) : null;
+  const worldBorrowDraft = new Map();
+
+  const worldEntries = () => [...selected].map(id => {
+    const item = items.find(entry => String(entry.id) === String(id));
+    return item ? {id: String(id), item} : null;
+  }).filter(Boolean);
+
+  const ensureWorldBorrowDraft = () => {
+    for (const entry of worldEntries().slice(1)) {
+      if (worldBorrowDraft.has(entry.id)) continue;
+      const current = (newNovelWorldBorrow[entry.id] || [])
+        .filter(key => NEW_NOVEL_WORLD_DIMENSIONS.some(dimension => dimension.key === key));
+      worldBorrowDraft.set(entry.id, current.length ? current : ['faction_ecology']);
+    }
+  };
+
+  const renderWorldBorrow = () => {
+    if (!worldFusionPanel) return;
+    ensureWorldBorrowDraft();
+    const entries = worldEntries();
+    if (!entries.length) {
+      worldFusionPanel.replaceChildren(muted('先勾选世界观模板；选择 2—3 个后可为辅助世界观设置借鉴维度。'));
+      return;
+    }
+    const primary = entries[0];
+    const rows = [
+      element('div', {class: 'new-novel-world-fusion-head'},
+        element('strong', {}, '世界融合'),
+        muted('第一个选中的是主世界观（更换需取消后重选）；辅助世界观只按所选维度抽取，规则冲突一律以主世界观为准。')),
+      element('div', {class: 'new-novel-world-fusion-row'},
+        pill('主世界观'), element('strong', {}, primary.item.name || '未命名'),
+        muted('决定时代、力量体系、境界、代价、禁区与力量上限。')),
+    ];
+    for (const entry of entries.slice(1)) {
+      const dims = new Set(worldBorrowDraft.get(entry.id) || []);
+      rows.push(element('div', {class: 'new-novel-world-fusion-row'},
+        pill('辅助'), element('strong', {}, entry.item.name || '未命名'),
+        element('div', {class: 'new-novel-world-dimensions'},
+          ...NEW_NOVEL_WORLD_DIMENSIONS.map(dimension => {
+            const box = element('input', {type: 'checkbox', checked: dims.has(dimension.key)});
+            box.addEventListener('change', () => {
+              const current = new Set(worldBorrowDraft.get(entry.id) || []);
+              if (box.checked) current.add(dimension.key);
+              else if (current.size <= 1) {
+                box.checked = true;
+                notify('辅助世界观至少保留一个借鉴维度。', 'error');
+                return;
+              } else current.delete(dimension.key);
+              worldBorrowDraft.set(entry.id, [...current]);
+            });
+            return element('label', {class: 'new-novel-world-dim'}, box,
+              element('span', {}, dimension.label));
+          }))));
+    }
+    worldFusionPanel.replaceChildren(...rows);
+  };
 
   const renderDetail = item => {
     const nodes = [
@@ -11024,6 +11081,7 @@ function openNewNovelTemplatePicker(kind) {
         }
         if (box.checked) selected.add(String(item.id));
         else selected.delete(String(item.id));
+        if (worldFusionPanel) renderWorldBorrow();
       });
       return element('div', {class: 'template-picker-item', click: () => renderDetail(item)},
         box, element('span', {class: 'template-picker-name'}, item.name || '未命名模板'),
@@ -11031,23 +11089,27 @@ function openNewNovelTemplatePicker(kind) {
     }));
     const first = items.find(item => selected.has(String(item.id))) || visible[0];
     if (first) renderDetail(first);
+    if (worldFusionPanel) renderWorldBorrow();
   };
 
   search.addEventListener('input', () => { query = search.value; renderList(); });
   filterSelect.addEventListener('change', () => { activeFilter = filterSelect.value; renderList(); });
+  const rightColumn = worldFusionPanel
+    ? element('div', {class: 'template-picker-right'}, detail, worldFusionPanel)
+    : detail;
   const layout = element('div', {class: 'template-picker-layout'},
     element('div', {class: 'template-picker-left'},
       element('div', {class: 'template-picker-toolbar'},
         element('div', {class: 'template-picker-search'}, search),
         filterSelect),
       list),
-    detail);
+    rightColumn);
   renderList();
 
   openAction({
     title: `选择${title}`,
     description: kind === 'world'
-      ? '左侧勾选，右侧查看详情；最多选 3 个，第一个为主世界观，其余为辅助融合参考。模板只借鉴结构与功能，生成结果会改名改写。'
+      ? '左侧勾选，右侧查看详情；最多选 3 个，第一个为主世界观。辅助世界观的借鉴维度在右侧详情下方直接选择；模板只借鉴结构与功能，生成结果会改名改写。'
       : '左侧勾选，右侧查看详情；保存后回填当前阶段。模板只借鉴结构与功能，生成结果会改名改写。',
     submit: '保存选择',
     fields: [],
@@ -11055,6 +11117,14 @@ function openNewNovelTemplatePicker(kind) {
     extra: layout,
     send: async () => {
       newNovelSelected[kind] = selected;
+      if (kind === 'world') {
+        ensureWorldBorrowDraft();
+        newNovelWorldBorrow = Object.fromEntries([...selected].slice(1).map(id => [
+          String(id),
+          (worldBorrowDraft.get(String(id)) || ['faction_ecology'])
+            .filter(key => NEW_NOVEL_WORLD_DIMENSIONS.some(dimension => dimension.key === key)),
+        ]));
+      }
       const changed = selected.size !== previous.size || [...selected].some(value => !previous.has(value));
       return {count: selected.size, changed};
     },
@@ -11255,51 +11325,6 @@ function newNovelSameSourceWarning() {
     `同源模板 ${top.count} 个：${top.source}（${top.names.slice(0, 4).join('、')}`
     + `${top.names.length > 4 ? ' 等' : ''}）。同源参考过多会放大原著结构复刻风险，`
     + '建议减少同源辅助世界观，或保持「重构」改编强度。');
-}
-
-function toggleNewNovelWorldDimension(id, key, checked) {
-  const current = new Set(newNovelWorldBorrow[id] || []);
-  if (checked) current.add(key);
-  else if (current.size <= 1) {
-    notify('辅助世界观至少保留一个借鉴维度。', 'error');
-    render();
-    return;
-  } else current.delete(key);
-  newNovelWorldBorrow[id] = [...current];
-  if (newNovelFactionRoster || newNovelRoster || newNovelOutlineFlow) {
-    notify('借鉴维度已变化，正在重置后续构造。', '', 3000);
-    refreshNewNovelStageChatForTemplate('world');
-    return;
-  }
-  render();
-  scheduleNewNovelAutoSave();
-}
-
-function newNovelWorldFusionPanel() {
-  const entries = newNovelSelectedWorldEntries();
-  if (entries.length <= 1) return null;
-  const primary = entries[0];
-  const auxiliary = entries.slice(1);
-  return element('div', {class: 'new-novel-world-fusion'},
-    element('div', {class: 'new-novel-world-fusion-head'},
-      element('strong', {}, '世界观融合（实验）'),
-      muted('第一个选中的是主世界观（更换需取消后重选）；辅助世界观只按所选维度抽取，规则冲突一律以主世界观为准。')),
-    element('div', {class: 'new-novel-world-fusion-row'},
-      pill('主世界观'), element('strong', {}, primary.snapshot.name || '未命名'),
-      muted('决定时代、力量体系、境界、代价、禁区与力量上限。')),
-    ...auxiliary.map(entry => {
-      const dims = new Set(newNovelWorldBorrow[entry.id] || []);
-      return element('div', {class: 'new-novel-world-fusion-row'},
-        pill('辅助'), element('strong', {}, entry.snapshot.name || '未命名'),
-        element('div', {class: 'new-novel-world-dimensions'},
-          ...NEW_NOVEL_WORLD_DIMENSIONS.map(dimension => {
-            const box = element('input', {type: 'checkbox', checked: dims.has(dimension.key)});
-            box.addEventListener('change', () => toggleNewNovelWorldDimension(entry.id, dimension.key, box.checked));
-            return element('label', {class: 'new-novel-world-dim'},
-              box, element('span', {}, dimension.label));
-          })));
-    }),
-    muted('辅助世界观不会引入第二套完整力量体系；请避免同时选择同源或设定冲突过多的世界观。'));
 }
 
 function newNovelOutlineTemplatesReady() {
@@ -12592,7 +12617,6 @@ function newNovelView() {
           newNovelTemplateCompactPicker('world', '世界观'),
           newNovelTemplateCompactPicker('faction', '势力模板'))),
         newNovelSameSourceWarning(),
-        newNovelWorldFusionPanel(),
         element('div', {class: 'new-novel-flow-split'},
           newNovelChatBlock('faction', '关键势力构造'),
           newNovelFactionBlock()),

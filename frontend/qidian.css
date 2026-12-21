@@ -494,6 +494,10 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .template-picker-search input{height:36px}
 .template-picker-filter{width:150px;flex:0 0 150px;height:36px;border:1px solid #e2d9c8;border-radius:8px;background:#fdfaf3;padding:0 8px;color:#4a463e;font-size:.78rem}
 .template-picker-left{gap:8px}
+.template-picker-right{display:flex;flex-direction:column;gap:9px;min-width:0;min-height:0}
+.template-picker-right .template-picker-detail{flex:1 1 auto}
+.template-picker-right .new-novel-world-fusion{flex:none;max-height:44%;overflow-y:auto;scrollbar-width:none}
+.template-picker-right .new-novel-world-fusion::-webkit-scrollbar{display:none}
 .template-picker-item{padding:8px 10px}
 .template-picker-detail{padding:12px 14px}
 .dialog.template-picker-dialog .dialog-foot{margin-top:8px;padding-top:8px;border-top:1px solid #e2d9c8;display:flex;justify-content:flex-end;gap:8px}

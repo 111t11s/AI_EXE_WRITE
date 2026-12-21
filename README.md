@@ -639,3 +639,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 验证：远程 `/models` 返回 16 个模型，其中 7 个 `thinking=true`、9 个 `thinking=false`；真实 Edge 最大化页面验证弹窗三组（1 / 7 / 9）与切换 GPT 6 Luna（禁用）→ DeepSeek Flash（启用）→ Claude Sonnet 5-5（禁用）行为正确；账号主模型测试验证后恢复为原值 `claude-sonnet-5-5`。版本串 `model-thinking-20261221`。
 - 测试：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。
 
+世界观融合维度前移到模板选择弹窗 / 修正阶段 2 拥挤：
+- 阶段 2 不再渲染「世界观融合（实验）」大面板，释放关键势力构造主区域，解决对话区、势力卡片检查报告被挤兑的问题。
+- 世界观模板选择弹窗右侧详情下方新增「世界融合」区域：显示主世界观、辅助世界观及六维借鉴复选框；勾选后在保存选择时写入 `world_borrow`，仍保持「每个辅助世界观至少一个维度」的校验，选择集合变化时沿用既有后续构造重置逻辑。
+- 真实 Edge（非 headless、最大化）验证：临时克隆草稿进入阶段 2，页面融合面板数为 0；打开世界观弹窗，融合区域位于右侧、左侧列表完整滚动；给辅助世界观勾选「地理结构」并保存后，临时草稿 `world_borrow` 更新为 `{'46': ['faction_ecology'], '48': ['faction_ecology', 'geography']}`；未改动原草稿，临时草稿已删除。
+- 版本串 `world-borrow-picker-20261221`。
+
