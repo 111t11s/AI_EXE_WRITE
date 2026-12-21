@@ -2462,6 +2462,7 @@ function trashView() {
   return panel('回收站', stack(
     muted('移入回收站的小说会保留七天，之后自动彻底删除。你也可以立即恢复或永久删除。'),
     toolbar,
+    localPaging(pageNo, totalPages, page => { state.trashPage = page; render(); }),
     ...pageItems.map(project => {
       const id = String(project.id);
       const box = element('input', {type: 'checkbox', checked: selected.has(id),
@@ -2477,8 +2478,7 @@ function trashView() {
           muted(`${project.genre || '小说'} · 将于 ${new Date(project.purge_at).toLocaleString()} 自动清理`))),
       actions(button('恢复小说', () => restoreTrashProject(project), 'secondary', state.busy),
         button('立即彻底删除', () => purgeTrashProject(project), 'danger', state.busy)));
-    }),
-    localPaging(pageNo, totalPages, page => { state.trashPage = page; render(); })
+    })
   ), '小说删除后可在这里恢复。', button('刷新回收站', loadTrash, 'secondary', state.busy));
 }
 
