@@ -2433,7 +2433,7 @@ function trashView() {
   const items = state.trash;
   if (!items.length) return panel('回收站', stack(muted('回收站为空。')),
     '小说删除后可在这里恢复。', button('刷新回收站', loadTrash, 'secondary', state.busy));
-  const pageSize = 6;
+  const pageSize = 4;
   const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
   const pageNo = Math.min(Math.max(1, Number(state.trashPage) || 1), totalPages);
   state.trashPage = pageNo;
