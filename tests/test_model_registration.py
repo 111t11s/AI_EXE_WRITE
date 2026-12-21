@@ -22,4 +22,9 @@ def test_loonlink_claude_and_grok_are_registered(monkeypatch):
     assert models["claude-haiku-5-5"]["base_url"] == "https://loon.test/v1"
     assert models["grok-4.7"]["api_key"] == "grok-key"
     assert models["grok-4.6"]["model_name"] == "grok-4.6"
+    assert models["DEEPSEEK_FLASH"]["thinking"] is True
+    assert models["gemini-4-neon"]["thinking"] is True
+    assert models["GPT_6LUNA"]["thinking"] is False
+    assert models["claude-sonnet-5-5"]["thinking"] is False
+    assert models["GEMINI_4_CARBON"]["thinking"] is False
     assert [key for key, item in models.items() if item["main_model"]] == ["DEEPSEEK_FLASH"]

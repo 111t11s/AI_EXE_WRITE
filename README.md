@@ -1,4 +1,4 @@
-﻿# 墨间 · 小说工作台
+# 墨间 · 小说工作台
 
 > 项目全貌、架构与开发约定见 **[PROJECT.md](PROJECT.md)**，改动本仓库前请先读它；本文件只记录功能变更。
 
@@ -632,4 +632,10 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 回收站改为每页 4 条分页；每条新增选择框，工具栏新增「全选当前」、已选数量、「批量删除」、「全部删除」。批量删除和全部删除都会先确认，再按每批 6 条调用 `DELETE /projects/{id}/purge`，失败数量会提示，刷新后清掉已选集合。
 - 真实 Edge（非 headless、最大化）验证：8 个临时草稿分 2 页，第 1 页 6 条、第 2 页 2 条；回收站每页 4 条，15 个现有项目分 4 页；另创建 2 个临时项目移入回收站，跨页勾选后在批量删除中成功彻底删除，现有回收站项目未被误删；「全部删除」按钮用请求拦截确认会向全部 15 个现有回收站项目发送 purge 请求（拦截不落库，避免误删现有数据）。临时草稿和临时项目均已清理。
 - 版本串 `trash-paging-top-20261221`；相关测试 `pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。
+
+模型深度思考能力标记：
+- `core/model_config.py` 新增 `THINKING_CAPABLE_MODELS`（7 档：DeepSeek Flash/Pro、Gemini 4 Neon、Grok 4.7/4.6、Qwen 3.8 Flash、GLM 5.4），`core/models.py` 的 `ModelProfile.public()` 增补 `thinking` 布尔值，`/api/v1/models` 的 items 携带该字段；配置密钥不暴露。
+- 账号主模型弹窗按「默认 / 支持深度思考 / 不支持深度思考」分组。当前账号主模型（或系统默认模型）不支持深度思考时，顶栏「深度思考」开关禁用并取消勾选，请求统一使用 `requestThinking()`，不会向不支持模型下发 `thinking=true`；切换回支持模型会恢复用户此前的开关偏好。任务进度页对不支持模型隐藏「开启深度思考并重试」。
+- 验证：远程 `/models` 返回 16 个模型，其中 7 个 `thinking=true`、9 个 `thinking=false`；真实 Edge 最大化页面验证弹窗三组（1 / 7 / 9）与切换 GPT 6 Luna（禁用）→ DeepSeek Flash（启用）→ Claude Sonnet 5-5（禁用）行为正确；账号主模型测试验证后恢复为原值 `claude-sonnet-5-5`。版本串 `model-thinking-20261221`。
+- 测试：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。
 

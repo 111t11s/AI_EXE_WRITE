@@ -111,7 +111,7 @@ FastAPI app (main.py)
 | 文件 | 职责 |
 |---|---|
 | `config.py` | Pydantic Settings，`.env` 驱动；HOST/PORT/DB_*/模型密钥/日志/请求限额/CORS/`AUTH_SESSION_HOURS` |
-| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Qwen/Loonlink 四组共 16 个档位，强制"恰好一个 `main_model`"（当前 `DEEPSEEK_FLASH`），密钥只从环境变量注入 |
+| `model_config.py` | **模型清单唯一来源**：DeepSeek/GPT/Qwen/Loonlink 四组共 16 个档位，强制"恰好一个 `main_model`"（当前 `DEEPSEEK_FLASH`），`THINKING_CAPABLE_MODELS` 标记实测可返回思考内容的 7 个档位（含 `thinking` 布尔值），密钥只从环境变量注入 |
 | `models.py` | 把模型清单转成 `ModelProfile`；`resolve_profile(id)` 解析档位、`default_profile_id()` 回退主模型、`safe_error_reason()` 脱敏 `sk-*` |
 | `identity.py` | ContextVar `AUTH_TOKEN`，把当前用户令牌传给 MCP 子进程 |
 | `app_logging.py` | 单例日志、轮转、JSON 格式、请求 ID、`configure_external_logging()` |
@@ -161,7 +161,7 @@ FastAPI app (main.py)
 | 前缀 | router | 主要用途 |
 |---|---|---|
 | `/auth` | `account_api` | 注册/登录/登出/改密/`me`（`/api/v1/access` 为旧客户端兼容别名） |
-| `/models` | `model_api` | 可用模型清单（不下发密钥）与账号主模型：`GET /models` 返回 `items/default/system_default/account_default`，`PUT /models/default`（`{"model": id|null}`）设置或清除当前账号主模型 |
+| `/models` | `model_api` | 可用模型清单（不下发密钥）与账号主模型：`GET /models` 返回 `items/default/system_default/account_default`，`items` 每项包含 `thinking` 布尔值，`PUT /models/default`（`{"model": id|null}`）设置或清除当前账号主模型 |
 | `/trends` | `trends_api` | 热点榜单、按关键词搜相关作品、选题分析（`/analyze`、`/analyze/tasks`、`/analyze/stream`） |
 | `/novel-assistant` | `novel_assistant_api` | 设定问答会话、`outline-skills` 查询、新建小说四阶段（关键势力生成与体系检查/关键角色生成/完整大纲流程图生成，同步模型调用）、草稿（`GET/POST /novel-assistant/drafts`、`GET/PUT/DELETE /novel-assistant/drafts/{id}`）、新建小说四阶段原子创建（`POST /novel-assistant/new-novel/projects`，带模板引用与阶段构造）、新建作品（表单/模板，只生成世界观与男女主）、世界观文本拆解、选题预填 |
 | `/generation-jobs` | `generation_jobs` | 任务中心：列表（分类/项目/状态/日期窗口，默认当天，`since`/`until` 传 ISO；分类与状态可用逗号分隔多选，如 `category=draft,outline`）/详情/删除/子任务/SSE `events`/终止（`POST /generation-jobs/{id}/cancel`） |
@@ -235,7 +235,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 模型解析顺序：请求显式 `model` → 当前账号主模型（`app_account.default_model`，需仍在可用模型清单内）→ 系统默认（`core/model_config.py` 的 `main_model`，其密钥缺失时取第一个可用模型）。`get_current_account` 把账号主模型写入 `ACCOUNT_DEFAULT_MODEL` ContextVar，随请求与后台任务上下文传递，因此未带 `model` 的同步/后台生成也按账号主模型解析；系统默认模型由 `default_profile_id()` 返回。
 
-任务结束后进度页会补拉一次任务详情，把 `thinking` 折叠展示为「思考过程」；没有收到思考内容时说明原因（开关关闭或模型不返回）并给「开启深度思考并重试」。规划任务（`outline-plan/*`）固定请求思考内容；结构化任务的原始 JSON 不再占用思考区，思考区显示流式思考或等待提示。思考内容只用于任务进度展示：其中的 `chapter_id` 会按当前项目章节表换算成「第 N 章《标题》」（找不到时保留原 ID），避免用户面对数据库主键。`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
+任务结束后进度页会补拉一次任务详情，把 `thinking` 折叠展示为「思考过程」；没有收到思考内容时说明原因（开关关闭或模型不返回）；模型不支持深度思考时直接说明并隐藏「开启深度思考并重试」。规划任务（`outline-plan/*`）在所选模型支持深度思考时固定请求思考内容；结构化任务的原始 JSON 不再占用思考区，思考区显示流式思考或等待提示。思考内容只用于任务进度展示：其中的 `chapter_id` 会按当前项目章节表换算成「第 N 章《标题》」（找不到时保留原 ID），避免用户面对数据库主键。`agents/llm_streaming.py` 的 `THINKING_CHAR_LIMIT = 20_000`，超过后不再向前端转发（仍统计总量），避免几十万字思考把任务页撑爆。前端开关存 `localStorage['aitxt.thinking']`（默认开），只对 `/writing/`、`/trends/`、`/novel-analysis/`、`/document-topics/` 的 `openAction` 任务注入；`/novel-assistant/*` 走独立的世界观智能体（请求体 `extra="forbid"`），暂不接收该开关，但它的请求也会读同一个 `THINKING_MODE`。
 
 ### 5.7 TXT 导入（`api/txt_import.py` + `api/novel_import_api.py`）
 
@@ -624,7 +624,7 @@ description: <中文一句话>
 
 ### 10.5 模型调用
 
-- `core/model_config.py` 定义 16 个档位，强制恰好一个 `main_model`（当前 `DEEPSEEK_FLASH`）；profile id 是小写键名（`deepseek_flash`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
+- `core/model_config.py` 定义 16 个档位，强制恰好一个 `main_model`（当前 `DEEPSEEK_FLASH`）；`THINKING_CAPABLE_MODELS` 标记 7 个实测可返回思考内容的档位（DeepSeek Flash/Pro、Gemini 4 Neon、Grok 4.7/4.6、Qwen 3.8 Flash、GLM 5.4），`/models` 下发 `thinking` 布尔值；profile id 是小写键名（`deepseek_flash`），`resolve_profile` 兼容旧 id `deepseek`/`gemini-pro`。
 - 请求体可选 `model`，省略时使用账号主模型（`app_account.default_model`，由 `GET/PUT /api/v1/models` 读写），账号未设置或所设模型已不可用时回退系统 `main_model`；未知或未配置完整（缺密钥/地址）的显式模型在调用前就失败（不浪费一次生成）。
 - `agents/llm_streaming.py` **不管重试、超时、temperature**：超时来自 `ModelProfile.timeout`（默认 120 s），重试在调用方（`max_retries=0`，仅在"空内容/只有思考"时回退一次非流式；工具返回 5xx 时回退无工具请求）。未设置 `max_tokens`。
 
@@ -677,9 +677,9 @@ description: <中文一句话>
 
 ### 11.2 导航结构（两级）
 
-- 顶栏账号主模型控件：`#current-model` 原生下拉改为 `#current-model-button` 按钮 + `openModelPicker()` 弹窗（`openAction`，系统默认与模型档案网格，显示模型名、标签与当前选中态），确认后调用 `PUT /models/default` 并刷新；只展示 `GET /models` 返回的已配置档案。`core/model_config.get_model()` 已合并 `set_loonlink_claude_model()` 与 `set_loonlink_grok_model()`，共 16 个档位（Claude Sonnet 5-5/Sonnet 5/Haiku 5-5、Grok 4.7/4.6）。
+- 顶栏账号主模型控件：`#current-model` 原生下拉改为 `#current-model-button` 按钮 + `openModelPicker()` 弹窗（`openAction`，按「默认 / 支持深度思考 / 不支持深度思考」分组展示，显示模型名、标签与当前选中态），确认后调用 `PUT /models/default` 并刷新；只展示 `GET /models` 返回的已配置档案。当前模型不支持深度思考时，顶栏 `#thinking-toggle` 禁用且取消勾选，请求层不再下发 `thinking=true`；切换回支持思考的模型后恢复用户原有开关偏好。`core/model_config.get_model()` 已合并 `set_loonlink_claude_model()` 与 `set_loonlink_grok_model()`，共 16 个档位（Claude Sonnet 5-5/Sonnet 5/Haiku 5-5、Grok 4.7/4.6）。
 - **顶部 `.topnav`**（`index.html` 内、`<header class="rail">` 中，品牌与工具之间）：项目书架 / 角色模板库 / 剧情模板 / 世界观模板 / 势力模板 / 任务中心（进行中数）/ 审批中心（待审数）。**始终可见**——任务页与审批页会隐藏 `.topline`，但不隐藏 `#topnav`，否则那两页无法切走。
-- **顶部 `header.rail`** 同时承载品牌、账号主模型选择、深度思考、账号切换/修改密码/退出、公共书架外链和「＋ 创作工作台」红色按钮；页脚 `.rail-footer` 单独显示连接状态与接口文档。旧的深色左栏已移除。模型下拉的“系统默认”选项表示清除账号主模型、跟随系统默认；选择具体模型会调用 `PUT /models/default` 保存到当前账号，按账号而不是浏览器隔离。
+- **顶部 `header.rail`** 同时承载品牌、账号主模型选择、深度思考、账号切换/修改密码/退出、公共书架外链和「＋ 创作工作台」红色按钮；页脚 `.rail-footer` 单独显示连接状态与接口文档。旧的深色左栏已移除。模型下拉的“系统默认”选项表示清除账号主模型、跟随系统默认；选择具体模型会调用 `PUT /models/default` 保存到当前账号，按账号而不是浏览器隔离。模型弹窗分类与深度思考开关禁用均由 `/models` 的 `thinking` 字段驱动。
 - **顶部 `#section-submenu`**（header 第二行）：显示当前栏目的子菜单。
   - `activeSection()` 把 `state.screen` 映射为栏目：`trends/document-report/setting-report → files`；`analysis/analysis-report/analysis-library/analysis-review → analysis`；`tasks/progress → tasks`；`approvals`；其余（项目页、回收站、未知状态）→ `library`。
   - 文件选题 → 文件选题 / 历史选题 / 设定补全，由 `state.fileSection`（`compose|history|setting`）控制，`trendsView()` 按它只渲染对应区块。
@@ -765,7 +765,7 @@ description: <中文一句话>
 | 项 | 位置 | 说明 |
 |---|---|---|
 | 应用配置 | `.env` → `core/config.py` | HOST/PORT、DB_*、日志、CORS、`AUTH_REGISTRATION_ENABLED`、`AUTH_SESSION_HOURS`（默认 720 h） |
-| 模型清单 | `core/model_config.py`（**只此一处**） | 16 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 4 Carbon/hydrogen/neon（Loonlink）、Claude Sonnet 5-5/Sonnet 5/Haiku 5-5（Loonlink）、Grok 4.7/4.6（Loonlink）、Qwen 3.8 Flash、GLM 5.4；`main_model` 必须恰好 1 个 |
+| 模型清单 | `core/model_config.py`（**只此一处**） | 16 档：DeepSeek Flash/Pro、GPT 6 Luna/Sol、6.1 Sol、6 Astra、Gemini 4 Carbon/hydrogen/neon（Loonlink）、Claude Sonnet 5-5/Sonnet 5/Haiku 5-5（Loonlink）、Grok 4.7/4.6（Loonlink）、Qwen 3.8 Flash、GLM 5.4；其中支持思考的 7 档带 `thinking=true`，`main_model` 必须恰好 1 个 |
 | 模型密钥/地址 | `.env` | `GPT_API_KEY`（兼容旧 `API_KEY`）/`GPT_BASE_URL`、`DEEPSEEK_*`、`QWEN_*`、`LOONLINK_*`；旧 `GEMINI_*` 不再用于模型清单 |
 | 榜单来源 | `.env` `TREND_NOVEL_SOURCE_URLS`（`网站名\|URL` 逗号分隔）+ `TREND_CACHE_MINUTES`（30）、`TREND_TIMEOUT`（8） | 仅热点选题使用 |
 | MCP 自调用 | `AITXT_API_BASE_URL`、`AITXT_AUTH_TOKEN` | 默认由 `main.py` 按端口生成；MCP 超时 300 s |

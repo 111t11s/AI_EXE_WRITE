@@ -5,6 +5,18 @@ from typing import Any
 from core.config import get_settings
 
 
+# 2026-12-21 实测：这些档位在携带 enable_thinking=true 时会返回思考内容。
+THINKING_CAPABLE_MODELS = frozenset({
+    "DEEPSEEK_FLASH",
+    "DEEPSEEK_PRO",
+    "gemini-4-neon",
+    "grok-4.7",
+    "grok-4.6",
+    "QWEN_3.8_FLASH",
+    "GLM_5.4",
+})
+
+
 class ModelConfig:
     """集中定义可选模型，并从 Settings 注入各服务的密钥。"""
 
@@ -30,6 +42,8 @@ class ModelConfig:
         }
         if sum(bool(model["main_model"]) for model in models.values()) != 1:
             raise ValueError("模型清单必须且只能有一个 main_model")
+        for key, model in models.items():
+            model["thinking"] = key in THINKING_CAPABLE_MODELS
         return models
 
     def set_deepsee_model(self) -> dict[str, dict[str, Any]]:

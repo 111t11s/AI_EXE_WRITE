@@ -76,8 +76,8 @@ def test_account_default_model_is_isolated_and_validated(accounts):
     assert initial.status_code == 200
     assert initial.json() == {
         "items": [
-            {"id": "deepseek_flash", "label": "DeepSeek Flash", "model": "deepseek-flash"},
-            {"id": "deepseek_pro", "label": "DeepSeek Pro", "model": "deepseek-v4-pro"},
+                {"id": "deepseek_flash", "label": "DeepSeek Flash", "model": "deepseek-flash", "thinking": False},
+                {"id": "deepseek_pro", "label": "DeepSeek Pro", "model": "deepseek-v4-pro", "thinking": False},
         ],
         "default": "deepseek_flash",
         "system_default": "deepseek_flash",

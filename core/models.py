@@ -57,6 +57,7 @@ class ModelProfile:
     base_url: str
     timeout: int = 120
     main_model: bool = False
+    thinking: bool = False
 
     @property
     def available(self) -> bool:
@@ -68,7 +69,8 @@ class ModelProfile:
                 "base_url": self.base_url, "timeout": self.timeout}
 
     def public(self) -> dict:
-        return {"id": self.id, "label": self.label, "model": self.model}
+        return {"id": self.id, "label": self.label, "model": self.model,
+                "thinking": self.thinking}
 
 
 def model_profiles() -> tuple[ModelProfile, ...]:
@@ -84,6 +86,7 @@ def model_profiles() -> tuple[ModelProfile, ...]:
             base_url=item["base_url"],
             timeout=timeout,
             main_model=item["main_model"],
+            thinking=bool(item.get("thinking", False)),
         )
         for key, item in configured.items()
     )

@@ -1258,8 +1258,8 @@ async function startPlanTask(path, payload, title) {
   action.close();
   setBusy(`正在提交${title}任务…`);
   try {
-    const forceThinking = path.includes('/outline-plan/');
-    const request = {...payload, thinking: forceThinking ? true : state.thinking};
+    const forceThinking = path.includes('/outline-plan/') && modelSupportsThinking(payload.model);
+    const request = {...payload, thinking: forceThinking ? true : requestThinking(payload.model)};
     state.lastTask = {path, payload: request};
     const job = await post(path, request);
     recordJob(job);
@@ -1857,8 +1857,11 @@ function renderTaskResult(job, result) {
     content.push(panel('思考过程', element('pre', {class: 'thinking-text'}, humanizeChapterIds(thinkingText)),
       '模型返回的推理内容，只用于核对思路，不参与保存。'));
   } else if (job?.status === 'completed' || job?.status === 'failed') {
-    content.push(muted('本次没有收到思考内容：可能是左侧「深度思考」开关关闭，或当前模型不返回推理内容。'));
-    if (state.lastTask) {
+    const supportsThinking = modelSupportsThinking(state.lastTask?.payload?.model);
+    content.push(muted(supportsThinking
+      ? '本次没有收到思考内容：可能是左侧「深度思考」开关关闭，或当前模型不返回推理内容。'
+      : '当前模型不支持深度思考，因此没有返回思考内容。'));
+    if (supportsThinking && state.lastTask) {
       content.push(actions(button('开启深度思考并重试', retryLastTaskWithThinking, 'secondary')));
     }
   }
@@ -1869,6 +1872,10 @@ function renderTaskResult(job, result) {
 
 async function retryLastTaskWithThinking() {
   if (!state.lastTask) return;
+  if (!modelSupportsThinking(state.lastTask.payload?.model)) {
+    notify('当前模型不支持深度思考，无法带思考重试。', 'error');
+    return;
+  }
   state.thinking = true;
   try { localStorage.setItem(thinkingStorageKey, 'on'); } catch { /* Storage is optional. */ }
   const toggle = $('thinking-toggle');
@@ -5024,7 +5031,7 @@ async function saveCharacterTemplateDraft() {
     const path = `/character-templates/${characterTemplateEditingId}/extend/tasks`;
     const payload = {
       messages: characterTemplateChat.map(({role, content}) => ({role, content})),
-      thinking: state.thinking,
+      thinking: requestThinking(state.modelChoice),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     };
     state.lastTask = {path, payload};
@@ -5109,7 +5116,7 @@ async function analyzeCharacterTemplates() {
       character: characterTemplateQuery,
       work: characterTemplateWork,
       genre: characterTemplateGenre,
-      thinking: state.thinking,
+      thinking: requestThinking(state.modelChoice),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     };
     state.lastTask = {path, payload};
@@ -5249,7 +5256,7 @@ function openTemplateBatchDialog(kind) {
       placeholder: `例如：\n${example}`}],
     send: async data => {
       const items = parseTemplateBatchLines(kind, data.batch_text);
-      const payload = {items, thinking: state.thinking,
+      const payload = {items, thinking: requestThinking(state.modelChoice),
         ...(state.modelChoice ? {model: state.modelChoice} : {})};
       state.lastTask = {path, payload};
       const job = await post(path, payload);
@@ -5601,7 +5608,7 @@ async function analyzePlotTemplates() {
     const path = '/plot-templates/analyze/tasks';
     const payload = {
       novel, plot_info: info, genre: plotTemplateGenre.trim(),
-      source: plotTemplateSource.trim(), thinking: state.thinking,
+      source: plotTemplateSource.trim(), thinking: requestThinking(state.modelChoice),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     };
     state.lastTask = {path, payload};
@@ -8515,10 +8522,24 @@ const volumeThemeField = {name: 'volume_theme', label: '本卷大纲主题', typ
 const plotProgressionField = {name: 'plot_progression', label: '剧情进展规划', type: 'textarea', required: true,
   maxlength: 4000, rows: 4, placeholder: '例如：前半卷追查旧票，中段进入拍卖会，卷末夺回线索但暴露身份；每阶段写明目标、阻碍和结果'};
 const numberField = (name, label, value, min, max) => ({name, label, value, min, max, type: 'number', required: true});
+function modelProfile(modelId) {
+  const wanted = String(modelId || state.modelChoice || state.modelSystemDefault || '').trim();
+  return (state.modelOptions || []).find(item => item.id === wanted) || null;
+}
+
+function modelSupportsThinking(modelId) {
+  return Boolean(modelProfile(modelId)?.thinking);
+}
+
+function requestThinking(modelId) {
+  return Boolean(state.thinking) && modelSupportsThinking(modelId);
+}
+
 const modelChoices = () => state.modelOptions.length
-  ? [{value: '', label: '系统默认',
+  ? [{value: '', label: '系统默认', thinking: modelSupportsThinking(state.modelSystemDefault),
       detail: state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '跟随系统主模型'},
-    ...state.modelOptions.map(item => ({value: item.id, label: item.model, detail: item.label}))]
+    ...state.modelOptions.map(item => ({value: item.id, label: item.model, detail: item.label,
+      thinking: Boolean(item.thinking)}))]
   : [];
 
 const knowledgeCategoryLabels = {worldbuilding: '世界观构造', outline: '大纲', prose: '正文'};
@@ -8590,7 +8611,7 @@ $('action-form').addEventListener('submit', async (event) => {
       let requestPayload = submitted.useModel && state.modelChoice ? {...payload, model: state.modelChoice} : payload;
       // 深度思考开关总是显式下发：开=请求模型输出思考过程，关=要求不要输出。
       if (isGenerationPath(submitted.taskPath || '')) {
-        requestPayload = {...requestPayload, thinking: state.thinking};
+        requestPayload = {...requestPayload, thinking: requestThinking(requestPayload.model)};
       }
       if (submitted.taskPath) {
         // 记下这次请求，进度页「没有思考内容」时可以用同样参数重试。
@@ -9861,24 +9882,43 @@ function syncModelPicker() {
   button.disabled = state.modelOptions.length < 2;
   const systemLabel = state.modelOptions.find(item => item.id === state.modelSystemDefault)?.model || '';
   button.title = systemLabel ? `账号主模型：选择“系统默认”时跟随系统（${systemLabel}）` : '账号主模型';
+  const supportsThinking = modelSupportsThinking();
   const thinking = $('thinking-toggle');
-  if (thinking) thinking.checked = state.thinking;
+  const thinkingControl = $('thinking-control');
+  if (thinking) {
+    thinking.checked = Boolean(state.thinking) && supportsThinking;
+    thinking.disabled = !supportsThinking;
+  }
+  if (thinkingControl) {
+    thinkingControl.classList.toggle('thinking-disabled', !supportsThinking);
+    thinkingControl.title = supportsThinking
+      ? '关闭后请求模型不再输出思考过程，可缓解长时间“过度思考”；部分网关不支持，会自动忽略'
+      : '当前所选模型不支持深度思考，开关已禁用';
+  }
 }
 
 function openModelPicker() {
   if (!state.modelOptions.length || state.modelOptions.length < 2) return;
   let selected = state.modelChoice;
-  const list = element('div', {class: 'model-picker-options'});
+  const list = element('div', {class: 'model-picker-groups'});
   const render = () => {
-    list.replaceChildren(...modelChoices().map(choice => element('button', {
-      type: 'button',
-      class: `model-picker-option${choice.value === selected ? ' selected' : ''}`,
-      'aria-pressed': choice.value === selected ? 'true' : 'false',
-      click: () => { selected = choice.value; render(); },
-    },
-    element('span', {class: 'model-picker-name'}, choice.label),
-    element('span', {class: 'model-picker-detail'}, choice.detail || ''),
-    choice.value === selected ? element('span', {class: 'model-picker-check', 'aria-hidden': 'true'}, '✓') : null)));
+    const choices = modelChoices();
+    const groups = [
+      {title: '默认', items: choices.filter(choice => choice.value === '')},
+      {title: '支持深度思考', items: choices.filter(choice => choice.value !== '' && choice.thinking)},
+      {title: '不支持深度思考', items: choices.filter(choice => choice.value !== '' && !choice.thinking)},
+    ].filter(group => group.items.length);
+    list.replaceChildren(...groups.map(group => element('div', {class: 'model-picker-group'},
+      element('div', {class: 'model-picker-group-title'}, group.title),
+      element('div', {class: 'model-picker-options'}, ...group.items.map(choice => element('button', {
+        type: 'button',
+        class: `model-picker-option${choice.value === selected ? ' selected' : ''}`,
+        'aria-pressed': choice.value === selected ? 'true' : 'false',
+        click: () => { selected = choice.value; render(); },
+      },
+      element('span', {class: 'model-picker-name'}, choice.label),
+      element('span', {class: 'model-picker-detail'}, choice.detail || ''),
+      choice.value === selected ? element('span', {class: 'model-picker-check', 'aria-hidden': 'true'}, '✓') : null))))));
   };
   render();
   openAction({
@@ -13224,8 +13264,9 @@ $('world-template-modes').querySelectorAll('button').forEach(button => {
 $('world-template-analyze').onclick = analyzeWorldTemplateText;
 $('save-world-template').onclick = saveWorldTemplate;
 $('current-model-button').addEventListener('click', openModelPicker);
-$('thinking-toggle').checked = state.thinking;
+$('thinking-toggle').checked = Boolean(state.thinking) && modelSupportsThinking();
 $('thinking-toggle').addEventListener('change', event => {
+  if (event.target.disabled) return;
   state.thinking = event.target.checked;
   try { localStorage.setItem(thinkingStorageKey, state.thinking ? 'on' : 'off'); } catch { /* Storage is optional. */ }
   notify(state.thinking
