@@ -617,3 +617,7 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 顶栏账号主模型从原生下拉改为按钮 + 选项弹窗：弹窗包含「系统默认」和全部已配置模型，显示模型名与标签，确认后调用 `PUT /models/default` 并刷新当前账号主模型；保留原有账号默认模型持久化与回退逻辑。
 - 新增回归测试 `tests/test_model_registration.py`，通过；相关测试 `pytest test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 64 passed。真实 Edge（非 headless、最大化）验证模型弹窗列出 Claude/Grok 选项并可选择保存。版本串 `model-popup-3col-20261221`。
 
+生成名称的大众审美约束：
+- `agents/writing_agents.py` 新增 `NAME_QUALITY_GUIDE`，注入核心/配角/势力设计、创作工作台世界观候选/势力/角色、新建小说关键势力/角色/大纲等提示词：名称要一眼读懂、顺口、好记，优先常见汉字、自然意象和清晰身份/职能词，势力名优先用熟悉的组织后缀配易懂核心词（如青岚宗、镇北军、四海商会、百草堂、明镜司），可以采用直白或一眼能懂的隐喻；避免生僻字、生造词、冷僻意象硬拼、过长拗口或需要注释才能明白的名称。
+- 验证：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed；核查 `CREATION_FACTION_ROSTER`、`CREATION_CHARACTER_ROSTER_FROM_FACTIONS`、`CREATION_OUTLINE_FLOW` 等 10 个关键 prompt 均包含该指南。本轮无前端改动，版本串沿用 `model-popup-3col-20261221`。
+

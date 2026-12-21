@@ -47,6 +47,18 @@ TEMPLATE_ORIGINALITY_RULE = (
     "用新的名称、新的背景与新的因果重新落地。"
     "context.avoid_template_names 列出了禁止复用的所选模板名称与来源名称，也不得写进生成内容的名称或设定正文。"
 )
+NAME_QUALITY_GUIDE = (
+    "命名质量要求：世界名、地名、势力名、角色名、招式/功法/物品名都必须让中文读者一眼读懂、顺口、好记。"
+    "优先使用常见汉字、自然意象、清晰的身份或职能词和大众熟悉的构词方式；可以采用直白点明身份/职能的名字，"
+    "也可以采用一眼能懂的自然、生活、历史意象式隐喻。"
+    "避免生僻字、过度文言、生造词、把几个冷僻意象硬拼、需要注释或反复猜测才能明白的组合，以及过长拗口的名称；"
+    "不要为了显得独特或高级牺牲辨识度。"
+    "势力名优先用读者熟悉的组织后缀（宗、门、派、阁、楼、堂、行会、商会、军、司、院、盟、王庭等）配一个具体易懂的核心词，"
+    "如青岚宗、镇北军、四海商会、百草堂、明镜司、听雨楼；"
+    "角色名使用常见姓氏和顺口、自然、符合时代与身份的名字；地名、功法、物品名同样优先常用词和清晰意象。"
+    "名字可以暗示身份、资源、立场或一种可理解的象征，但不要用晦涩暗语替代信息。"
+    "生成后逐项自查：第一次读到的读者能否立刻分辨这是人名、势力名、地名还是物品名，并大致感到它属于什么题材和气质。"
+)
 CHARACTER_ROLE_GUIDE = (
     "角色分类使用以下字段，不要再用单一 category 代替：\n"
     "role_position 只能是「主角、核心角色、配角、背景群像」之一："
@@ -139,7 +151,8 @@ CORE_CHARACTERS = WritingRole(
     "只新增人物，姓名不得与已有角色或本批次重复；"
     "保留已有角色设定，不要编造数据库 ID 或章节号。"
     "未提供 outline 时 volume_profiles 返回空数组，阶段经历与结局留待依据大纲生成；"
-    "提供 outline 时必须同时生成对应的分卷阶段档案。" + PROFILE_RULES,
+    "提供 outline 时必须同时生成对应的分卷阶段档案。"
+    + NAME_QUALITY_GUIDE + PROFILE_RULES,
     CharacterDraftList, SETTING_TOOLS,
 )
 SUPPORTING_CHARACTERS = WritingRole(
@@ -164,7 +177,7 @@ SUPPORTING_CHARACTERS = WritingRole(
     "不得生成槽位之外的角色，也不得在 new_factions 里新建势力；scenes 按槽位的 stages 安排戏份。"
     "没有提供 outline 或 target_volume 时 volume_profiles 返回空数组，不要编造卷内戏份，戏份留待大纲生成后补充。"
     "只新增人物，不重建或改名复制已有角色，姓名不得与已有角色或本批次重复；不要编造数据库 ID 或章节号。"
-    + PROFILE_RULES,
+    + NAME_QUALITY_GUIDE + PROFILE_RULES,
     CharacterDraftList, STORY_TOOLS,
 )
 
@@ -367,7 +380,7 @@ FACTION_DESIGNER = WritingRole(
     "mode=reuse 的势力已存在，不要重复生成，也不要改名另造同义势力。"
     "每个势力写清 name（与需求单一致）、faction_type、alignment、behavior、summary、goal、leader（可留空）、territory、"
     "strengths、weaknesses、relationships（与主角、已有势力的关系）。"
-    + FACTION_ALIGNMENT_GUIDE +
+    + NAME_QUALITY_GUIDE + FACTION_ALIGNMENT_GUIDE +
     "势力能力与目标必须服从世界观规则，不能凭空添加设定之外的力量体系。输出 FactionDraftList JSON。",
     FactionDraftList, (),
 )
@@ -395,6 +408,7 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
     "世界观的规则、力量代价、禁区要能互相咬合；三个候选必须在核心冲突来源、力量代价或世界结构上有明显区别。"
     "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文；"
     "必须为世界名、地名、势力名、力量体系、功法与人物重新命名并改写具体设定。"
+    + NAME_QUALITY_GUIDE +
     "只输出 CreationWorldSeedList 的三个候选，不解释。",
     CreationWorldSeedList, (),
 )
@@ -407,7 +421,7 @@ CREATION_FACTIONS = WritingRole(
     "每个势力写：alignment（势力立场）、behavior（行事方式，可留空）、当前目标（具体、可被剧情推进）、"
     "history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
     "resources、internal_conflicts、current_pressure、与其他势力的 relations、2—3 个可直接使用的剧情钩子。"
-    + FACTION_ALIGNMENT_GUIDE +
+    + NAME_QUALITY_GUIDE + FACTION_ALIGNMENT_GUIDE +
     "各势力的立场要有差异，不要全部写成中立或同一立场。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
     "输出 CreationFactionDraftList JSON。",
@@ -424,6 +438,7 @@ CREATION_CHARACTERS = WritingRole(
     "另外为每个角色规划 debut_volume（首次出场卷）、setup_volume（从第几卷开始铺垫，0=不提前铺垫）、"
     "appearance_plan（首次出场的具体场景与作用）、foreshadow_plan（铺垫要埋什么、什么时候回收）；"
     "主角通常第 1 卷出场，重要对手/盟友可以后置，但不能所有角色都挤在第 1 卷。"
+    + NAME_QUALITY_GUIDE +
     "输出 CreationCharacterDraftList JSON。",
     CreationCharacterDraftList, (),
 )
@@ -480,6 +495,7 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
     "势力的关系）。"
     + TEMPLATE_ORIGINALITY_RULE
+    + NAME_QUALITY_GUIDE
     + FACTION_ALIGNMENT_GUIDE +
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
@@ -508,7 +524,7 @@ CREATION_FACTION_ROSTER = WritingRole(
     "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/力量体系/功法/物品改用新的原创名称并改写具体设定。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
@@ -580,7 +596,7 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
     "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE +
     "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterOnlyRoster JSON。",
     CreationCharacterOnlyRoster, (),
@@ -619,7 +635,7 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、力量体系、功法、物品与人物关系改用新的原创名称并改写具体设定，"
     "不得沿用世界模板或来源作品中的世界名、地名、势力名、人物名、功法/体系名或原文设定；"
     "多个剧情模板可以各取功能位与节奏比例，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
-    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + TEMPLATE_ORIGINALITY_RULE +
+    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE +
     "生成内容必须与 context.factions/context.characters 中已经构造的原创势力名与角色名保持一致。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",
