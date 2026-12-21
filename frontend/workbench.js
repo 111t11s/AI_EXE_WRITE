@@ -83,7 +83,7 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   foreshadowPane: 'foreshadows', factsPage: 1, facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
-  trash: null, trashLoading: false, trashError: null,
+  trash: null, trashLoading: false, trashError: null, trashPage: 1, trashSelection: new Set(),
   trends: null, trendsLoading: false, trendsError: null, trendsSelection: new Map(), trendsSelectedSources: null,
   trendsQuery: '', trendsSearched: null, trendsSearchedSelection: new Map(), documentFiles: [], documentText: '',
   fileSection: 'compose', documentHistory: null, documentReport: null,
@@ -2323,7 +2323,14 @@ async function loadTrash() {
   render();
   try {
     const items = await api('/projects/trash');
-    if (current('trash', token)) state.trash = items;
+    if (current('trash', token)) {
+      state.trash = items;
+      const ids = new Set(items.map(item => String(item.id)));
+      if (!(state.trashSelection instanceof Set)) state.trashSelection = new Set();
+      for (const id of [...state.trashSelection]) {
+        if (!ids.has(String(id))) state.trashSelection.delete(id);
+      }
+    }
   } catch (error) {
     if (current('trash', token)) state.trashError = error.message;
   } finally {
@@ -2335,6 +2342,8 @@ function openTrash() {
   stopProgress();
   state.screen = 'trash';
   state.trash = null;
+  state.trashPage = 1;
+  state.trashSelection = new Set();
   void loadTrash();
   render();
 }
@@ -2373,15 +2382,37 @@ async function restoreTrashProject(project) {
   }
 }
 
-async function purgeTrashProject(project) {
-  if (state.busy) return;
-  if (!window.confirm(`确定立即彻底删除《${project.title || '未命名小说'}》吗？所有世界观、大纲、角色、章节和档案都将删除且无法恢复。`)) return;
+async function purgeTrashProjects(projects, all = false) {
+  if (state.busy || !projects.length) return;
+  const label = all
+    ? `回收站中全部 ${projects.length} 本小说`
+    : `选中的 ${projects.length} 本小说`;
+  if (!window.confirm(`确定立即彻底删除${label}吗？所有世界观、大纲、角色、章节和档案都将删除且无法恢复。`)) return;
   const requestingAccount = account;
   setBusy('正在彻底删除小说及关联数据…');
+  let deleted = 0;
+  let failed = 0;
   try {
-    await api(`/projects/${project.id}/purge`, {method: 'DELETE'});
+    const queue = [...projects];
+    while (queue.length) {
+      const batch = queue.splice(0, 6);
+      const results = await Promise.allSettled(batch.map(async project => {
+        await api(`/projects/${project.id}/purge`, {method: 'DELETE'});
+        return project.id;
+      }));
+      for (const result of results) {
+        if (result.status === 'fulfilled') {
+          deleted += 1;
+          state.trashSelection.delete(String(result.value));
+        } else {
+          failed += 1;
+        }
+      }
+    }
     if (account !== requestingAccount) return;
-    notify('小说及其所有关联数据已彻底删除。');
+    notify(failed
+      ? `已彻底删除 ${deleted} 本，${failed} 本删除失败。`
+      : `已彻底删除 ${deleted} 本小说。`, failed ? 'error' : '');
     await loadTrash();
     await loadLibrary();
   } catch (error) {
@@ -2391,19 +2422,63 @@ async function purgeTrashProject(project) {
   }
 }
 
+async function purgeTrashProject(project) {
+  await purgeTrashProjects([project]);
+}
+
 function trashView() {
   if (state.trashError) return panel('回收站', stack(prose(`读取失败：${state.trashError}`), button('重试', loadTrash, 'secondary')),
     '删除超过七天的小说会由后台自动清理。');
   if (state.trashLoading || !state.trash) return empty('正在读取回收站', '请稍候。');
   const items = state.trash;
+  if (!items.length) return panel('回收站', stack(muted('回收站为空。')),
+    '小说删除后可在这里恢复。', button('刷新回收站', loadTrash, 'secondary', state.busy));
+  const pageSize = 6;
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const pageNo = Math.min(Math.max(1, Number(state.trashPage) || 1), totalPages);
+  state.trashPage = pageNo;
+  const pageItems = items.slice((pageNo - 1) * pageSize, pageNo * pageSize);
+  if (!(state.trashSelection instanceof Set)) state.trashSelection = new Set();
+  const selected = state.trashSelection;
+  const selectAll = element('input', {type: 'checkbox'});
+  const chosenOnPage = pageItems.filter(item => selected.has(String(item.id))).length;
+  selectAll.checked = Boolean(pageItems.length) && chosenOnPage === pageItems.length;
+  selectAll.indeterminate = chosenOnPage > 0 && chosenOnPage < pageItems.length;
+  selectAll.disabled = state.busy || !pageItems.length;
+  selectAll.addEventListener('change', () => {
+    for (const item of pageItems) {
+      if (selectAll.checked) selected.add(String(item.id));
+      else selected.delete(String(item.id));
+    }
+    render();
+  });
+  const selectedProjects = items.filter(item => selected.has(String(item.id)));
+  const toolbar = element('div', {class: 'trash-toolbar'},
+    element('label', {class: 'trash-select-all'}, selectAll, '全选当前'),
+    element('span', {class: 'muted'}, `已选 ${selectedProjects.length} 个`),
+    actions(
+      button('批量删除', () => void purgeTrashProjects(selectedProjects), 'danger', state.busy || !selectedProjects.length),
+      button('全部删除', () => void purgeTrashProjects(items, true), 'danger', state.busy)));
   return panel('回收站', stack(
     muted('移入回收站的小说会保留七天，之后自动彻底删除。你也可以立即恢复或永久删除。'),
-    items.length ? items.map(project => element('article', {class: 'trash-row'},
-      element('div', {}, element('strong', {}, project.title || '未命名小说'),
-        muted(`${project.genre || '小说'} · 将于 ${new Date(project.purge_at).toLocaleString()} 自动清理`)),
+    toolbar,
+    ...pageItems.map(project => {
+      const id = String(project.id);
+      const box = element('input', {type: 'checkbox', checked: selected.has(id),
+        'aria-label': `选择小说：${project.title || '未命名小说'}`});
+      box.addEventListener('change', () => {
+        if (box.checked) selected.add(id);
+        else selected.delete(id);
+        render();
+      });
+      return element('article', {class: 'trash-row'},
+      element('label', {class: 'trash-select'}, box,
+        element('span', {}, element('strong', {}, project.title || '未命名小说'),
+          muted(`${project.genre || '小说'} · 将于 ${new Date(project.purge_at).toLocaleString()} 自动清理`))),
       actions(button('恢复小说', () => restoreTrashProject(project), 'secondary', state.busy),
-        button('立即彻底删除', () => purgeTrashProject(project), 'danger', state.busy)))) :
-      [muted('回收站为空。')]
+        button('立即彻底删除', () => purgeTrashProject(project), 'danger', state.busy)));
+    }),
+    localPaging(pageNo, totalPages, page => { state.trashPage = page; render(); })
   ), '小说删除后可在这里恢复。', button('刷新回收站', loadTrash, 'secondary', state.busy));
 }
 
@@ -12909,8 +12984,11 @@ async function openNovelDraftBox() {
   let loading = true;
   let failed = '';
   let deleting = false;
+  let page = 1;
+  const pageSize = 6;
   const selected = new Set();
   const list = element('div', {class: 'novel-draft-list'});
+  const pager = element('div', {class: 'novel-draft-pager'});
   const selectAll = element('input', {type: 'checkbox'});
   const count = element('span', {class: 'muted'}, '已选 0 个');
   const batchDelete = button('批量删除', () => void deleteDrafts([...selected]), 'secondary', true);
@@ -12918,24 +12996,34 @@ async function openNovelDraftBox() {
     element('label', {class: 'novel-draft-select-all'}, selectAll, '全选当前'),
     count,
     batchDelete);
+  const pageItems = () => {
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    page = Math.min(Math.max(1, page), totalPages);
+    return items.slice((page - 1) * pageSize, page * pageSize);
+  };
   const syncControls = () => {
-    const chosen = items.filter(item => selected.has(String(item.id))).length;
-    selectAll.checked = Boolean(items.length) && chosen === items.length;
-    selectAll.indeterminate = chosen > 0 && chosen < items.length;
-    count.textContent = `已选 ${chosen} 个`;
-    selectAll.disabled = Boolean(deleting) || !items.length;
-    batchDelete.disabled = Boolean(deleting) || chosen === 0;
+    const visible = pageItems();
+    const chosenOnPage = visible.filter(item => selected.has(String(item.id))).length;
+    selectAll.checked = Boolean(visible.length) && chosenOnPage === visible.length;
+    selectAll.indeterminate = chosenOnPage > 0 && chosenOnPage < visible.length;
+    count.textContent = `已选 ${selected.size} 个 · 共 ${items.length} 份`;
+    selectAll.disabled = Boolean(deleting) || !visible.length;
+    batchDelete.disabled = Boolean(deleting) || selected.size === 0;
   };
   const draw = () => {
     toolbar.hidden = loading || Boolean(failed) || !items.length;
-    if (loading) { list.replaceChildren(muted('正在读取草稿…')); syncControls(); return; }
-    if (failed) { list.replaceChildren(muted(`草稿读取失败：${failed}`)); syncControls(); return; }
+    if (loading) { list.replaceChildren(muted('正在读取草稿…')); pager.hidden = true; pager.replaceChildren(); syncControls(); return; }
+    if (failed) { list.replaceChildren(muted(`草稿读取失败：${failed}`)); pager.hidden = true; pager.replaceChildren(); syncControls(); return; }
     if (!items.length) {
       list.replaceChildren(empty('还没有保存的草稿', '在新建小说的任意阶段点「保存草稿」，之后可以从这里续接。'));
+      pager.hidden = true;
+      pager.replaceChildren();
       syncControls();
       return;
     }
-    list.replaceChildren(...items.map(item => element('div', {class: 'novel-draft-row'},
+    const visible = pageItems();
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    list.replaceChildren(...visible.map(item => element('div', {class: 'novel-draft-row'},
       element('label', {class: 'novel-draft-select'},
         (() => {
           const id = String(item.id);
@@ -12954,6 +13042,8 @@ async function openNovelDraftBox() {
       actions(
         button('继续编辑', () => closeActionThen(() => void resumeNewNovelDraft(item.id)), 'primary'),
         button('删除', () => void deleteDrafts([item.id]), 'secondary', Boolean(deleting))))));
+    pager.hidden = totalPages <= 1;
+    pager.replaceChildren(localPaging(page, totalPages, next => { page = next; draw(); }) || element('span', {}));
     syncControls();
   };
   const refresh = async () => {
@@ -13019,13 +13109,13 @@ async function openNovelDraftBox() {
     submit: '关闭',
     fields: [],
     wide: true,
-    extra: stack(toolbar, list),
+    extra: stack(toolbar, list, pager),
     send: async () => ({}),
     success: () => '',
     after: async () => {},
   });
   selectAll.addEventListener('change', () => {
-    for (const item of items) {
+    for (const item of pageItems()) {
       if (selectAll.checked) selected.add(String(item.id));
       else selected.delete(String(item.id));
     }

@@ -535,3 +535,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 @media(max-width:420px){
   .model-picker-options{grid-template-columns:1fr}
 }
+
+/* 回收站：分页与批量删除 */
+.trash-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.trash-toolbar .muted{margin:0;flex:1;font-size:.76rem}
+.trash-select-all{display:inline-flex;align-items:center;gap:6px;color:#666;font-size:.78rem;white-space:nowrap}
+.trash-select-all input{width:15px;height:15px;margin:0;accent-color:#d8261c}
+.trash-select{display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer}
+.trash-select>input{flex:none;width:15px;height:15px;margin:0;accent-color:#d8261c}

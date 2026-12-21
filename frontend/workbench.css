@@ -1602,6 +1602,8 @@ hr,.details details{border-color:var(--line)}
 .novel-draft-select-all input{width:15px;height:15px;margin:0;accent-color:#3d5a73}
 .novel-draft-select{display:flex;align-items:center;gap:8px;min-width:0;flex:1;cursor:pointer}
 .novel-draft-select>input{flex:none;width:15px;height:15px;margin:0;accent-color:#3d5a73}
+.novel-draft-pager{display:flex;justify-content:center}
+.novel-draft-pager .local-paging{width:100%;justify-content:center}
 .new-novel-page-head .muted{margin:2px 0 0;font-size:.7rem}
 @media(max-width:620px){.novel-draft-row{align-items:flex-start;flex-direction:column}}
 

@@ -627,3 +627,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 新增科幻世界观/完整剧情模板各 8 个（genre=科幻，source=原创·科幻世界/原创·科幻剧情）：地球停转前，我们开了家维修站；时间管理局临时工；火星没有墓地；记忆二手市场；月球背面的收费站；人类最后的快递员；冬眠舱房东；深空灯塔守夜人。远程模板库查询为世界观 36 个（科幻 8）、剧情模板 36 个（科幻 8）。
 - 验证：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。版本串 `draft-batch-20261221`。
 
+草稿箱与回收站分页 / 回收站批量清理：
+- 新建小说草稿箱改为每页 6 条，使用「上一页 / 第 X / Y 页 / 下一页」本地分页；工具栏显示「已选 N 个 · 共 M 份」，「全选当前」只选当前页，已选集合可跨页保留；批量删除仍按每批 6 条执行。
+- 回收站改为每页 6 条分页；每条新增选择框，工具栏新增「全选当前」、已选数量、「批量删除」、「全部删除」。批量删除和全部删除都会先确认，再按每批 6 条调用 `DELETE /projects/{id}/purge`，失败数量会提示，刷新后清掉已选集合。
+- 真实 Edge（非 headless、最大化）验证：8 个临时草稿分 2 页，第 1 页 6 条、第 2 页 2 条；17 个临时/现有回收站项目分 3 页，临时项目位于第 3 页，勾选 2 个并批量彻底删除成功，现有回收站项目未被误删；「全部删除」按钮用请求拦截确认会向全部 15 个现有回收站项目发送 purge 请求（拦截不落库，避免误删现有数据）。临时草稿和临时项目均已清理。
+- 版本串 `recycle-paging-20261221`；相关测试 `pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。
+
