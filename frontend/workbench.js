@@ -12908,22 +12908,53 @@ async function openNovelDraftBox() {
   let items = [];
   let loading = true;
   let failed = '';
-  let deleting = 0;
+  let deleting = false;
+  const selected = new Set();
   const list = element('div', {class: 'novel-draft-list'});
+  const selectAll = element('input', {type: 'checkbox'});
+  const count = element('span', {class: 'muted'}, '已选 0 个');
+  const batchDelete = button('批量删除', () => void deleteDrafts([...selected]), 'secondary', true);
+  const toolbar = element('div', {class: 'novel-draft-toolbar'},
+    element('label', {class: 'novel-draft-select-all'}, selectAll, '全选当前'),
+    count,
+    batchDelete);
+  const syncControls = () => {
+    const chosen = items.filter(item => selected.has(String(item.id))).length;
+    selectAll.checked = Boolean(items.length) && chosen === items.length;
+    selectAll.indeterminate = chosen > 0 && chosen < items.length;
+    count.textContent = `已选 ${chosen} 个`;
+    selectAll.disabled = Boolean(deleting) || !items.length;
+    batchDelete.disabled = Boolean(deleting) || chosen === 0;
+  };
   const draw = () => {
-    if (loading) { list.replaceChildren(muted('正在读取草稿…')); return; }
-    if (failed) { list.replaceChildren(muted(`草稿读取失败：${failed}`)); return; }
+    toolbar.hidden = loading || Boolean(failed) || !items.length;
+    if (loading) { list.replaceChildren(muted('正在读取草稿…')); syncControls(); return; }
+    if (failed) { list.replaceChildren(muted(`草稿读取失败：${failed}`)); syncControls(); return; }
     if (!items.length) {
       list.replaceChildren(empty('还没有保存的草稿', '在新建小说的任意阶段点「保存草稿」，之后可以从这里续接。'));
+      syncControls();
       return;
     }
     list.replaceChildren(...items.map(item => element('div', {class: 'novel-draft-row'},
-      element('div', {class: 'novel-draft-copy'},
-        element('strong', {}, item.title || '未命名草稿'),
-        muted(`阶段 ${normalizeNewNovelStage(item.stage, item.flow_version)} / 4 · ${novelDraftStageLabel(normalizeNewNovelStage(item.stage, item.flow_version))} · 更新于 ${new Date(item.updated_at).toLocaleString()}`)),
+      element('label', {class: 'novel-draft-select'},
+        (() => {
+          const id = String(item.id);
+          const box = element('input', {type: 'checkbox', checked: selected.has(id),
+            'aria-label': `选择草稿：${item.title || '未命名草稿'}`});
+          box.addEventListener('change', () => {
+            if (box.checked) selected.add(id);
+            else selected.delete(id);
+            syncControls();
+          });
+          return box;
+        })(),
+        element('span', {class: 'novel-draft-copy'},
+          element('strong', {}, item.title || '未命名草稿'),
+          muted(`阶段 ${normalizeNewNovelStage(item.stage, item.flow_version)} / 4 · ${novelDraftStageLabel(normalizeNewNovelStage(item.stage, item.flow_version))} · 更新于 ${new Date(item.updated_at).toLocaleString()}`))),
       actions(
         button('继续编辑', () => closeActionThen(() => void resumeNewNovelDraft(item.id)), 'primary'),
-        button('删除', () => void remove(item.id), 'secondary', Boolean(deleting))))));
+        button('删除', () => void deleteDrafts([item.id]), 'secondary', Boolean(deleting))))));
+    syncControls();
   };
   const refresh = async () => {
     loading = true;
@@ -12932,6 +12963,10 @@ async function openNovelDraftBox() {
     try {
       const data = await api('/novel-assistant/drafts', {filters: {limit: 100}});
       items = data.items || [];
+      const ids = new Set(items.map(item => String(item.id)));
+      for (const id of [...selected]) {
+        if (!ids.has(id)) selected.delete(id);
+      }
     } catch (error) {
       failed = error.message;
     } finally {
@@ -12939,33 +12974,62 @@ async function openNovelDraftBox() {
       draw();
     }
   };
-  const remove = async draftId => {
-    if (deleting || !window.confirm('删除这份草稿？删除后不可恢复。')) return;
-    deleting = draftId;
+  const deleteDrafts = async draftIds => {
+    if (deleting || !draftIds.length) return;
+    const message = draftIds.length === 1
+      ? '删除这份草稿？删除后不可恢复。'
+      : `删除选中的 ${draftIds.length} 份草稿？删除后不可恢复。`;
+    if (!window.confirm(message)) return;
+    deleting = true;
+    draw();
+    const deletedIds = [];
+    let failedCount = 0;
     try {
-      await api(`/novel-assistant/drafts/${draftId}`, {method: 'DELETE'});
-      if (newNovelDraftId === draftId) {
+      const queue = [...draftIds];
+      while (queue.length) {
+        const batch = queue.splice(0, 6);
+        const results = await Promise.allSettled(batch.map(async id => {
+          await api(`/novel-assistant/drafts/${id}`, {method: 'DELETE'});
+          return id;
+        }));
+        for (const result of results) {
+          if (result.status === 'fulfilled') {
+            deletedIds.push(result.value);
+            selected.delete(String(result.value));
+          } else {
+            failedCount += 1;
+          }
+        }
+      }
+      if (deletedIds.some(id => String(id) === String(newNovelDraftId))) {
         newNovelDraftId = null;
         if (state.screen === 'new-novel') render();
       }
-      notify('草稿已删除。');
-      await refresh();
-    } catch (error) {
-      notify(`删除失败：${error.message}`, 'error');
+      notify(failedCount
+        ? `已删除 ${deletedIds.length} 份草稿，${failedCount} 份删除失败。`
+        : `已删除 ${deletedIds.length} 份草稿。`, failedCount ? 'error' : '');
     } finally {
-      deleting = 0;
+      deleting = false;
+      await refresh();
     }
   };
   openAction({
     title: '新建小说草稿箱',
-    description: '保存过的新建小说进度；点「继续编辑」可接着上次的阶段、模板选择和对话往下写。',
+    description: '保存过的新建小说进度；点「继续编辑」可接着写，也可勾选多份草稿批量删除。',
     submit: '关闭',
     fields: [],
     wide: true,
-    extra: list,
+    extra: stack(toolbar, list),
     send: async () => ({}),
     success: () => '',
     after: async () => {},
+  });
+  selectAll.addEventListener('change', () => {
+    for (const item of items) {
+      if (selectAll.checked) selected.add(String(item.id));
+      else selected.delete(String(item.id));
+    }
+    draw();
   });
   $('cancel-action').hidden = true;
   action.classList.add('stage-detail-dialog');

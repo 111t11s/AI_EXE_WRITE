@@ -621,3 +621,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - `agents/writing_agents.py` 新增 `NAME_QUALITY_GUIDE`，注入核心/配角/势力设计、创作工作台世界观候选/势力/角色、新建小说关键势力/角色/大纲等提示词：名称要一眼读懂、顺口、好记，优先常见汉字、自然意象和清晰身份/职能词，势力名优先用熟悉的组织后缀配易懂核心词（如青岚宗、镇北军、四海商会、百草堂、明镜司），可以采用直白或一眼能懂的隐喻；避免生僻字、生造词、冷僻意象硬拼、过长拗口或需要注释才能明白的名称。
 - 验证：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed；核查 `CREATION_FACTION_ROSTER`、`CREATION_CHARACTER_ROSTER_FROM_FACTIONS`、`CREATION_OUTLINE_FLOW` 等 10 个关键 prompt 均包含该指南。本轮无前端改动，版本串沿用 `model-popup-3col-20261221`。
 
+草稿箱删除修复与批量删除 + 科幻模板：
+- 修复新建小说草稿箱删除一份草稿后所有「删除」按钮一直置灰：删除完成后先复位删除状态再刷新列表，按钮仅在当前删除或加载中禁用。
+- 草稿箱顶部新增「全选当前 / 已选 N 个 / 批量删除」，每条草稿增加选择框；支持单条或批量删除，批量按每批 6 条调用 DELETE，失败数量会提示，刷新后清理已选集合。真实 Edge（非 headless、最大化）用临时草稿验证：删除 1 份后其余删除按钮全部可用；勾选剩余 2 份批量删除成功，无残留。
+- 新增科幻世界观/完整剧情模板各 8 个（genre=科幻，source=原创·科幻世界/原创·科幻剧情）：地球停转前，我们开了家维修站；时间管理局临时工；火星没有墓地；记忆二手市场；月球背面的收费站；人类最后的快递员；冬眠舱房东；深空灯塔守夜人。远程模板库查询为世界观 36 个（科幻 8）、剧情模板 36 个（科幻 8）。
+- 验证：`pytest tests/test_model_registration.py tests/test_account_default_model.py test_deployment.py tests/test_new_novel_split.py tests/test_new_novel_flow.py tests/test_creation_plans.py -q` 68 passed。版本串 `draft-batch-20261221`。
+
