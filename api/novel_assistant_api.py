@@ -109,6 +109,7 @@ class NovelWorkRequest(BaseModel):
     factions: list[dict[str, Any]] = Field(default_factory=list, max_length=12)
     start: str = Field(default="", max_length=2000)
     end: str = Field(default="", max_length=2000)
+    plot_skeleton: dict[str, Any] | None = None
     model: str | None = Field(default=None, max_length=40)
 
 
@@ -125,6 +126,17 @@ class FactionAuditRequest(NovelWorkRequest):
 class OutlineAuditRequest(NovelWorkRequest):
     outline_flow: dict[str, Any]
     reference_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=60)
+
+
+class PlotSkeletonAuditRequest(NovelWorkRequest):
+    plot_skeleton: dict[str, Any]
+    reference_templates: list[dict[str, Any]] = Field(default_factory=list, max_length=60)
+
+
+class PlotSkeletonReworkRequest(NovelWorkRequest):
+    plot_skeleton: dict[str, Any]
+    phase: Literal["前期", "中期", "后期"]
+    instruction: str = Field(default="", max_length=2000)
 
 
 class NovelDraftFields(BaseModel):
@@ -197,6 +209,8 @@ class NovelDraftPayload(BaseModel):
     faction_roster: dict[str, Any] | None = None
     faction_audit: dict[str, Any] | None = None
     character_roster: dict[str, Any] | None = None
+    plot_skeleton: dict[str, Any] | None = None
+    plot_skeleton_audit: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
     outline_audit: dict[str, Any] | None = None
     world_borrow: dict[str, list[str]] = Field(default_factory=dict)
@@ -235,6 +249,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "protagonist": request.protagonist,
         "characters": request.characters,
         "factions": request.factions,
+        "plot_skeleton": request.plot_skeleton,
         "start": request.start,
         "end": request.end,
         "messages": [message.model_dump() for message in getattr(request, "messages", [])],
@@ -416,6 +431,94 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
     result = await _generate_checked(agents.CREATION_OUTLINE_FLOW, context,
                                      WritingInput(model=request.model), label="大纲流程")
     return result.model_dump(mode="json")
+
+
+@router.post("/plot-skeleton", summary="根据世界观、角色与剧情模板生成宏观三阶段剧情骨架")
+async def plot_skeleton(request: StageChatRequest, user: CurrentAccount) -> dict:
+    from api.novel_writing_api import generate
+    from api.plot_skeleton_audit import validate_plot_skeleton_shape
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    if not request.protagonist:
+        raise HTTPException(422, "请先在关键角色构造阶段选择主角")
+    if not request.characters:
+        raise HTTPException(422, "请先生成角色图鉴")
+    if len(request.selected_names) != 1:
+        raise HTTPException(422, "剧情骨架需要且只能选择一个世界观模板")
+    if not request.plot_names:
+        raise HTTPException(422, "剧情骨架至少需要选择一个完整剧情模板")
+    context = _stage_context(request, "剧情骨架构造")
+    result = await _generate_checked(
+        agents.CREATION_PLOT_SKELETON, context, WritingInput(model=request.model),
+        label="剧情骨架", validator=validate_plot_skeleton_shape)
+    return result.model_dump(mode="json")
+
+
+@router.post("/plot-skeleton/audit", summary="检查剧情骨架的阶段结构、节点内容与伏笔完整性")
+async def plot_skeleton_audit(request: PlotSkeletonAuditRequest, user: CurrentAccount) -> dict:
+    from api.novel_writing_api import generate
+    from api.plot_skeleton_audit import validate_plot_skeleton_audit
+    from api.writing_schemas import CreationPlotSkeleton, WritingInput
+    from agents import writing_agents as agents
+
+    try:
+        skeleton = CreationPlotSkeleton.model_validate(request.plot_skeleton)
+    except ValidationError:
+        raise HTTPException(422, "剧情骨架数据不完整，请重新生成或修复后再审查") from None
+    references = request.reference_templates or [
+        *request.selected_templates, *request.plot_templates, *request.faction_templates]
+    context = _stage_context(request, "剧情骨架阶段审查")
+    context["plot_skeleton"] = skeleton.model_dump(mode="json")
+    context["reference_templates"] = references
+    result = await generate(agents.CREATION_PLOT_SKELETON_AUDIT, context, WritingInput(model=request.model))
+    return validate_plot_skeleton_audit(result, request.model_dump(mode="json"), skeleton)
+
+
+@router.post("/plot-skeleton/rework", summary="只重写剧情骨架的指定阶段")
+async def plot_skeleton_rework(request: PlotSkeletonReworkRequest, user: CurrentAccount) -> dict:
+    from api.novel_writing_api import generate
+    from api.plot_skeleton_audit import validate_plot_skeleton_shape
+    from api.writing_schemas import CreationPlotSkeleton, WritingInput
+    from agents import writing_agents as agents
+
+    try:
+        original = CreationPlotSkeleton.model_validate(request.plot_skeleton)
+    except ValidationError:
+        raise HTTPException(422, "剧情骨架数据不完整，请重新生成后再返工") from None
+    context = _stage_context(request, "剧情骨架阶段返工")
+    context["plot_skeleton"] = original.model_dump(mode="json")
+    context["rework_phase"] = request.phase
+    context["rework_instruction"] = request.instruction.strip()
+    result = await _generate_checked(
+        agents.CREATION_PLOT_SKELETON_REWORK, context, WritingInput(model=request.model),
+        label="剧情骨架返工", validator=validate_plot_skeleton_shape)
+    replacement = result.model_dump(mode="json")
+    original_data = original.model_dump(mode="json")
+    merged_phases = []
+    for phase in original_data["phases"]:
+        if phase["phase"] == request.phase:
+            candidate = next((item for item in replacement.get("phases", [])
+                              if item.get("phase") == request.phase), None)
+            if candidate is None:
+                raise HTTPException(502, f"返工结果缺少「{request.phase}」阶段")
+            merged_phases.append(candidate)
+        else:
+            merged_phases.append(phase)
+    merged = {
+        **original_data,
+        "phases": merged_phases,
+        "ending": replacement.get("ending", original_data["ending"])
+        if request.phase == "后期" else original_data["ending"],
+        "summary": replacement.get("summary") or original_data.get("summary", ""),
+        "key_points": replacement.get("key_points") or original_data.get("key_points", []),
+    }
+    try:
+        validated = CreationPlotSkeleton.model_validate(merged)
+        validate_plot_skeleton_shape(validated)
+    except (ValidationError, ValueError) as exc:
+        raise HTTPException(502, f"返工结果未通过校验：{exc}") from None
+    return validated.model_dump(mode="json")
 
 
 @router.post("/outline-audit", summary="检查大纲是否只是复刻了模板的剧情骨架")

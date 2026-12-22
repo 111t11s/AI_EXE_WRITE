@@ -26,7 +26,8 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
-    CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit)
+    CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit,
+    CreationPlotSkeleton, CreationPlotSkeletonAudit)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -58,6 +59,21 @@ NAME_QUALITY_GUIDE = (
     "角色名使用常见姓氏和顺口、自然、符合时代与身份的名字；地名、功法、物品名同样优先常用词和清晰意象。"
     "名字可以暗示身份、资源、立场或一种可理解的象征，但不要用晦涩暗语替代信息。"
     "生成后逐项自查：第一次读到的读者能否立刻分辨这是人名、势力名、地名还是物品名，并大致感到它属于什么题材和气质。"
+)
+PLOT_SKELETON_GUIDE = (
+    "宏观剧情骨架要求：\n"
+    "1. phases 必须恰好按「前期、中期、后期」排列；每阶段至少一个「小」节点和一个「大」节点，建议每阶段 2—4 个节点。\n"
+    "2. 前期承担建立世界认知、实力/技能成长、前期收束（验证成果、总结与感怀）；"
+    "中期承担新地图与冲突起点、加剧冲突/实力与势力扩建、中期反转（发现真相/背叛/代价）；"
+    "后期承担紧张局势升级、多次交战、最终决战。\n"
+    "3. 每个节点都必须写清 size（小/大）、title、summary（80—220 字，具体发生什么）、"
+    "goal（主角目标）、obstacle（阻力）、cost（代价）、relationship_change（关系变化）、"
+    "foreshadowing（伏笔/回收）、characters、factions；characters 只能引用 context.protagonist 或 context.characters 中的姓名，"
+    "factions 只能引用 context.factions 中的势力名。\n"
+    "4. ending 必须写 final_battle、result、foreshadowing_resolution、new_balance；hook 可留空或写续作钩子。\n"
+    "5. 人物线、反派/势力线和伏笔线必须贯穿三个阶段，不能只写力量升级；最终决战必须有前期或中期的铺垫。\n"
+    "6. 不要写分卷、逐章细纲或章节编号；不要提问；不要复述模板专名、事件链或原文。\n"
+    "7. 生成后自检：三阶段是否递进、每个小/大节点是否承担不同功能、主角的成长是否伴随代价、结尾是否回收核心伏笔。"
 )
 CHARACTER_ROLE_GUIDE = (
     "角色分类使用以下字段，不要再用单一 category 代替：\n"
@@ -105,6 +121,56 @@ class WritingRole:
 SETTING_TOOLS = ("read_novel_project", "list_novel_world", "list_novel_character")
 STORY_TOOLS = (*SETTING_TOOLS, "read_novel_outline", "read_novel_outline_volume", "list_novel_plot_beat")
 CHAPTER_TOOLS = (*STORY_TOOLS, "read_novel_chapter", "list_novel_chapter")
+
+CREATION_PLOT_SKELETON = WritingRole(
+    "新建小说·剧情骨架",
+    "用户正在新建小说，处在剧情骨架构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
+    "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与 "
+    "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
+    "context.plot_names 与 context.plot_templates 是用户选择的完整剧情模板；context.protagonist 是主角；"
+    "context.characters 是角色图鉴；context.factions 是关键势力；context.messages 是对已确认方向的对话；"
+    "context.adaptation_mode 是改编强度。请输出 CreationPlotSkeleton JSON。\n"
+    + PLOT_SKELETON_GUIDE
+    + "\n" + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE
+    + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE +
+    "summary 概括整条宏观剧情线，key_points 写 4—8 条；所有内容必须与 context.factions/context.characters 中的原创名称一致。",
+    CreationPlotSkeleton, (),
+)
+CREATION_PLOT_SKELETON_REWORK = WritingRole(
+    "新建小说·剧情骨架阶段返工",
+    "用户正在返工新建小说的宏观剧情骨架。context.plot_skeleton 是当前完整骨架；"
+    "context.rework_phase 是本次只允许重写的阶段（前期/中期/后期）；"
+    "context.rework_instruction 是用户的返工要求（可能为空）；"
+    "context 其余字段是作品基础、世界/剧情模板、人物、势力与已确认方向。"
+    "只重写 context.rework_phase 指定的阶段，其他阶段必须保持原有内容与顺序；"
+    "如果重写的是后期，ending 可以随最终决战调整；否则 ending 保持原样。"
+    "返回完整的 CreationPlotSkeleton JSON，仍遵守以下规则：\n"
+    + PLOT_SKELETON_GUIDE
+    + "\n" + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE
+    + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE,
+    CreationPlotSkeleton, (),
+)
+CREATION_PLOT_SKELETON_AUDIT = WritingRole(
+    "新建小说·剧情骨架阶段审查",
+    "你是新建小说的宏观剧情审查员。请审查 context.plot_skeleton（三阶段剧情骨架），"
+    "并对照 context.reference_templates（所选世界观/势力/角色/剧情模板）与作品基础，判断骨架是否能支撑一部长篇。"
+    "context.characters、context.factions、context.protagonist 是已确认的人物与势力，context.adaptation_mode 是改编强度。"
+    "检查维度：\n"
+    "1. phase_structure 阶段结构：前期/中期/后期是否完整，每阶段是否有小/大节点，阶段目标是否递进，"
+    "中期是否有反转或代价，后期是否有最终决战与收束；\n"
+    "2. node_content 节点内容：每个节点是否有明确目标、阻力、代价、关系变化、伏笔，summary 是否具体可写；\n"
+    "3. character_line 人物线：主角目标与成长是否有代价，关键角色/主角候选是否真正参与，关系变化是否有因果；\n"
+    "4. foreshadowing 伏笔线：伏笔是否在前中期埋设并在结尾回收，是否出现无铺垫的突然转折；\n"
+    "5. faction_antagonist 势力/反派线：关键势力是否推动冲突，最终反派或势力是否有前期/中期铺垫；\n"
+    "6. ending 结局：最终决战、战果/代价、新平衡是否完整，是否从最终决战直接跳到结束；\n"
+    "7. template_originality 模板原创性：是否只是把所选模板换名或复刻事件链；\n"
+    "8. world_fusion 世界观融合：辅助世界观是否超出 borrow_dimensions、引入第二套力量体系或规则冲突。\n"
+    "判定：只有出现明确问题时才报问题，宁可少报也不要误伤；severity=fix 用于阻断进入下一阶段的核心问题，"
+    "severity=advise 用于可改进项。每条 finding 写 category、severity、title、detail、phase"
+    "（前期/中期/后期/整体；全局问题写整体）、node_titles、suggestion。"
+    "没有问题时 findings 返回空数组，并在 summary 中说明通过情况。输出 CreationPlotSkeletonAudit JSON。",
+    CreationPlotSkeletonAudit, (),
+)
 
 CHAPTER_PROGRESS_RULES = (
     "正文完成后必须返回 character_updates 数组，为本章明确参与行动或发生状态变化的已建档人物同步正文进展档案。"
@@ -612,6 +678,8 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.factions 是角色生成阶段得到的"
     "全部关键势力；context.messages 是用户与助手的对话；"
     "context.start 与 context.end 是用户指定或修改过的开始/结束节点（可能为空）。"
+    "如果 context.plot_skeleton 非空，它是已经通过阶段验证的宏观剧情骨架：卷级大纲必须遵守其前期/中期/后期顺序、"
+    "每阶段关键节点、最终决战与结局，不得另起炉灶或跳过阶段；骨架与模板冲突时以骨架为准并保留骨架核心。"
     "请输出从主角开始到结束的完整大纲树（必须覆盖全部卷，不是只写第一卷）：start、end、volumes；"
     "volumes 数量必须等于 context.volume_count（context.ratio 的位数，如 343→3 卷、3223→4 卷），"
     "按比例分配篇幅并在卷标题写出卷次与占比。每卷 children 必须有 3—4 个按因果推进的节点。"

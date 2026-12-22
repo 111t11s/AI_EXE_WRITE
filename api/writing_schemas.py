@@ -1465,6 +1465,68 @@ class CreationOutlineAuditReceipt(Generated):
     outline_hash: str = ""
 
 
+class CreationPlotSkeletonNode(Generated):
+    """宏观三阶段剧情骨架中的一个节点。"""
+
+    id: str = Field(default="", max_length=80)
+    size: Literal["小", "大"] = "小"
+    title: str = Field(min_length=1, max_length=120)
+    summary: str = Field(min_length=1, max_length=1200)
+    goal: str = Field(min_length=2, max_length=800)
+    obstacle: str = Field(min_length=2, max_length=800)
+    cost: str = Field(min_length=2, max_length=800)
+    relationship_change: str = Field(min_length=2, max_length=800)
+    foreshadowing: str = Field(min_length=2, max_length=800)
+    characters: list[str] = Field(default_factory=list, max_length=20)
+    factions: list[str] = Field(default_factory=list, max_length=12)
+
+
+class CreationPlotSkeletonPhase(Generated):
+    phase: Literal["前期", "中期", "后期"]
+    goal: str = Field(min_length=2, max_length=1000)
+    nodes: list[CreationPlotSkeletonNode] = Field(min_length=2, max_length=8)
+
+
+class CreationPlotSkeletonEnding(Generated):
+    final_battle: str = Field(min_length=2, max_length=1000)
+    result: str = Field(min_length=2, max_length=1000)
+    foreshadowing_resolution: str = Field(min_length=2, max_length=1000)
+    new_balance: str = Field(min_length=2, max_length=1000)
+    hook: str = Field(default="", max_length=600)
+
+
+class CreationPlotSkeleton(Generated):
+    phases: list[CreationPlotSkeletonPhase] = Field(min_length=3, max_length=3)
+    ending: CreationPlotSkeletonEnding
+    summary: str = Field(default="", max_length=2500)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
+
+
+class CreationPlotSkeletonAuditFinding(Generated):
+    category: Literal["phase_structure", "node_content", "character_line", "foreshadowing",
+                      "faction_antagonist", "ending", "template_originality", "world_fusion"] = "phase_structure"
+    severity: Literal["fix", "advise"] = "advise"
+    title: str = Field(min_length=2, max_length=200)
+    detail: str = Field(min_length=2, max_length=1500)
+    phase: Literal["前期", "中期", "后期", "整体"] = "整体"
+    node_titles: list[str] = Field(default_factory=list, max_length=12)
+    suggestion: str = Field(default="", max_length=1000)
+
+
+class CreationPlotSkeletonAudit(Generated):
+    summary: str = Field(min_length=2, max_length=2000)
+    findings: list[CreationPlotSkeletonAuditFinding] = Field(default_factory=list, max_length=40)
+
+
+class CreationPlotSkeletonAuditReceipt(Generated):
+    verdict: Literal["pass", "needs_revision"]
+    summary: str
+    findings: list[CreationPlotSkeletonAuditFinding] = Field(default_factory=list, max_length=60)
+    limitations: list[str] = Field(default_factory=list, max_length=20)
+    skeleton_hash: str = ""
+    phase_verdicts: dict[str, Literal["pass", "needs_revision"]] = Field(default_factory=dict)
+
+
 CreationFlowNode.model_rebuild()
 
 

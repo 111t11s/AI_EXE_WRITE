@@ -10787,6 +10787,15 @@ async function openNewNovelWorkbench() {
   newNovelRoster = null;
   newNovelOutlineFlow = null;
   newNovelOutlineAudit = null;
+  newNovelPlotSkeleton = null;
+  newNovelPlotSkeletonAudit = null;
+  newNovelPlotSkeletonBusy = false;
+  newNovelPlotSkeletonError = '';
+  newNovelPlotSkeletonAuditBusy = false;
+  newNovelPlotSkeletonAuditError = '';
+  newNovelPlotSkeletonToken += 1;
+  newNovelPlotSkeletonAuditToken += 1;
+  newNovelStage4Tab = 'skeleton';
   newNovelProtagonistName = '';
   newNovelFlowStart = '';
   newNovelFlowEnd = '';
@@ -10833,7 +10842,7 @@ const NEW_NOVEL_STAGES = [
   [1, '作品基础', '名称、题材、文风与字数'],
   [2, '关键势力构造', '选择世界观与势力模板，生成并检查关键势力'],
   [3, '关键角色构造', '选择角色模板，在既定势力上生成角色并选主角'],
-  [4, '大纲构造', '选择完整剧情模板，生成从开始到结束的大纲'],
+  [4, '剧情骨架与大纲构造', '验证三阶段剧情骨架，再生成从开始到结束的分卷大纲'],
 ];
 
 // 新建小说作品基础的类型与文风：按题材分组，第一项保留原默认值。
@@ -11186,6 +11195,9 @@ function newNovelGoStage(next) {
   if (target > newNovelStage && newNovelStage > 1) {
     newNovelCompleted.add(newNovelStage);
   }
+  if (target === 4 && newNovelStage !== 4) {
+    newNovelStage4Tab = newNovelOutlineFlow && !newNovelPlotSkeleton ? 'outline' : 'skeleton';
+  }
   newNovelStage = target;
   render();
   scheduleNewNovelAutoSave();
@@ -11208,6 +11220,15 @@ let newNovelChatToken = 0;
 let newNovelRoster = null;
 let newNovelOutlineFlow = null;
 let newNovelOutlineAudit = null;
+let newNovelPlotSkeleton = null;
+let newNovelPlotSkeletonAudit = null;
+let newNovelPlotSkeletonBusy = false;
+let newNovelPlotSkeletonError = '';
+let newNovelPlotSkeletonToken = 0;
+let newNovelPlotSkeletonAuditBusy = false;
+let newNovelPlotSkeletonAuditError = '';
+let newNovelPlotSkeletonAuditToken = 0;
+let newNovelStage4Tab = 'skeleton';
 let newNovelProtagonistName = '';
 let newNovelFlowStart = '';
 let newNovelFlowEnd = '';
@@ -11226,6 +11247,35 @@ function clearNewNovelOutlineAudit() {
   newNovelOutlineAuditBusy = false;
   newNovelOutlineAuditError = '';
   newNovelOutlineAuditToken += 1;
+}
+
+function clearNewNovelPlotSkeletonAudit() {
+  newNovelPlotSkeletonAudit = null;
+  newNovelPlotSkeletonAuditBusy = false;
+  newNovelPlotSkeletonAuditError = '';
+  newNovelPlotSkeletonAuditToken += 1;
+}
+
+function clearNewNovelPlotSkeleton() {
+  newNovelPlotSkeleton = null;
+  clearNewNovelPlotSkeletonAudit();
+  newNovelPlotSkeletonBusy = false;
+  newNovelPlotSkeletonError = '';
+  newNovelPlotSkeletonToken += 1;
+  newNovelStage4Tab = 'skeleton';
+}
+
+function newNovelPlotSkeletonPassed() {
+  if (!newNovelPlotSkeleton || !newNovelPlotSkeletonAudit
+      || newNovelPlotSkeletonAudit.verdict !== 'pass') return false;
+  const verdicts = newNovelPlotSkeletonAudit.phase_verdicts || {};
+  return ['前期', '中期', '后期'].every(phase => verdicts[phase] !== 'needs_revision');
+}
+
+function newNovelSkeletonGateSatisfied() {
+  // 旧草稿可能只有 outline_flow；新流程必须先通过三阶段骨架验证。
+  return newNovelPlotSkeletonPassed()
+    || (!newNovelPlotSkeleton && Boolean(newNovelOutlineFlow));
 }
 
 const NEW_NOVEL_TEMPLATE_FIELDS = {
@@ -11376,6 +11426,7 @@ function newNovelWorkPayload(key) {
     factions: currentFactions,
     start: newNovelFlowStart,
     end: newNovelFlowEnd,
+    plot_skeleton: newNovelPlotSkeleton,
     ...(state.modelChoice ? {model: state.modelChoice} : {}),
   };
 }
@@ -11441,6 +11492,7 @@ function selectNewNovelProtagonist(name) {
   newNovelFlowEnd = '';
   newNovelCompleted.add(3);
   newNovelOutlineFlow = null;
+  clearNewNovelPlotSkeleton();
   clearNewNovelOutlineAudit();
   delete newNovelStageSummaries.world;
   newNovelCompleted.delete(4);
@@ -11456,6 +11508,7 @@ function clearNewNovelDependentStages() {
   newNovelRoster = null;
   newNovelProtagonistName = '';
   newNovelOutlineFlow = null;
+  clearNewNovelPlotSkeleton();
   clearNewNovelOutlineAudit();
   delete newNovelStageSummaries.character;
   delete newNovelStageSummaries.world;
@@ -11580,6 +11633,7 @@ async function refreshNewNovelCharacters() {
     if (newNovelProtagonistName) newNovelCompleted.add(3);
     newNovelChat.world = [];
     newNovelOutlineFlow = null;
+    clearNewNovelPlotSkeleton();
     clearNewNovelOutlineAudit();
     delete newNovelStageSummaries.world;
     newNovelCompleted.delete(4);
@@ -11605,6 +11659,11 @@ async function refreshNewNovelOutlineFlow() {
   }
   if (!newNovelOutlineTemplatesReady()) {
     newNovelOutlineError = '';
+    return;
+  }
+  if (!newNovelSkeletonGateSatisfied()) {
+    newNovelOutlineError = '请先完成并通过前期/中期/后期三阶段剧情骨架验证。';
+    render();
     return;
   }
   const requestToken = ++newNovelOutlineToken;
@@ -11671,6 +11730,291 @@ async function refreshNewNovelOutlineAudit() {
       scheduleNewNovelAutoSave();
     }
   }
+}
+
+function newNovelPlotSkeletonPhaseVerdict(phase) {
+  const audit = newNovelPlotSkeletonAudit;
+  if (!audit) return '';
+  const verdicts = audit.phase_verdicts || {};
+  if (verdicts[phase] === 'needs_revision' || verdicts[phase] === 'pass') return verdicts[phase];
+  return audit.verdict === 'pass' ? 'pass' : '';
+}
+
+function newNovelPlotSkeletonPhaseLabel(phase) {
+  const verdict = newNovelPlotSkeletonPhaseVerdict(phase);
+  return verdict === 'pass' ? '已通过'
+    : verdict === 'needs_revision' ? '需要返工'
+    : newNovelPlotSkeletonAuditBusy ? '审查中…' : '待验证';
+}
+
+function newNovelPlotSkeletonPhaseFindings(phase) {
+  return (newNovelPlotSkeletonAudit?.findings || []).filter(item => item.phase === phase);
+}
+
+async function refreshNewNovelPlotSkeleton() {
+  if (newNovelLoading) return;
+  if (!newNovelProtagonist() || !(newNovelRoster?.characters || []).length) {
+    newNovelPlotSkeletonError = '请先在关键角色构造阶段选择主角。';
+    render();
+    return;
+  }
+  if (!newNovelOutlineTemplatesReady()) {
+    newNovelPlotSkeletonError = '请先在阶段顶部选择至少 1 个完整剧情模板。';
+    render();
+    return;
+  }
+  const requestToken = ++newNovelPlotSkeletonToken;
+  newNovelPlotSkeletonBusy = true;
+  newNovelPlotSkeletonError = '';
+  newNovelPlotSkeletonAudit = null;
+  newNovelPlotSkeletonAuditBusy = false;
+  newNovelPlotSkeletonAuditError = '';
+  newNovelPlotSkeletonAuditToken += 1;
+  newNovelOutlineFlow = null;
+  clearNewNovelOutlineAudit();
+  delete newNovelStageSummaries.world;
+  newNovelCompleted.delete(4);
+  render();
+  try {
+    const messages = newNovelChat.world.length ? newNovelChat.world : [{
+      role: 'user',
+      content: '请根据已选世界观/完整剧情模板、主角、关键势力与角色图鉴，先输出前期/中期/后期三阶段宏观剧情骨架。',
+    }];
+    const data = await post('/novel-assistant/plot-skeleton', newNovelStagePayload('world', messages));
+    if (requestToken !== newNovelPlotSkeletonToken) return;
+    newNovelPlotSkeleton = data;
+    newNovelStageSummaries.world = {
+      summary: data.summary || '',
+      key_points: Array.isArray(data.key_points) ? data.key_points : [],
+    };
+  } catch (error) {
+    if (requestToken !== newNovelPlotSkeletonToken) return;
+    newNovelPlotSkeletonError = error.message;
+    notify(`剧情骨架生成失败：${error.message}`, 'error');
+  } finally {
+    if (requestToken === newNovelPlotSkeletonToken) {
+      newNovelPlotSkeletonBusy = false;
+      render();
+      scheduleNewNovelAutoSave();
+      if (newNovelPlotSkeleton) void refreshNewNovelPlotSkeletonAudit();
+    }
+  }
+}
+
+async function refreshNewNovelPlotSkeletonAudit() {
+  if (newNovelLoading || !newNovelPlotSkeleton) return;
+  const requestToken = ++newNovelPlotSkeletonAuditToken;
+  newNovelPlotSkeletonAuditBusy = true;
+  newNovelPlotSkeletonAuditError = '';
+  newNovelPlotSkeletonAudit = null;
+  newNovelCompleted.delete(4);
+  render();
+  try {
+    const payload = {
+      ...newNovelWorkPayload('world'),
+      plot_skeleton: newNovelPlotSkeleton,
+      reference_templates: newNovelOutlineReferenceTemplates(),
+    };
+    const data = await post('/novel-assistant/plot-skeleton/audit', payload);
+    if (requestToken !== newNovelPlotSkeletonAuditToken) return;
+    newNovelPlotSkeletonAudit = data;
+  } catch (error) {
+    if (requestToken !== newNovelPlotSkeletonAuditToken) return;
+    newNovelPlotSkeletonAudit = null;
+    newNovelPlotSkeletonAuditError = error.message;
+    notify(`剧情骨架阶段审查失败：${error.message}`, 'error');
+  } finally {
+    if (requestToken === newNovelPlotSkeletonAuditToken) {
+      newNovelPlotSkeletonAuditBusy = false;
+      render();
+      scheduleNewNovelAutoSave();
+    }
+  }
+}
+
+async function reworkNewNovelPlotSkeleton(phase, instruction = '') {
+  if (!newNovelPlotSkeleton) throw new Error('请先生成剧情骨架。');
+  const data = await post('/novel-assistant/plot-skeleton/rework', {
+    ...newNovelWorkPayload('world'),
+    plot_skeleton: newNovelPlotSkeleton,
+    phase,
+    instruction: String(instruction || '').trim(),
+  });
+  newNovelPlotSkeleton = data;
+  clearNewNovelPlotSkeletonAudit();
+  newNovelOutlineFlow = null;
+  clearNewNovelOutlineAudit();
+  delete newNovelStageSummaries.world;
+  newNovelCompleted.delete(4);
+  newNovelStage4Tab = 'skeleton';
+  return data;
+}
+
+function openNewNovelPlotSkeletonRework(phase) {
+  if (!newNovelPlotSkeleton || newNovelPlotSkeletonBusy) return;
+  openAction({
+    title: `返工${phase}剧情`,
+    description: `只重写「${phase}」阶段，已通过的其他阶段保持不动；保存后会重新审查整份骨架。`,
+    submit: '开始返工',
+    fields: [{name: 'instruction', label: '返工要求（可留空）', type: 'textarea', rows: 4, maxlength: 2000,
+      placeholder: '例如：把中期反转改为盟友背叛，但保留主角付出的代价和最终决战铺垫'}],
+    send: async data => {
+      await reworkNewNovelPlotSkeleton(phase, data.instruction);
+      return {phase};
+    },
+    success: receipt => {
+      render();
+      scheduleNewNovelAutoSave();
+      return `已重写${receipt?.phase || phase}阶段，正在重新审查剧情骨架。`;
+    },
+    after: () => { void refreshNewNovelPlotSkeletonAudit(); },
+  });
+}
+
+function openNewNovelPlotSkeletonNodeEditor(phaseIndex, nodeIndex) {
+  const phase = newNovelPlotSkeleton?.phases?.[phaseIndex];
+  const node = phase?.nodes?.[nodeIndex];
+  if (!node) return;
+  openAction({
+    title: `编辑${phase.phase}节点`,
+    description: '修改后会清除阶段验证，保存后重新审查整份剧情骨架。',
+    submit: '保存并重新验证',
+    wide: true,
+    fields: [
+      {name: 'title', label: '节点标题', type: 'text', value: node.title || '', required: true, maxlength: 120},
+      {name: 'summary', label: '剧情概要（80—220字）', type: 'textarea', value: node.summary || '', rows: 3, maxlength: 1200, required: true},
+      {name: 'goal', label: '主角目标', type: 'textarea', value: node.goal || '', rows: 2, maxlength: 800, required: true},
+      {name: 'obstacle', label: '阻力', type: 'textarea', value: node.obstacle || '', rows: 2, maxlength: 800, required: true},
+      {name: 'cost', label: '代价', type: 'textarea', value: node.cost || '', rows: 2, maxlength: 800, required: true},
+      {name: 'relationship_change', label: '关系变化', type: 'textarea', value: node.relationship_change || '', rows: 2, maxlength: 800, required: true},
+      {name: 'foreshadowing', label: '伏笔/回收', type: 'textarea', value: node.foreshadowing || '', rows: 2, maxlength: 800, required: true},
+    ],
+    send: async data => {
+      Object.assign(node, {
+        title: String(data.title || '').trim(),
+        summary: String(data.summary || '').trim(),
+        goal: String(data.goal || '').trim(),
+        obstacle: String(data.obstacle || '').trim(),
+        cost: String(data.cost || '').trim(),
+        relationship_change: String(data.relationship_change || '').trim(),
+        foreshadowing: String(data.foreshadowing || '').trim(),
+      });
+      clearNewNovelPlotSkeletonAudit();
+      newNovelOutlineFlow = null;
+      clearNewNovelOutlineAudit();
+      newNovelCompleted.delete(4);
+      return {phase: phase.phase};
+    },
+    success: receipt => {
+      render();
+      scheduleNewNovelAutoSave();
+      return `${receipt?.phase || phase.phase}节点已保存，正在重新审查剧情骨架。`;
+    },
+    after: () => { void refreshNewNovelPlotSkeletonAudit(); },
+  });
+}
+
+function newNovelPlotSkeletonFindingsCard(items) {
+  if (!items?.length) return null;
+  return element('div', {class: 'new-novel-skeleton-findings'},
+    ...items.map(item => element('div', {class: `report-issue audit-${item.severity}`},
+      element('div', {class: 'hero-meta'},
+        pill(item.severity === 'fix' ? '必须返工' : '建议', item.severity === 'fix'),
+        item.phase ? pill(item.phase) : null),
+      element('strong', {}, item.title || ''),
+      item.detail ? prose(item.detail) : null,
+      item.suggestion ? muted(`建议：${item.suggestion}`) : null)));
+}
+
+function newNovelPlotSkeletonBlock() {
+  if (newNovelLoading) return element('section', {class: 'new-novel-skeleton-panel'}, muted('正在读取模板…'));
+  if (!newNovelProtagonist() || !(newNovelRoster?.characters || []).length) {
+    return element('section', {class: 'new-novel-skeleton-panel'},
+      element('div', {class: 'new-novel-flow-head'}, element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, '剧情骨架（宏观三阶段）'), muted('主角确定后生成'))),
+      element('div', {class: 'new-novel-flow-empty'}, muted('先在关键角色构造阶段选择主角，再回来生成前期/中期/后期剧情骨架。')));
+  }
+  if (!newNovelOutlineTemplatesReady()) {
+    return element('section', {class: 'new-novel-skeleton-panel'},
+      element('div', {class: 'new-novel-flow-head'}, element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, '剧情骨架（宏观三阶段）'), muted('等待完整剧情模板'))),
+      element('div', {class: 'new-novel-flow-empty'}, muted('请先在阶段顶部选择至少 1 个完整剧情模板。')));
+  }
+  if (!newNovelPlotSkeleton && !newNovelPlotSkeletonBusy && !newNovelPlotSkeletonError
+      && !newNovelOutlineFlow && !newNovelLoading) {
+    queueMicrotask(() => {
+      if (!newNovelPlotSkeleton && !newNovelPlotSkeletonBusy && !newNovelPlotSkeletonError
+          && !newNovelOutlineFlow && !newNovelLoading && newNovelStage === 4 && newNovelStage4Tab === 'skeleton') {
+        void refreshNewNovelPlotSkeleton();
+      }
+    });
+  }
+  if (newNovelPlotSkeletonBusy) {
+    return element('section', {class: 'new-novel-skeleton-panel'},
+      element('div', {class: 'new-novel-flow-head'}, element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, '剧情骨架（宏观三阶段）'), muted('正在根据模板、角色与对话生成…'))),
+      element('div', {class: 'new-novel-flow-empty'}, muted('正在生成前期/中期/后期三阶段剧情骨架…')));
+  }
+  const skeleton = newNovelPlotSkeleton;
+  const audit = newNovelPlotSkeletonAudit;
+  const phases = skeleton?.phases || [];
+  const globalFindings = (audit?.findings || []).filter(item => item.phase === '整体');
+  const phaseSections = phases.map((phase, phaseIndex) => element('section', {
+    class: `new-novel-skeleton-phase${newNovelPlotSkeletonPhaseVerdict(phase.phase) === 'needs_revision' ? ' needs-revision' : ''}`,
+  },
+    element('div', {class: 'new-novel-skeleton-phase-head'},
+      element('span', {class: 'new-novel-skeleton-phase-name'}, phase.phase),
+      element('span', {class: 'new-novel-skeleton-phase-goal'}, phase.goal || ''),
+      element('span', {class: `pill${newNovelPlotSkeletonPhaseVerdict(phase.phase) === 'needs_revision' ? ' warm' : ''}`},
+        newNovelPlotSkeletonPhaseLabel(phase.phase)),
+      actions(button('返工本阶段', () => openNewNovelPlotSkeletonRework(phase.phase), 'secondary',
+        newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy))),
+    element('div', {class: 'new-novel-skeleton-nodes'},
+      ...(phase.nodes || []).map((node, nodeIndex) => element('button', {
+        type: 'button',
+        class: `new-novel-skeleton-node${node.size === '大' ? ' major' : ''}`,
+        click: () => openNewNovelPlotSkeletonNodeEditor(phaseIndex, nodeIndex),
+      },
+        element('div', {class: 'new-novel-skeleton-node-head'},
+          element('span', {class: `pill${node.size === '大' ? ' warm' : ''}`}, node.size === '大' ? '大篇幅' : '小篇幅'),
+          element('strong', {}, node.title || '未命名节点')),
+        node.summary ? element('p', {class: 'new-novel-skeleton-node-summary'}, node.summary) : null))),
+    newNovelPlotSkeletonFindingsCard(newNovelPlotSkeletonPhaseFindings(phase.phase))));
+  const ending = skeleton?.ending;
+  return element('section', {class: 'new-novel-skeleton-panel'},
+    element('div', {class: 'new-novel-flow-head'},
+      element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, skeleton ? '剧情骨架 · 前期 / 中期 / 后期' : '剧情骨架（宏观三阶段）'),
+        muted(skeleton
+          ? (audit ? (newNovelPlotSkeletonPassed() ? '三阶段验证通过，可进入分卷大纲' : '存在必须返工项，请按阶段处理')
+            : newNovelPlotSkeletonAuditBusy ? '正在审查阶段结构…' : '等待阶段审查')
+          : newNovelPlotSkeletonError ? `生成失败：${newNovelPlotSkeletonError}` : '等待生成')),
+      actions(
+        button(skeleton ? '重新生成' : '生成剧情骨架', () => void refreshNewNovelPlotSkeleton(),
+          skeleton ? 'secondary' : 'primary', newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy),
+        skeleton ? button(newNovelPlotSkeletonAuditBusy ? '审查中…' : '重新验证',
+          () => void refreshNewNovelPlotSkeletonAudit(), 'secondary',
+          newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy) : null)),
+    newNovelPlotSkeletonError ? muted(`剧情骨架生成失败：${newNovelPlotSkeletonError}`) : null,
+    newNovelPlotSkeletonAuditError ? muted(`阶段审查失败：${newNovelPlotSkeletonAuditError}`) : null,
+    !skeleton ? element('div', {class: 'new-novel-flow-empty'}, muted('等待生成宏观剧情骨架…')) : null,
+    ...phaseSections,
+    ending ? element('section', {class: 'new-novel-skeleton-ending'},
+      element('div', {class: 'new-novel-skeleton-phase-name'}, '结局收束'),
+      element('div', {class: 'new-novel-skeleton-ending-grid'},
+        element('div', {}, element('b', {}, '最终决战'), prose(ending.final_battle || '')),
+        element('div', {}, element('b', {}, '战果与代价'), prose(ending.result || '')),
+        element('div', {}, element('b', {}, '伏笔回收'), prose(ending.foreshadowing_resolution || '')),
+        element('div', {}, element('b', {}, '结局 / 新平衡'), prose(ending.new_balance || '')),
+        ending.hook ? element('div', {}, element('b', {}, '续作钩子'), prose(ending.hook)) : null)) : null,
+    audit ? element('div', {class: 'new-novel-skeleton-audit'},
+      element('div', {class: 'hero-meta'},
+        pill(audit.verdict === 'pass' ? '阶段审查通过' : '需要返工', audit.verdict !== 'pass'),
+        pill(`必须修正 ${(audit.findings || []).filter(item => item.severity === 'fix').length}`),
+        pill(`建议 ${(audit.findings || []).filter(item => item.severity === 'advise').length}`)),
+      audit.summary ? prose(audit.summary) : null,
+      ...(audit.limitations || []).map(text => muted(text))) : null,
+    newNovelPlotSkeletonFindingsCard(globalFindings));
 }
 
 function newNovelChatStageKey() {
@@ -11762,6 +12106,7 @@ function refreshNewNovelStageChatForTemplate(kind) {
     newNovelRosterError = '';
     newNovelRosterBusy = false;
     newNovelOutlineFlow = null;
+    clearNewNovelPlotSkeleton();
     clearNewNovelOutlineAudit();
     delete newNovelStageSummaries.world;
     newNovelCompleted.delete(3);
@@ -11781,13 +12126,14 @@ function refreshNewNovelStageChatForTemplate(kind) {
     newNovelChatDraft = '';
     newNovelOutlineToken += 1;
     newNovelOutlineFlow = null;
+    clearNewNovelPlotSkeleton();
     clearNewNovelOutlineAudit();
     newNovelOutlineError = '';
     newNovelOutlineBusy = false;
     newNovelCompleted.delete(4);
-    notify('完整剧情模板已更新，正在按新模板重新生成大纲流程图…', '', 3000);
+    notify('完整剧情模板已更新，正在按新模板重新生成剧情骨架…', '', 3000);
     render();
-    if (newNovelOutlineTemplatesReady()) void refreshNewNovelOutlineFlow();
+    if (newNovelOutlineTemplatesReady()) void refreshNewNovelPlotSkeleton();
   }
 }
 
@@ -12292,6 +12638,14 @@ function openNewNovelFlowEndsEditor() {
 function newNovelOutlineFlowBlock() {
   const protagonist = newNovelProtagonist();
   const hasRoster = Boolean(protagonist && (newNovelRoster?.characters || []).length);
+  if (newNovelPlotSkeleton && !newNovelPlotSkeletonPassed()) {
+    return element('section', {class: 'new-novel-flow-panel new-novel-outline-panel'},
+      element('div', {class: 'new-novel-flow-head'},
+        element('div', {class: 'new-novel-flow-heading'}, element('strong', {}, '完整大纲流程图'),
+          muted('等待剧情骨架三阶段验证通过'))),
+      element('div', {class: 'new-novel-flow-scroll new-novel-flow-empty'},
+        muted('请先在「剧情骨架」页签处理必须返工项，三阶段全部通过后再生成分卷大纲。')));
+  }
   if (!hasRoster) {
     return element('section', {class: 'new-novel-flow-panel new-novel-outline-panel'},
       element('div', {class: 'new-novel-flow-head'},
@@ -12309,9 +12663,11 @@ function newNovelOutlineFlowBlock() {
       muted(`${newNovelWorldTemplateReady() ? '' : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度；'}`
           + '请在阶段顶部选择至少 1 个完整剧情模板（可多选，最多 12 个）。')));
   }
-  if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelLoading && !newNovelOutlineError) {
+  if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelLoading && !newNovelOutlineError
+      && newNovelSkeletonGateSatisfied()) {
     queueMicrotask(() => {
-      if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelOutlineError) {
+      if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelOutlineError
+          && newNovelSkeletonGateSatisfied()) {
         void refreshNewNovelOutlineFlow();
       }
     });
@@ -12644,17 +13000,47 @@ function newNovelView() {
           !newNovelProtagonistTemplateSelected()
             ? muted('请先选择至少 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择。')
             : !newNovelRoster || newNovelRosterBusy ? muted('正在根据角色模板与关键势力生成角色。')
-            : !newNovelProtagonist() ? muted('只能从可作主角候选的模板产生的角色中选择主角，再进入大纲构造。') : null,
-          button('下一步：大纲构造', () => newNovelGoStage(4), 'primary',
+            : !newNovelProtagonist() ? muted('只能从可作主角候选的模板产生的角色中选择主角，再进入剧情骨架构造。') : null,
+          button('下一步：剧情骨架', () => newNovelGoStage(4), 'primary',
             !newNovelCharacterStageReady())));
     }
     if (newNovelStage === 4) {
       const worldName = newNovelWorldLabel();
-      return stack(
-        newNovelStageBar(4, '大纲构造', actions(
+      const skeletonGate = newNovelSkeletonGateSatisfied();
+      if (newNovelStage4Tab === 'outline' && !skeletonGate) newNovelStage4Tab = 'skeleton';
+      const activeTab = newNovelStage4Tab === 'outline' ? 'outline' : 'skeleton';
+      const tabs = element('div', {class: 'new-novel-stage4-tabs'},
+        button('剧情骨架', () => { newNovelStage4Tab = 'skeleton'; render(); },
+          activeTab === 'skeleton' ? 'primary' : 'secondary'),
+        button('分卷大纲', () => {
+          if (!newNovelSkeletonGateSatisfied()) {
+            notify('请先通过前期/中期/后期三阶段剧情骨架验证，再进入分卷大纲。', 'error');
+            return;
+          }
+          newNovelStage4Tab = 'outline';
+          render();
+        }, activeTab === 'outline' ? 'primary' : 'secondary', !skeletonGate));
+      const stageHead = stack(
+        newNovelStageBar(4, '剧情骨架与大纲构造', actions(
           element('span', {class: 'muted', title: '世界观模板在关键势力构造阶段选择'}, `世界观：${worldName}`),
           newNovelTemplateCompactPicker('plot', '完整剧情'))),
         newNovelSameSourceWarning(),
+        tabs);
+      if (activeTab === 'skeleton') {
+        return stack(
+          stageHead,
+          newNovelPlotSkeletonBlock(),
+          element('div', {class: 'new-novel-create-bar'},
+            actions(button('上一步', () => newNovelGoStage(3), 'secondary')),
+            muted(newNovelPlotSkeleton
+              ? (newNovelPlotSkeletonPassed() ? '三阶段验证通过，可进入分卷大纲。'
+                : '请先处理需要返工的阶段，全部通过后才能进入分卷大纲。')
+              : '生成剧情骨架后会自动审查前期/中期/后期。'),
+            button('进入分卷大纲', () => { newNovelStage4Tab = 'outline'; render(); }, 'primary',
+              !newNovelPlotSkeletonPassed() || newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy)));
+      }
+      return stack(
+        stageHead,
         element('div', {class: 'new-novel-two'},
           newNovelField('大纲策略', outlineMode),
           newNovelField('大纲补充要求', outlineNotes)),
@@ -12676,7 +13062,8 @@ function newNovelView() {
           button('创建并进入世界观向导', createNovelFromWorkbench, 'primary',
             !newNovelOutlineFlow || newNovelOutlineBusy || !newNovelOutlineTemplatesReady()
               || newNovelOutlineAuditBusy || !newNovelOutlineAudit
-              || newNovelOutlineAudit.verdict !== 'pass' || Boolean(newNovelOutlineAuditError))));
+              || newNovelOutlineAudit.verdict !== 'pass' || Boolean(newNovelOutlineAuditError)
+              || !newNovelSkeletonGateSatisfied())));
     }
     return stack();
   };
@@ -12741,6 +13128,10 @@ async function createNovelFromWorkbench() {
   if (!title) { notify('请填写作品名称。', 'error'); return; }
   if (!genre) { notify('请填写小说题材。', 'error'); return; }
   if (!styles) { notify('请填写文风。', 'error'); return; }
+  if (!newNovelSkeletonGateSatisfied()) {
+    notify('请先完成前期/中期/后期三阶段剧情骨架验证，再创建作品。', 'error');
+    return;
+  }
   if (!newNovelOutlineFlow || newNovelOutlineAuditBusy || !newNovelOutlineAudit
       || newNovelOutlineAudit.verdict !== 'pass' || newNovelOutlineAuditError) {
     notify('请先完成大纲结构原创性审查，解决必须修正项后再创建作品。', 'error');
@@ -12856,6 +13247,8 @@ function newNovelDraftPayload() {
     faction_roster: newNovelFactionRoster,
     faction_audit: newNovelFactionAudit,
     character_roster: newNovelRoster,
+    plot_skeleton: newNovelPlotSkeleton,
+    plot_skeleton_audit: newNovelPlotSkeletonAudit,
     outline_flow: newNovelOutlineFlow,
     outline_audit: newNovelOutlineAudit,
     world_borrow: Object.fromEntries(Object.entries(newNovelWorldBorrow)
@@ -12950,10 +13343,16 @@ function applyNewNovelDraftPayload(payload = {}) {
     summary: storedCharacterRoster.summary || '',
     key_points: Array.isArray(storedCharacterRoster.key_points) ? storedCharacterRoster.key_points : [],
   } : null;
+  newNovelPlotSkeleton = payload.plot_skeleton && Array.isArray(payload.plot_skeleton.phases)
+    ? payload.plot_skeleton : null;
+  newNovelPlotSkeletonAudit = payload.plot_skeleton_audit && Array.isArray(payload.plot_skeleton_audit.findings)
+    ? payload.plot_skeleton_audit : null;
   newNovelOutlineFlow = payload.outline_flow && Array.isArray(payload.outline_flow.volumes)
     ? payload.outline_flow : null;
   newNovelOutlineAudit = payload.outline_audit && Array.isArray(payload.outline_audit.findings)
     ? payload.outline_audit : null;
+  newNovelStage4Tab = newNovelPlotSkeleton ? 'skeleton'
+    : newNovelOutlineFlow ? 'outline' : 'skeleton';
   newNovelProtagonistName = newNovelRoster && typeof payload.protagonist_name === 'string'
     ? payload.protagonist_name : '';
   if (newNovelProtagonistName && !(newNovelRoster?.characters || []).some(item =>
@@ -12964,12 +13363,18 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelFlowEnd = typeof payload.outline_end === 'string' ? payload.outline_end : '';
   newNovelRosterBusy = false;
   newNovelOutlineBusy = false;
+  newNovelPlotSkeletonBusy = false;
+  newNovelPlotSkeletonAuditBusy = false;
+  newNovelPlotSkeletonError = '';
+  newNovelPlotSkeletonAuditError = '';
   newNovelRosterError = '';
   newNovelOutlineError = '';
   newNovelOutlineAuditBusy = false;
   newNovelOutlineAuditError = '';
   newNovelRosterToken += 1;
   newNovelOutlineToken += 1;
+  newNovelPlotSkeletonToken += 1;
+  newNovelPlotSkeletonAuditToken += 1;
   newNovelOutlineAuditToken += 1;
   newNovelFactionBusy = false;
   newNovelFactionAuditBusy = false;

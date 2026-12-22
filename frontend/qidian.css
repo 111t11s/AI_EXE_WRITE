@@ -552,3 +552,35 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .trash-select-all input{width:15px;height:15px;margin:0;accent-color:#d8261c}
 .trash-select{display:flex;align-items:center;gap:10px;min-width:0;flex:1;cursor:pointer}
 .trash-select>input{flex:none;width:15px;height:15px;margin:0;accent-color:#d8261c}
+
+/* 新建小说阶段4：剧情骨架 / 分卷大纲 */
+.new-novel-stage4-tabs{display:flex;gap:8px;flex:none;flex-wrap:wrap}
+.new-novel-stage4-tabs .button{min-height:30px;padding:4px 14px;font-size:.78rem}
+.new-novel-skeleton-panel{display:grid;gap:10px;min-width:0}
+.new-novel-skeleton-phase{display:grid;gap:8px;min-width:0;padding:9px 11px;border:1px solid #e7ddcc;border-radius:10px;background:#fffdf8}
+.new-novel-skeleton-phase.needs-revision{border-color:#d99b8e;background:#fffaf8}
+.new-novel-skeleton-phase-head{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}
+.new-novel-skeleton-phase-name{flex:none;color:#d8261c;font-size:.86rem;font-weight:750;padding-top:2px}
+.new-novel-skeleton-phase-goal{flex:1;min-width:120px;color:#5c5042;font-size:.72rem;line-height:1.5;padding-top:3px}
+.new-novel-skeleton-phase-head .actions{flex:none;margin-left:auto}
+.new-novel-skeleton-phase-head .button{min-height:26px;padding:3px 9px;font-size:.68rem}
+.new-novel-skeleton-nodes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.new-novel-skeleton-node{display:grid;gap:4px;min-width:0;padding:8px 10px;border:1px solid #e2d9c8;border-radius:8px;background:#fff;color:#333;text-align:left;box-shadow:none;transform:none}
+.new-novel-skeleton-node:hover:enabled,.new-novel-skeleton-node:focus-visible{border-color:#d8261c;background:#fff6f5;transform:none}
+.new-novel-skeleton-node.major{border-color:#e8c36a;background:#fffaf0}
+.new-novel-skeleton-node-head{display:flex;align-items:center;gap:5px;min-width:0}
+.new-novel-skeleton-node-head strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.8rem}
+.new-novel-skeleton-node-head .pill{flex:none;font-size:.6rem}
+.new-novel-skeleton-node-summary{margin:0;color:#6b6255;font-size:.68rem;line-height:1.45;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.new-novel-skeleton-ending{display:grid;gap:7px;padding:9px 11px;border:1px solid #d8c6a8;border-radius:10px;background:#fcf9f1}
+.new-novel-skeleton-ending-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 14px}
+.new-novel-skeleton-ending-grid b{display:block;color:#8a7d6b;font-size:.68rem;margin-bottom:2px}
+.new-novel-skeleton-ending-grid p{margin:0;font-size:.72rem;line-height:1.45}
+.new-novel-skeleton-audit{display:grid;gap:6px;padding:9px 11px;border:1px solid #e2d9c8;border-radius:10px;background:#fffdf8}
+.new-novel-skeleton-findings{display:grid;gap:6px}
+.new-novel-skeleton-findings .report-issue{padding:7px 0;border-top:1px solid #e7ddcc}
+.new-novel-skeleton-findings .report-issue:first-child{border-top:0;padding-top:0}
+@media(max-width:620px){
+  .new-novel-skeleton-nodes,.new-novel-skeleton-ending-grid{grid-template-columns:1fr}
+  .new-novel-skeleton-phase-head .actions{margin-left:0}
+}
