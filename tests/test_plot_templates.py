@@ -1,5 +1,8 @@
 """剧情模板库：分析、保存、列表与删除。"""
 
+import pytest
+from pydantic import ValidationError
+
 from agents import writing_agents as agents
 from api.writing_schemas import PlotTemplateDraft, PlotTemplateList, PlotTemplateNode
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -8,6 +11,10 @@ from test_character_generation import novel  # noqa: F401 - pytest fixture
 def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     template = PlotTemplateDraft(
         name="斗破苍穹", source="斗破苍穹", genre="玄幻",
+        plot_scope="阶段篇章", plot_functions=["团队组建", "公开立威", "赛事夺魁"],
+        applicable_stages=["前期", "中期"], conflict_scale="组织",
+        expected_words_min=300000, expected_words_max=500000,
+        expected_words_basis="按 9 个关键节点、宗门对抗与大赛三轮估算，约 100—160 章。",
         summary="少年被退婚后重新修炼，卷入宗门与魂殿的冲突。",
         initiation="纳兰嫣然退婚，萧炎立下三年之约。",
         progression="药老指导修炼，收异火，闯宗门与帝国。",
@@ -50,6 +57,13 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     assert item["faction_analysis"][0]["name"] == "云岚宗"
     assert item["cast_analysis"]["groups"][0]["role"] == "主角"
     assert item["usage_advice"].startswith("适合")
+    assert item["plot_scope"] == "阶段篇章"
+    assert item["plot_functions"] == ["团队组建", "公开立威", "赛事夺魁"]
+    assert item["applicable_stages"] == ["前期", "中期"]
+    assert item["conflict_scale"] == "组织"
+    assert item["expected_words_min"] == 300000
+    assert item["expected_words_max"] == 500000
+    assert item["expected_words_basis"].startswith("按 9 个关键节点")
 
     listed = novel["client"].get("/api/v1/plot-templates", headers=novel["headers"]["writer"])
     assert any(row["name"] == "斗破苍穹" for row in listed.json()["items"])
@@ -109,6 +123,14 @@ def _plot_template(name="斗破苍穹", source="模型来源"):
             PlotTemplateNode(phase="高潮", title="高", summary="高潮"),
             PlotTemplateNode(phase="结局", title="结", summary="结局"),
         ])
+
+
+def test_plot_template_expected_words_range():
+    data = _plot_template().model_dump()
+    data["expected_words_min"] = 500000
+    data["expected_words_max"] = 300000
+    with pytest.raises(ValidationError, match="expected_words_min"):
+        PlotTemplateDraft.model_validate(data)
 
 
 def test_plot_template_analysis_task_autosaves(novel, monkeypatch):

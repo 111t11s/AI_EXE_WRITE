@@ -5391,12 +5391,40 @@ let plotTemplateExpanded = '';
 let plotTemplateSelectedId = null;
 let plotTemplateDetailId = null;
 let plotTemplateSearch = '';
+let plotTemplateFilterScope = '';
+let plotTemplateFilterFunction = '';
+let plotTemplateFilterStage = '';
+let plotTemplateFilterWords = '';
 let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
 let plotTemplateSource = '';
 let plotTemplateSelected = 0;
 const plotTemplatePageSize = 6;
+const PLOT_SCOPE_OPTIONS = ['整书主线', '卷级主线', '阶段篇章', '支线副本'];
+const PLOT_FUNCTION_OPTIONS = ['开局建置', '团队组建', '势力经营', '试炼成长', '公开立威', '赛事夺魁',
+  '转折揭秘', '危机反噬', '高潮决战', '收束余波', '感情关系', '日常过渡'];
+const PLOT_STAGE_OPTIONS = ['开局', '前期', '中期', '后期', '通用', '卷级'];
+
+function plotTemplateWordCountText(item) {
+  const min = Number(item?.expected_words_min) || 0;
+  const max = Number(item?.expected_words_max) || 0;
+  if (!min && !max) return '未标注';
+  const wan = value => `${(value / 10000).toFixed(value % 10000 === 0 ? 0 : 1).replace(/\.0$/, '')} 万`;
+  if (min && max && min !== max) return `约 ${wan(min)}—${wan(max)}字`;
+  return `约 ${wan(max || min)}字`;
+}
+
+function plotTemplateWordCountBucket(item) {
+  const min = Number(item?.expected_words_min) || 0;
+  const max = Number(item?.expected_words_max) || 0;
+  if (!min && !max) return 'unknown';
+  const mid = min && max ? (min + max) / 2 : max || min;
+  if (mid < 200000) return 'lt20';
+  if (mid < 400000) return '20-40';
+  if (mid < 800000) return '40-80';
+  return '80plus';
+}
 
 function plotTemplateNodeView(node) {
   return element('div', {class: 'plot-node'},
@@ -5447,6 +5475,9 @@ function plotTemplateCard(item, index = 0, selectable = false) {
       item.genre ? pill(item.genre) : null)),
   element('p', {class: 'template-intro'}, item.summary || '暂无简介'),
   expanded ? stack(
+    muted(`剧情范围：${item.plot_scope || '未标注'}；剧情作用：${(item.plot_functions || []).join('、') || '未标注'}；适用范围：${(item.applicable_stages || []).join('、') || '未标注'}`),
+    muted(`冲突层级：${item.conflict_scale || '未标注'}；预计正文：${plotTemplateWordCountText(item)}`),
+    item.expected_words_basis ? muted(`字数估算依据：${item.expected_words_basis}`) : null,
     item.initiation ? muted(`发起：${item.initiation}`) : null,
     item.progression ? muted(`推进：${item.progression}`) : null,
     item.conflict_construction ? muted(`冲突构造：${item.conflict_construction}`) : null,
@@ -5480,7 +5511,10 @@ function plotKitCard(item) {
   element('p', {class: 'character-kit-summary'}, item.summary || '暂无简介'),
   element('div', {class: 'character-kit-tags'},
     item.genre ? element('span', {}, item.genre) : null,
-    ...(item.nodes || []).slice(0, 3).map(node => element('span', {}, node.phase || '节点'))));
+    item.plot_scope ? element('span', {}, item.plot_scope) : null,
+    ...(item.applicable_stages || []).slice(0, 2).map(stage => element('span', {}, stage)),
+    plotTemplateWordCountText(item) !== '未标注'
+      ? element('span', {}, plotTemplateWordCountText(item)) : null));
 }
 
 function plotKitDetail(item) {
@@ -5490,6 +5524,12 @@ function plotKitDetail(item) {
   const tone = {'完整剧情': 'sage', '开头模板': 'rose', '过渡模板': 'sky', '副本探索模板': 'sand'}[type] || 'plain';
   const main = [
     templateDetailSection('剧情概括', item.summary || '暂无简介', true),
+    templateDetailSection('剧情分类', [
+      `剧情范围：${item.plot_scope || '未标注'}`,
+      `剧情作用：${(item.plot_functions || []).join('、') || '未标注'}`,
+      `适用阶段：${(item.applicable_stages || []).join('、') || '未标注'}`,
+      `冲突层级：${item.conflict_scale || '未标注'}`,
+    ].join('；')),
     templateDetailSection('发起', item.initiation),
     templateDetailSection('推进', item.progression),
     templateDetailSection('冲突构造', item.conflict_construction),
@@ -5499,6 +5539,8 @@ function plotKitDetail(item) {
     templateDetailSection('出场势力', plotTemplateFactionList(item.faction_analysis)),
     templateDetailSection('出场人数', plotTemplateCastAnalysis(item.cast_analysis)),
     templateDetailSection('剧情使用建议', item.usage_advice),
+    templateDetailSection('预计正文字数', plotTemplateWordCountText(item)),
+    templateDetailSection('字数估算依据', item.expected_words_basis),
     templateDetailSection('结构分析', item.analysis, true),
     templateDetailSection('节点分布', nodes.length
       ? element('div', {class: 'plot-node-list'}, ...nodes.map(plotTemplateNodeView))
@@ -5509,12 +5551,18 @@ function plotKitDetail(item) {
       ['模板来源', item.source || '未注明'],
       ['模板类型', type],
       ['题材', item.genre || '未注明'],
+      ['剧情范围', item.plot_scope || '未标注'],
+      ['适用阶段', (item.applicable_stages || []).join('、') || '未标注'],
+      ['冲突层级', item.conflict_scale || '未标注'],
+      ['预计正文', plotTemplateWordCountText(item)],
       ['节点数量', `${nodes.length} 个`],
     ]),
   ];
   return templateDetailShell({
     tone, category: type, name: item.name, source: item.source,
     tags: [item.genre ? element('span', {}, item.genre) : null,
+      item.plot_scope ? element('span', {}, item.plot_scope) : null,
+      plotTemplateWordCountText(item) !== '未标注' ? element('span', {}, plotTemplateWordCountText(item)) : null,
       element('span', {}, `${nodes.length} 个节点`)],
     onBack: () => { plotTemplateDetailId = null; render(); },
     buttons: [button('删除', () => deletePlotTemplate(item.id), 'danger')],
@@ -5524,9 +5572,10 @@ function plotKitDetail(item) {
 
 function plotTemplateStats() {
   const nodeCount = plotTemplateSaved.reduce((total, item) => total + (item.nodes || []).length, 0);
+  const wordCount = plotTemplateSaved.filter(item => item.expected_words_min || item.expected_words_max).length;
   return element('div', {class: 'character-kit-stats'},
     element('div', {}, element('strong', {}, String(plotTemplateSaved.length).padStart(2, '0')), element('span', {}, '全部模板')),
-    element('div', {}, element('strong', {}, String(plotTemplateSaved.length).padStart(2, '0')), element('span', {}, '完整剧情')),
+    element('div', {}, element('strong', {}, String(wordCount).padStart(2, '0')), element('span', {}, '含预计字数')),
     element('div', {}, element('strong', {}, String(nodeCount).padStart(2, '0')), element('span', {}, '关键节点')));
 }
 
@@ -5550,6 +5599,13 @@ function plotTemplateSavedPanel() {
   const searchText = plotTemplateSearch.trim().toLowerCase();
   const filtered = plotTemplateSaved.filter(item => {
     if ((item.template_type || '完整剧情') !== '完整剧情') return false;
+    if (plotTemplateFilterScope && item.plot_scope !== plotTemplateFilterScope) return false;
+    if (plotTemplateFilterFunction
+        && !(item.plot_functions || []).includes(plotTemplateFilterFunction)) return false;
+    if (plotTemplateFilterStage
+        && !(item.applicable_stages || []).includes(plotTemplateFilterStage)) return false;
+    if (plotTemplateFilterWords
+        && plotTemplateWordCountBucket(item) !== plotTemplateFilterWords) return false;
     return !searchText || [item.name, item.source, item.summary, item.genre]
       .some(value => String(value || '').toLowerCase().includes(searchText));
   });
@@ -5563,6 +5619,29 @@ function plotTemplateSavedPanel() {
   const search = element('input', {class: 'character-kit-search', maxlength: 100,
     value: plotTemplateSearch, placeholder: '搜索剧情、来源或节点'});
   search.addEventListener('change', () => { plotTemplateSearch = search.value; plotTemplatePage = 1; render(); });
+  const filterSelect = (label, value, options, setter) => {
+    const select = element('select', {class: 'plot-filter-select', 'aria-label': label},
+      element('option', {value: ''}, `全部${label}`),
+      ...options.map(option => element('option', {value: option, selected: value === option}, option)));
+    select.addEventListener('change', () => { setter(select.value); plotTemplatePage = 1; render(); });
+    return select;
+  };
+  const scopeSelect = filterSelect('范围', plotTemplateFilterScope, PLOT_SCOPE_OPTIONS,
+    value => { plotTemplateFilterScope = value; });
+  const functionSelect = filterSelect('作用', plotTemplateFilterFunction, PLOT_FUNCTION_OPTIONS,
+    value => { plotTemplateFilterFunction = value; });
+  const stageSelect = filterSelect('阶段', plotTemplateFilterStage, PLOT_STAGE_OPTIONS,
+    value => { plotTemplateFilterStage = value; });
+  const wordSelect = element('select', {class: 'plot-filter-select', 'aria-label': '字数'},
+    element('option', {value: ''}, '全部字数'),
+    ...[['lt20', '20 万以下'], ['20-40', '20—40 万'], ['40-80', '40—80 万'],
+      ['80plus', '80 万以上'], ['unknown', '未标注']].map(([value, label]) =>
+      element('option', {value, selected: plotTemplateFilterWords === value}, label)));
+  wordSelect.addEventListener('change', () => {
+    plotTemplateFilterWords = wordSelect.value;
+    plotTemplatePage = 1;
+    render();
+  });
   const head = element('div', {class: 'character-kit-head'},
     element('div', {class: 'character-kit-head-top'},
       element('div', {}, element('h2', {}, '剧情模板库'), muted(`已保存 ${plotTemplateSaved.length} 条`)),
@@ -5570,7 +5649,8 @@ function plotTemplateSavedPanel() {
         button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary'),
         button('批量删除', () => openTemplateBatchDeleteDialog('plot'), 'secondary',
           !plotTemplateSaved.length))),
-    element('div', {class: 'character-kit-search-row'}, search));
+    element('div', {class: 'character-kit-search-row plot-filter-row'},
+      search, scopeSelect, functionSelect, stageSelect, wordSelect));
 
   return element('section', {class: 'panel character-kit'}, head,
     rows.length ? element('div', {class: 'character-kit-grid plot-kit-grid'}, ...rows.map(plotKitCard))
@@ -5611,7 +5691,7 @@ function plotTemplateCreateView() {
           () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
           button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary')))),
       panel('分析说明', stack(
-        muted('完成后自动保存 1 个完整剧情模板：发起、推进、冲突构造、伏笔构造、剧情关联（承上启下）、结局、出场势力、出场人数、剧情使用建议与关键节点。'),
+        muted('完成后自动保存 1 个完整剧情模板：剧情分类、预计正文字数、发起、推进、冲突构造、伏笔构造、剧情关联、结局、出场势力、出场人数、剧情使用建议与关键节点。'),
         muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源；后三列可留空。'))))));
 }
 
@@ -11342,6 +11422,8 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
     'archetype', 'summary', 'motivation', 'conflict'],
   plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression',
     'conflict_construction', 'foreshadowing', 'connections', 'ending',
+    'plot_scope', 'plot_functions', 'applicable_stages', 'conflict_scale',
+    'expected_words_min', 'expected_words_max', 'expected_words_basis',
     'faction_analysis', 'cast_analysis', 'usage_advice', 'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
     'territory', 'conflict', 'alignment', 'behavior'],

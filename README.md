@@ -681,3 +681,8 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 剧情模板分析提示词、AI 模板上下文（大纲/章节规划）、新建小说剧情模板快照和模板详情全部接入这些字段。
 - 版本串 `plot-layout-fields-20261223`。
 
+剧情模板新增分类与预计正文字数：
+- `template_type` 继续表示内容完整性（库内仍只保留「完整剧情」）；新增 `plot_scope`、`plot_functions`、`applicable_stages`、`conflict_scale` 作为可筛选分类。
+- 新增 `expected_words_min`/`expected_words_max`（正文中文字数区间）与 `expected_words_basis`（估算依据）；模板库显示“约 X—Y 万字”，并支持按范围/作用/阶段/字数筛选。
+- 分析提示词、AI 模板上下文与新建小说剧情模板快照已接入这些字段；旧模板重新分析后补齐。版本串 `plot-classification-20261223`。
+

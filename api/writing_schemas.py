@@ -1681,6 +1681,15 @@ class PlotTemplateDraft(Generated):
     template_type: Literal["完整剧情", "开头模板", "过渡模板", "副本探索模板"] = "完整剧情"
     source: str = Field(default="", max_length=200)
     genre: str = Field(default="", max_length=40)
+    plot_scope: Literal["整书主线", "卷级主线", "阶段篇章", "支线副本", ""] = ""
+    plot_functions: list[Literal["开局建置", "团队组建", "势力经营", "试炼成长", "公开立威",
+                                 "赛事夺魁", "转折揭秘", "危机反噬", "高潮决战", "收束余波",
+                                 "感情关系", "日常过渡"]] = Field(default_factory=list, max_length=8)
+    applicable_stages: list[Literal["开局", "前期", "中期", "后期", "通用", "卷级"]] = Field(default_factory=list, max_length=4)
+    conflict_scale: Literal["个人", "组织", "体制", "世界", "规则", ""] = ""
+    expected_words_min: int = Field(default=0, ge=0, le=50_000_000)
+    expected_words_max: int = Field(default=0, ge=0, le=50_000_000)
+    expected_words_basis: str = Field(default="", max_length=1200)
     summary: str = Field(min_length=1, max_length=1000)
     initiation: str = Field(min_length=1, max_length=1200)
     progression: str = Field(min_length=1, max_length=1800)
@@ -1693,6 +1702,13 @@ class PlotTemplateDraft(Generated):
     usage_advice: str = Field(default="", max_length=2000)
     analysis: str = Field(default="", max_length=2000)
     nodes: list[PlotTemplateNode] = Field(min_length=4, max_length=12)
+
+    @model_validator(mode="after")
+    def _validate_expected_words(self):
+        if self.expected_words_min and self.expected_words_max \
+                and self.expected_words_min > self.expected_words_max:
+            raise ValueError("expected_words_min 不能大于 expected_words_max")
+        return self
 
 
 class PlotTemplateList(Generated):

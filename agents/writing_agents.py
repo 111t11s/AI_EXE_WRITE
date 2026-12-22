@@ -131,7 +131,8 @@ CREATION_PLOT_SKELETON = WritingRole(
     "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
     "context.plot_names 与 context.plot_templates 是用户选择的多个完整剧情模板（至少一个；"
     "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；context.protagonist 是主角；"
-    "每个剧情模板的 initiation/progression/ending/conflict_construction/foreshadowing/connections/"
+    "每个剧情模板的 plot_scope/plot_functions/applicable_stages/conflict_scale/预计正文字数/"
+    "initiation/progression/ending/conflict_construction/foreshadowing/connections/"
     "faction_analysis/cast_analysis/usage_advice 是结构分析："
     "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔构造，用 conflict_construction 理解冲突如何升级，"
     "用 faction_analysis/cast_analysis/usage_advice 理解出场势力、出场人数与剧情使用建议，用这些分析决定骨架节点的布局与剧情作用；"
@@ -315,6 +316,14 @@ PLOT_TEMPLATE_ANALYST = WritingRole(
     "function（这一组在剧情中的作用）、plot_use（使用时如何分配戏份与阶段）；不要强行统计无名路人；"
     "usage_advice 写 3—5 条剧情使用建议：适用前期/中期/后期、最适合借用的功能位、与其他模板组合时适合承担的剧情作用、"
     "需要改写或避免照搬的部分；"
+    "plot_scope 只能是“整书主线、卷级主线、阶段篇章、支线副本”之一；"
+    "plot_functions 从“开局建置、团队组建、势力经营、试炼成长、公开立威、赛事夺魁、转折揭秘、"
+    "危机反噬、高潮决战、收束余波、感情关系、日常过渡”中多选，最多 5 个；"
+    "applicable_stages 从“开局、前期、中期、后期、通用、卷级”中多选；"
+    "conflict_scale 只能是“个人、组织、体制、世界、规则”之一；"
+    "expected_words_min / expected_words_max 预估完成本剧情核心弧线所需正文字数区间（整数，单位为字，不是万），"
+    "必须根据节点数量、大小节点、场景密度、势力人数复杂度和使用建议占比估算，并保证 min ≤ max；"
+    "expected_words_basis 用 1—3 句说明字数估算依据与不确定性，不要给出虚假的精确值；"
     "analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化，并说明伏笔构造、冲突构造与承上启下如何服务整体布局）。"
     "nodes 生成 4—12 个按时间顺序排列的关键节点，phase 只能是「发起、推进、转折、高潮、结局」，"
     "每个节点写 title、summary 和 character_motives（该节点中主要角色想要什么、为什么行动、付出什么代价）。"
@@ -698,7 +707,8 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "context.selected_templates 是唯一一个主世界观模板；context.auxiliary_world_templates 是最多两个可选辅助融合参考，"
     "只在 borrow_dimensions 限定的维度提供要素；context.plot_names 与 context.plot_templates 是"
     "用户选择的多个完整剧情模板；context.protagonist 是用户选中的主角；"
-    "每个剧情模板的 initiation/progression/ending/conflict_construction/foreshadowing/connections/"
+    "每个剧情模板的 plot_scope/plot_functions/applicable_stages/conflict_scale/预计正文字数/"
+    "initiation/progression/ending/conflict_construction/foreshadowing/connections/"
     "faction_analysis/cast_analysis/usage_advice 是结构分析："
     "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔构造，用 conflict_construction 理解冲突如何升级，"
     "用 faction_analysis/cast_analysis/usage_advice 理解出场势力、出场人数与剧情使用建议，用这些分析安排卷级布局与剧情作用；"
@@ -1530,6 +1540,12 @@ def creation_template_prompt(context: dict) -> str:
                      f"；动机：{str(item.get('motivation') or '')[:200]}；"
                      f"弧线：{str(item.get('arc') or '')[:300]}")
     for item in plots[:8]:
+        function_text = "、".join(str(value) for value in (item.get("plot_functions") or []) if str(value).strip())
+        stage_text = "、".join(str(value) for value in (item.get("applicable_stages") or []) if str(value).strip())
+        word_min = int(item.get("expected_words_min") or 0)
+        word_max = int(item.get("expected_words_max") or 0)
+        expected_words = (f"{word_min}—{word_max} 字" if word_min and word_max
+                          else f"约 {word_max or word_min} 字" if (word_min or word_max) else "未标注")
         factions = []
         for faction in (item.get("faction_analysis") or [])[:12]:
             if not isinstance(faction, dict):
@@ -1557,6 +1573,12 @@ def creation_template_prompt(context: dict) -> str:
             cast_groups.append("（" + "；".join(bits) + "）")
         lines.append(f"- 剧情模板：{item.get('template_type') or '完整剧情'} / {item.get('name')}："
                      f"{str(item.get('summary') or '')[:300]}；"
+                     f"剧情范围：{str(item.get('plot_scope') or '未标注')}；"
+                     f"剧情作用：{function_text or '未标注'}；"
+                     f"适用阶段：{stage_text or '未标注'}；"
+                     f"冲突层级：{str(item.get('conflict_scale') or '未标注')}；"
+                     f"预计正文：{expected_words}；"
+                     f"字数估算依据：{str(item.get('expected_words_basis') or '未标注')[:300]}；"
                      f"发起：{str(item.get('initiation') or '')[:400]}；"
                      f"推进：{str(item.get('progression') or '')[:600]}；"
                      f"结局：{str(item.get('ending') or '')[:400]}；"

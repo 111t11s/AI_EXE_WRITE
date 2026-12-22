@@ -588,6 +588,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .plot-layout-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .plot-layout-head strong,.plot-layout-head .pill{font-size:.72rem}
 .plot-layout-item .muted{margin:0;font-size:.7rem;line-height:1.45}
+.plot-filter-row{flex-wrap:wrap;gap:7px}
+.plot-filter-select{min-width:112px;height:30px;padding:2px 8px;border:1px solid var(--line-strong);border-radius:8px;background:#fffefb;color:var(--ink);font-size:.72rem}
+.plot-filter-select:focus-visible{border-color:var(--accent);outline:none;box-shadow:0 0 0 3px #3d5a7318}
 @media(max-width:620px){
   .new-novel-skeleton-nodes,.new-novel-skeleton-ending-grid{grid-template-columns:1fr}
   .new-novel-skeleton-phase-head .actions{margin-left:0}
