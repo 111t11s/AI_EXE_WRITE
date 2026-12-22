@@ -5407,6 +5407,33 @@ function plotTemplateNodeView(node) {
     node.character_motives ? muted(`角色动机：${node.character_motives}`) : null);
 }
 
+function plotTemplateFactionList(factions) {
+  const items = Array.isArray(factions) ? factions : [];
+  if (!items.length) return null;
+  return element('div', {class: 'plot-layout-list'},
+    ...items.map(faction => element('div', {class: 'plot-layout-item'},
+      element('div', {class: 'plot-layout-head'},
+        element('strong', {}, faction.name || '未命名势力'),
+        faction.role ? pill(faction.role) : null),
+      faction.goal ? muted(`目标：${faction.goal}`) : null,
+      faction.function ? muted(`剧情作用：${faction.function}`) : null,
+      faction.plot_use ? muted(`使用建议：${faction.plot_use}`) : null)));
+}
+
+function plotTemplateCastAnalysis(cast) {
+  if (!cast || typeof cast !== 'object') return null;
+  const groups = Array.isArray(cast.groups) ? cast.groups : [];
+  if (!cast.summary && !groups.length) return null;
+  return element('div', {class: 'plot-layout-list'},
+    cast.summary ? muted(`人数概况：${cast.summary}`) : null,
+    ...groups.map(group => element('div', {class: 'plot-layout-item'},
+      element('div', {class: 'plot-layout-head'},
+        group.role ? pill(group.role) : null,
+        element('strong', {}, `${group.count || '若干'}人`)),
+      group.function ? muted(`剧情作用：${group.function}`) : null,
+      group.plot_use ? muted(`使用建议：${group.plot_use}`) : null)));
+}
+
 function plotTemplateCard(item, index = 0, selectable = false) {
   const key = selectable ? `plot-result-${index}` : `plot-${item.id}`;
   const expanded = plotTemplateExpanded === key;
@@ -5422,16 +5449,22 @@ function plotTemplateCard(item, index = 0, selectable = false) {
   expanded ? stack(
     item.initiation ? muted(`发起：${item.initiation}`) : null,
     item.progression ? muted(`推进：${item.progression}`) : null,
-    item.ending ? muted(`结局：${item.ending}`) : null,
-    item.foreshadowing ? muted(`伏笔揭示：${item.foreshadowing}`) : null,
+    item.conflict_construction ? muted(`冲突构造：${item.conflict_construction}`) : null,
+    item.foreshadowing ? muted(`伏笔构造：${item.foreshadowing}`) : null,
     item.connections ? muted(`剧情关联（承上启下）：${item.connections}`) : null,
+    item.ending ? muted(`结局：${item.ending}`) : null,
+    item.faction_analysis?.length ? element('div', {class: 'plot-layout-block'},
+      element('div', {class: 'plot-layout-title'}, '出场势力'), plotTemplateFactionList(item.faction_analysis)) : null,
+    item.cast_analysis ? element('div', {class: 'plot-layout-block'},
+      element('div', {class: 'plot-layout-title'}, '出场人数'), plotTemplateCastAnalysis(item.cast_analysis)) : null,
+    item.usage_advice ? muted(`剧情使用建议：${item.usage_advice}`) : null,
     item.analysis ? element('details', {class: 'template-analysis', open: true, click: event => event.stopPropagation()},
       element('summary', {}, '结构分析'), prose(item.analysis)) : null,
     element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
     item.id ? element('footer', {class: 'character-template-foot'},
       element('button', {type: 'button', class: 'button danger',
         click: event => { event.stopPropagation(); void deletePlotTemplate(item.id); }}, '删除')) : null)
-    : muted('点击卡片查看发起、推进、结局、伏笔揭示、剧情关联和节点分布'));
+    : muted('点击卡片查看发起、推进、冲突构造、伏笔构造、剧情关联、结局、出场势力、出场人数和节点分布'));
 }
 
 function plotKitCard(item) {
@@ -5459,9 +5492,13 @@ function plotKitDetail(item) {
     templateDetailSection('剧情概括', item.summary || '暂无简介', true),
     templateDetailSection('发起', item.initiation),
     templateDetailSection('推进', item.progression),
-    templateDetailSection('结局', item.ending),
-    templateDetailSection('伏笔揭示', item.foreshadowing),
+    templateDetailSection('冲突构造', item.conflict_construction),
+    templateDetailSection('伏笔构造', item.foreshadowing),
     templateDetailSection('剧情关联（承上启下）', item.connections),
+    templateDetailSection('结局', item.ending),
+    templateDetailSection('出场势力', plotTemplateFactionList(item.faction_analysis)),
+    templateDetailSection('出场人数', plotTemplateCastAnalysis(item.cast_analysis)),
+    templateDetailSection('剧情使用建议', item.usage_advice),
     templateDetailSection('结构分析', item.analysis, true),
     templateDetailSection('节点分布', nodes.length
       ? element('div', {class: 'plot-node-list'}, ...nodes.map(plotTemplateNodeView))
@@ -5574,7 +5611,7 @@ function plotTemplateCreateView() {
           () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
           button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary')))),
       panel('分析说明', stack(
-        muted('完成后自动保存 1 个完整剧情模板：发起、推进、伏笔揭示、剧情关联（承上启下）、结局与关键节点。'),
+        muted('完成后自动保存 1 个完整剧情模板：发起、推进、冲突构造、伏笔构造、剧情关联（承上启下）、结局、出场势力、出场人数、剧情使用建议与关键节点。'),
         muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源；后三列可留空。'))))));
 }
 
@@ -11303,8 +11340,9 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
     'failure_consequences', 'countermeasures', 'summary', 'analysis'],
   character: ['name', 'source', 'genre', 'category', 'role_position', 'role_functions', 'lead_candidate',
     'archetype', 'summary', 'motivation', 'conflict'],
-  plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression', 'ending',
-    'foreshadowing', 'connections', 'analysis'],
+  plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression',
+    'conflict_construction', 'foreshadowing', 'connections', 'ending',
+    'faction_analysis', 'cast_analysis', 'usage_advice', 'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
     'territory', 'conflict', 'alignment', 'behavior'],
 };
@@ -11318,12 +11356,27 @@ function newNovelSelectedTemplateSnapshots(key) {
 
 function newNovelTemplateSnapshot(kind, item) {
   const fields = NEW_NOVEL_TEMPLATE_FIELDS[kind] || ['name', 'summary'];
-  const maxLength = kind === 'character' ? 220 : kind === 'faction' ? 300 : 800;
+  const maxLength = kind === 'character' ? 220 : kind === 'faction' ? 300 : kind === 'plot' ? 1200 : 800;
   const snapshot = {};
   for (const field of fields) {
     const value = item[field];
-    if (Array.isArray(value)) snapshot[field] = value.join('、').slice(0, maxLength);
-    else if (value) snapshot[field] = String(value).slice(0, maxLength);
+    if (Array.isArray(value)) {
+      const text = value.map(entry => entry && typeof entry === 'object'
+        ? [entry.name, entry.role, entry.goal, entry.function, entry.plot_use].filter(Boolean).join('／')
+        : String(entry)).filter(Boolean).join('；');
+      if (text) snapshot[field] = text.slice(0, maxLength);
+    } else if (value && typeof value === 'object') {
+      const groups = Array.isArray(value.groups) ? value.groups : [];
+      const text = [
+        value.summary || '',
+        ...groups.map(group => [group.role, group.count ? `${group.count}人` : '',
+          group.function ? `作用：${group.function}` : '',
+          group.plot_use ? `使用：${group.plot_use}` : ''].filter(Boolean).join('，')),
+      ].filter(Boolean).join('；');
+      if (text) snapshot[field] = text.slice(0, maxLength);
+    } else if (value) {
+      snapshot[field] = String(value).slice(0, maxLength);
+    }
   }
   return snapshot;
 }

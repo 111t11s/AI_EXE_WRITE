@@ -14,6 +14,13 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
         ending="击败魂殿，成为炎帝。",
         foreshadowing="药老残魂、三年之约与异火收集在前期埋设，魂殿决战时集中揭示。",
         connections="退婚把个人冲突接入宗门与魂殿；三年之约为中期升级提供目标；结局为续作留下更高层空间。",
+        conflict_construction="个人退婚冲突升级为宗门对抗，最终扩大到魂殿与大陆存亡。",
+        faction_analysis=[{"name": "云岚宗", "role": "敌对", "goal": "压制萧家",
+                           "function": "承担中期宗门压迫", "plot_use": "作为三年之约和宗门对抗的对手"}],
+        cast_analysis={"summary": "主角 1 人，核心角色 2 人，阶段配角若干",
+                       "groups": [{"role": "主角", "count": "1", "function": "承担成长线",
+                                   "plot_use": "贯穿三阶段"}]},
+        usage_advice="适合放在前期建立退婚冲突，中期承接宗门对抗；不要照搬异火收集顺序。",
         analysis="冲突从个人尊严升级到大陆存亡，代价从名声变成生死。",
         nodes=[
             PlotTemplateNode(phase="发起", title="退婚", summary="纳兰嫣然上门退婚。", character_motives="萧炎要保住尊严。"),
@@ -39,6 +46,10 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     assert item["nodes"][-1]["phase"] == "结局"
     assert item["foreshadowing"].startswith("药老残魂")
     assert item["connections"].startswith("退婚")
+    assert item["conflict_construction"].startswith("个人退婚")
+    assert item["faction_analysis"][0]["name"] == "云岚宗"
+    assert item["cast_analysis"]["groups"][0]["role"] == "主角"
+    assert item["usage_advice"].startswith("适合")
 
     listed = novel["client"].get("/api/v1/plot-templates", headers=novel["headers"]["writer"])
     assert any(row["name"] == "斗破苍穹" for row in listed.json()["items"])

@@ -131,6 +131,7 @@ Primary keys, foreign keys, ordering/version fields, status values, timestamps, 
 - migrate_creation_stage_constructs.py: adds app_creation_plan.stage_constructs for new-novel five-stage constructs and settings; deployment/creation-stage-constructs.sql is the schema-admin migration.
 - novel_creation_drafts.py / migrate_novel_creation_drafts.py: account-scoped new-novel five-stage drafts stored in app_novel_creation_draft; deployment/novel-creation-drafts.sql is the schema-admin migration.
 - migrate_character_template_shared.py: adds app_character_template.is_shared for account-wide template sharing; deployment/character-template-shared.sql is the schema-admin migration.
+- migrate_plot_template_layout.py: adds app_plot_template.conflict_construction, faction_analysis, cast_analysis and usage_advice for plot-layout analysis; deployment/plot-template-layout.sql is the schema-admin migration.
 - migrate_plot_template_analysis.py: adds app_plot_template.foreshadowing and connections for plot-layout analysis; deployment/plot-template-analysis.sql is the schema-admin migration.
 - migrate_character_template_analysis.py: adds app_character_template.analysis for visible analysis notes; deployment/character-template-analysis.sql is the schema-admin migration.
 - migrate_character_template_category.py: adds app_character_template.category for card filters; deployment/character-template-category.sql is the schema-admin migration.

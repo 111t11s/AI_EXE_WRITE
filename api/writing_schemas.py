@@ -1656,6 +1656,26 @@ class PlotTemplateNode(Generated):
     character_motives: str = Field(default="", max_length=600)
 
 
+class PlotTemplateFaction(Generated):
+    name: str = Field(min_length=1, max_length=160)
+    role: str = Field(default="", max_length=80)
+    goal: str = Field(default="", max_length=300)
+    function: str = Field(default="", max_length=400)
+    plot_use: str = Field(default="", max_length=400)
+
+
+class PlotTemplateCastGroup(Generated):
+    role: Literal["主角", "核心角色", "配角", "背景群像"] = "主角"
+    count: str = Field(default="", max_length=40)
+    function: str = Field(default="", max_length=400)
+    plot_use: str = Field(default="", max_length=400)
+
+
+class PlotTemplateCastAnalysis(Generated):
+    summary: str = Field(default="", max_length=800)
+    groups: list[PlotTemplateCastGroup] = Field(default_factory=list, max_length=8)
+
+
 class PlotTemplateDraft(Generated):
     name: str = Field(min_length=1, max_length=160)
     template_type: Literal["完整剧情", "开头模板", "过渡模板", "副本探索模板"] = "完整剧情"
@@ -1667,6 +1687,10 @@ class PlotTemplateDraft(Generated):
     ending: str = Field(min_length=1, max_length=1200)
     foreshadowing: str = Field(default="", max_length=1800)
     connections: str = Field(default="", max_length=1800)
+    conflict_construction: str = Field(default="", max_length=1800)
+    faction_analysis: list[PlotTemplateFaction] = Field(default_factory=list, max_length=20)
+    cast_analysis: PlotTemplateCastAnalysis = Field(default_factory=PlotTemplateCastAnalysis)
+    usage_advice: str = Field(default="", max_length=2000)
     analysis: str = Field(default="", max_length=2000)
     nodes: list[PlotTemplateNode] = Field(min_length=4, max_length=12)
 

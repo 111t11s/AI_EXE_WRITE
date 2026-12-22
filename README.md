@@ -675,3 +675,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 剧情模板卡片、模板详情、新建小说剧情模板详情显示「伏笔揭示」「剧情关联（承上启下）」。
 - 版本串 `plot-analysis-fields-20261222`。
 
+剧情模板新增布局分析字段：
+- `foreshadowing` 页面标题改为「伏笔构造」，保留底层字段名兼容旧数据；分析语义扩展为埋设、维持/误导、揭示/回收与作用。
+- 新增 `conflict_construction`（冲突构造）、`faction_analysis`（出场势力 JSON）、`cast_analysis`（出场人数与角色分工 JSON）、`usage_advice`（剧情使用建议）。
+- 剧情模板分析提示词、AI 模板上下文（大纲/章节规划）、新建小说剧情模板快照和模板详情全部接入这些字段。
+- 版本串 `plot-layout-fields-20261223`。
+

@@ -131,8 +131,10 @@ CREATION_PLOT_SKELETON = WritingRole(
     "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
     "context.plot_names 与 context.plot_templates 是用户选择的多个完整剧情模板（至少一个；"
     "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；context.protagonist 是主角；"
-    "每个剧情模板的 initiation/progression/ending/foreshadowing/connections 是结构分析："
-    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔埋设与揭示，用这些分析决定骨架节点的布局与剧情作用；"
+    "每个剧情模板的 initiation/progression/ending/conflict_construction/foreshadowing/connections/"
+    "faction_analysis/cast_analysis/usage_advice 是结构分析："
+    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔构造，用 conflict_construction 理解冲突如何升级，"
+    "用 faction_analysis/cast_analysis/usage_advice 理解出场势力、出场人数与剧情使用建议，用这些分析决定骨架节点的布局与剧情作用；"
     "context.characters 是角色图鉴；context.factions 是关键势力；context.messages 是对已确认方向的对话；"
     "context.adaptation_mode 是改编强度。请输出 CreationPlotSkeleton JSON。\n"
     + PLOT_SKELETON_GUIDE
@@ -299,10 +301,21 @@ PLOT_TEMPLATE_ANALYST = WritingRole(
     "必须自己补全剧情结构，不要把补充剧情的责任推给用户；用户信息不足时，基于你对公开作品的了解补全，"
     "但仍要服从用户给出的关键事实，不能改变已明确的设定。"
     "输出：summary 概括核心冲突；initiation 写剧情如何发起；progression 写如何推进升级；"
-    "ending 写结局与余波；foreshadowing 写伏笔揭示：哪些伏笔在哪些节点埋设、何时以什么方式揭示、"
-    "揭示后如何改变对前文的理解或推动结局；connections 写剧情关联（承上启下）：本模板承接什么前情、"
-    "哪些节点承担过渡/转折、如何把冲突推向下一阶段、为后续或续作留下什么钩子；"
-    "analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化，并说明伏笔揭示与承上启下如何服务整体布局）。"
+    "ending 写结局与余波；foreshadowing 写伏笔构造：哪些伏笔在哪些节点埋设、用什么载体或人物承载、"
+    "中途如何维持/误导/延迟、何时以什么方式揭示回收、揭示后如何改变对前文的理解或推动结局；"
+    "conflict_construction 写冲突构造：核心冲突、冲突层级与升级链、各阶段触发与阻力、"
+    "不可逆代价、反转点、最终冲突与解决方式；"
+    "connections 写剧情关联（承上启下）：本模板承接什么前情、哪些节点承担过渡/转折、"
+    "如何把冲突推向下一阶段、为后续或续作留下什么钩子；"
+    "faction_analysis 列出真正影响剧情的出场势力，每项写 name（势力名）、role（主角阵营/盟友/敌对/中立/背景等）、"
+    "goal（目标）、function（在剧情中的作用）、plot_use（使用时适合放在哪个阶段、如何借用与改写），"
+    "最多 12 项，背景势力可合并，不要编造未出现的势力；"
+    "cast_analysis 写出场人数与角色分工：summary 概括主角/核心/配角/群像的人数概况，"
+    "groups 按 主角/核心角色/配角/背景群像 分组，每组写 count（人数或人数区间/若干）、"
+    "function（这一组在剧情中的作用）、plot_use（使用时如何分配戏份与阶段）；不要强行统计无名路人；"
+    "usage_advice 写 3—5 条剧情使用建议：适用前期/中期/后期、最适合借用的功能位、与其他模板组合时适合承担的剧情作用、"
+    "需要改写或避免照搬的部分；"
+    "analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化，并说明伏笔构造、冲突构造与承上启下如何服务整体布局）。"
     "nodes 生成 4—12 个按时间顺序排列的关键节点，phase 只能是「发起、推进、转折、高潮、结局」，"
     "每个节点写 title、summary 和 character_motives（该节点中主要角色想要什么、为什么行动、付出什么代价）。"
     "节点之间必须有因果推进，不能只是并列事件；不要照搬原文长段落，不编造假来源。"
@@ -685,8 +698,10 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "context.selected_templates 是唯一一个主世界观模板；context.auxiliary_world_templates 是最多两个可选辅助融合参考，"
     "只在 borrow_dimensions 限定的维度提供要素；context.plot_names 与 context.plot_templates 是"
     "用户选择的多个完整剧情模板；context.protagonist 是用户选中的主角；"
-    "每个剧情模板的 initiation/progression/ending/foreshadowing/connections 是结构分析："
-    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔埋设与揭示，用这些分析安排卷级布局与剧情作用；"
+    "每个剧情模板的 initiation/progression/ending/conflict_construction/foreshadowing/connections/"
+    "faction_analysis/cast_analysis/usage_advice 是结构分析："
+    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔构造，用 conflict_construction 理解冲突如何升级，"
+    "用 faction_analysis/cast_analysis/usage_advice 理解出场势力、出场人数与剧情使用建议，用这些分析安排卷级布局与剧情作用；"
     "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.factions 是角色生成阶段得到的"
     "全部关键势力；context.messages 是用户与助手的对话；"
     "context.start 与 context.end 是用户指定或修改过的开始/结束节点（可能为空）。"
@@ -1515,13 +1530,43 @@ def creation_template_prompt(context: dict) -> str:
                      f"；动机：{str(item.get('motivation') or '')[:200]}；"
                      f"弧线：{str(item.get('arc') or '')[:300]}")
     for item in plots[:8]:
+        factions = []
+        for faction in (item.get("faction_analysis") or [])[:12]:
+            if not isinstance(faction, dict):
+                continue
+            bits = [str(faction.get("name") or "未命名势力")]
+            if faction.get("role"):
+                bits.append(f"立场：{str(faction.get('role'))[:80]}")
+            if faction.get("goal"):
+                bits.append(f"目标：{str(faction.get('goal'))[:160]}")
+            if faction.get("function"):
+                bits.append(f"作用：{str(faction.get('function'))[:220]}")
+            if faction.get("plot_use"):
+                bits.append(f"使用：{str(faction.get('plot_use'))[:220]}")
+            factions.append("（" + "；".join(bits) + "）")
+        cast = item.get("cast_analysis") if isinstance(item.get("cast_analysis"), dict) else {}
+        cast_groups = []
+        for group in (cast.get("groups") or [])[:8]:
+            if not isinstance(group, dict):
+                continue
+            bits = [f"{str(group.get('role') or '角色')}：{str(group.get('count') or '若干')}人"]
+            if group.get("function"):
+                bits.append(f"作用：{str(group.get('function'))[:160]}")
+            if group.get("plot_use"):
+                bits.append(f"使用：{str(group.get('plot_use'))[:160]}")
+            cast_groups.append("（" + "；".join(bits) + "）")
         lines.append(f"- 剧情模板：{item.get('template_type') or '完整剧情'} / {item.get('name')}："
                      f"{str(item.get('summary') or '')[:300]}；"
                      f"发起：{str(item.get('initiation') or '')[:400]}；"
                      f"推进：{str(item.get('progression') or '')[:600]}；"
                      f"结局：{str(item.get('ending') or '')[:400]}；"
-                     f"伏笔揭示：{str(item.get('foreshadowing') or '')[:500]}；"
-                     f"剧情关联（承上启下）：{str(item.get('connections') or '')[:500]}")
+                     f"冲突构造：{str(item.get('conflict_construction') or '')[:500]}；"
+                     f"伏笔构造：{str(item.get('foreshadowing') or '')[:500]}；"
+                     f"剧情关联（承上启下）：{str(item.get('connections') or '')[:500]}；"
+                     f"出场势力：{'；'.join(factions) or '未标注'}；"
+                     f"出场人数：{str(cast.get('summary') or '未标注')[:300]}"
+                     f"{'；' + '；'.join(cast_groups) if cast_groups else ''}；"
+                     f"剧情使用建议：{str(item.get('usage_advice') or '')[:500]}")
     return "\n".join(lines)
 
 

@@ -581,6 +581,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-skeleton-findings{display:grid;gap:6px}
 .new-novel-skeleton-findings .report-issue{padding:7px 0;border-top:1px solid #e7ddcc}
 .new-novel-skeleton-findings .report-issue:first-child{border-top:0;padding-top:0}
+.plot-layout-block{display:grid;gap:6px;margin:6px 0}
+.plot-layout-title{color:#8a7d6b;font-size:.72rem;font-weight:700}
+.plot-layout-list{display:grid;gap:6px}
+.plot-layout-item{display:grid;gap:2px;min-width:0;padding:7px 9px;border:1px solid #e7ddcc;border-radius:8px;background:#fffdf8}
+.plot-layout-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.plot-layout-head strong,.plot-layout-head .pill{font-size:.72rem}
+.plot-layout-item .muted{margin:0;font-size:.7rem;line-height:1.45}
 @media(max-width:620px){
   .new-novel-skeleton-nodes,.new-novel-skeleton-ending-grid{grid-template-columns:1fr}
   .new-novel-skeleton-phase-head .actions{margin-left:0}
