@@ -5423,13 +5423,15 @@ function plotTemplateCard(item, index = 0, selectable = false) {
     item.initiation ? muted(`发起：${item.initiation}`) : null,
     item.progression ? muted(`推进：${item.progression}`) : null,
     item.ending ? muted(`结局：${item.ending}`) : null,
+    item.foreshadowing ? muted(`伏笔揭示：${item.foreshadowing}`) : null,
+    item.connections ? muted(`剧情关联（承上启下）：${item.connections}`) : null,
     item.analysis ? element('details', {class: 'template-analysis', open: true, click: event => event.stopPropagation()},
       element('summary', {}, '结构分析'), prose(item.analysis)) : null,
     element('div', {class: 'plot-node-list'}, ...(item.nodes || []).map(plotTemplateNodeView)),
     item.id ? element('footer', {class: 'character-template-foot'},
       element('button', {type: 'button', class: 'button danger',
         click: event => { event.stopPropagation(); void deletePlotTemplate(item.id); }}, '删除')) : null)
-    : muted('点击卡片查看发起、推进、结局和节点分布'));
+    : muted('点击卡片查看发起、推进、结局、伏笔揭示、剧情关联和节点分布'));
 }
 
 function plotKitCard(item) {
@@ -5458,6 +5460,8 @@ function plotKitDetail(item) {
     templateDetailSection('发起', item.initiation),
     templateDetailSection('推进', item.progression),
     templateDetailSection('结局', item.ending),
+    templateDetailSection('伏笔揭示', item.foreshadowing),
+    templateDetailSection('剧情关联（承上启下）', item.connections),
     templateDetailSection('结构分析', item.analysis, true),
     templateDetailSection('节点分布', nodes.length
       ? element('div', {class: 'plot-node-list'}, ...nodes.map(plotTemplateNodeView))
@@ -5570,7 +5574,7 @@ function plotTemplateCreateView() {
           () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
           button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary')))),
       panel('分析说明', stack(
-        muted('完成后自动保存 1 个完整剧情模板：发起、推进、结局与关键节点。'),
+        muted('完成后自动保存 1 个完整剧情模板：发起、推进、伏笔揭示、剧情关联（承上启下）、结局与关键节点。'),
         muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源；后三列可留空。'))))));
 }
 
@@ -11300,7 +11304,7 @@ const NEW_NOVEL_TEMPLATE_FIELDS = {
   character: ['name', 'source', 'genre', 'category', 'role_position', 'role_functions', 'lead_candidate',
     'archetype', 'summary', 'motivation', 'conflict'],
   plot: ['name', 'source', 'genre', 'template_type', 'summary', 'initiation', 'progression', 'ending',
-    'analysis'],
+    'foreshadowing', 'connections', 'analysis'],
   faction: ['name', 'source', 'genre', 'faction_type', 'summary', 'goal', 'doctrine', 'resources',
     'territory', 'conflict', 'alignment', 'behavior'],
 };

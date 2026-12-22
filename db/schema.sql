@@ -750,6 +750,8 @@ CREATE TABLE IF NOT EXISTS app_plot_template (
   initiation TEXT NOT NULL COMMENT '剧情发起',
   progression TEXT NOT NULL COMMENT '剧情推进',
   ending TEXT NOT NULL COMMENT '结局与余波',
+  foreshadowing TEXT NOT NULL COMMENT '伏笔揭示',
+  connections TEXT NOT NULL COMMENT '剧情关联（承上启下）',
   analysis TEXT NOT NULL COMMENT '结构分析',
   nodes LONGTEXT NOT NULL COMMENT '关键节点 JSON',
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

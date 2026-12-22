@@ -1665,6 +1665,8 @@ class PlotTemplateDraft(Generated):
     initiation: str = Field(min_length=1, max_length=1200)
     progression: str = Field(min_length=1, max_length=1800)
     ending: str = Field(min_length=1, max_length=1200)
+    foreshadowing: str = Field(default="", max_length=1800)
+    connections: str = Field(default="", max_length=1800)
     analysis: str = Field(default="", max_length=2000)
     nodes: list[PlotTemplateNode] = Field(min_length=4, max_length=12)
 

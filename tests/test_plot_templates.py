@@ -12,6 +12,8 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
         initiation="纳兰嫣然退婚，萧炎立下三年之约。",
         progression="药老指导修炼，收异火，闯宗门与帝国。",
         ending="击败魂殿，成为炎帝。",
+        foreshadowing="药老残魂、三年之约与异火收集在前期埋设，魂殿决战时集中揭示。",
+        connections="退婚把个人冲突接入宗门与魂殿；三年之约为中期升级提供目标；结局为续作留下更高层空间。",
         analysis="冲突从个人尊严升级到大陆存亡，代价从名声变成生死。",
         nodes=[
             PlotTemplateNode(phase="发起", title="退婚", summary="纳兰嫣然上门退婚。", character_motives="萧炎要保住尊严。"),
@@ -35,6 +37,8 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     assert saved.status_code == 200, saved.text
     item = saved.json()["items"][0]
     assert item["nodes"][-1]["phase"] == "结局"
+    assert item["foreshadowing"].startswith("药老残魂")
+    assert item["connections"].startswith("退婚")
 
     listed = novel["client"].get("/api/v1/plot-templates", headers=novel["headers"]["writer"])
     assert any(row["name"] == "斗破苍穹" for row in listed.json()["items"])

@@ -131,6 +131,8 @@ CREATION_PLOT_SKELETON = WritingRole(
     "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
     "context.plot_names 与 context.plot_templates 是用户选择的多个完整剧情模板（至少一个；"
     "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；context.protagonist 是主角；"
+    "每个剧情模板的 initiation/progression/ending/foreshadowing/connections 是结构分析："
+    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔埋设与揭示，用这些分析决定骨架节点的布局与剧情作用；"
     "context.characters 是角色图鉴；context.factions 是关键势力；context.messages 是对已确认方向的对话；"
     "context.adaptation_mode 是改编强度。请输出 CreationPlotSkeleton JSON。\n"
     + PLOT_SKELETON_GUIDE
@@ -297,7 +299,10 @@ PLOT_TEMPLATE_ANALYST = WritingRole(
     "必须自己补全剧情结构，不要把补充剧情的责任推给用户；用户信息不足时，基于你对公开作品的了解补全，"
     "但仍要服从用户给出的关键事实，不能改变已明确的设定。"
     "输出：summary 概括核心冲突；initiation 写剧情如何发起；progression 写如何推进升级；"
-    "ending 写结局与余波；analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化）。"
+    "ending 写结局与余波；foreshadowing 写伏笔揭示：哪些伏笔在哪些节点埋设、何时以什么方式揭示、"
+    "揭示后如何改变对前文的理解或推动结局；connections 写剧情关联（承上启下）：本模板承接什么前情、"
+    "哪些节点承担过渡/转折、如何把冲突推向下一阶段、为后续或续作留下什么钩子；"
+    "analysis 写 3—5 句结构分析（冲突如何升级、代价如何变化，并说明伏笔揭示与承上启下如何服务整体布局）。"
     "nodes 生成 4—12 个按时间顺序排列的关键节点，phase 只能是「发起、推进、转折、高潮、结局」，"
     "每个节点写 title、summary 和 character_motives（该节点中主要角色想要什么、为什么行动、付出什么代价）。"
     "节点之间必须有因果推进，不能只是并列事件；不要照搬原文长段落，不编造假来源。"
@@ -680,6 +685,8 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "context.selected_templates 是唯一一个主世界观模板；context.auxiliary_world_templates 是最多两个可选辅助融合参考，"
     "只在 borrow_dimensions 限定的维度提供要素；context.plot_names 与 context.plot_templates 是"
     "用户选择的多个完整剧情模板；context.protagonist 是用户选中的主角；"
+    "每个剧情模板的 initiation/progression/ending/foreshadowing/connections 是结构分析："
+    "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔埋设与揭示，用这些分析安排卷级布局与剧情作用；"
     "context.characters 是角色生成阶段得到的全部角色（主角+配角）；context.factions 是角色生成阶段得到的"
     "全部关键势力；context.messages 是用户与助手的对话；"
     "context.start 与 context.end 是用户指定或修改过的开始/结束节点（可能为空）。"
@@ -1512,7 +1519,9 @@ def creation_template_prompt(context: dict) -> str:
                      f"{str(item.get('summary') or '')[:300]}；"
                      f"发起：{str(item.get('initiation') or '')[:400]}；"
                      f"推进：{str(item.get('progression') or '')[:600]}；"
-                     f"结局：{str(item.get('ending') or '')[:400]}")
+                     f"结局：{str(item.get('ending') or '')[:400]}；"
+                     f"伏笔揭示：{str(item.get('foreshadowing') or '')[:500]}；"
+                     f"剧情关联（承上启下）：{str(item.get('connections') or '')[:500]}")
     return "\n".join(lines)
 
 

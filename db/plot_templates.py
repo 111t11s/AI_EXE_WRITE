@@ -1,4 +1,4 @@
-"""账号级剧情模板库：按作品与关键剧情分析发起、推进、结局和多节点分布。"""
+"""账号级剧情模板库：按作品与关键剧情分析发起、推进、伏笔揭示、剧情关联与结局。"""
 
 import json
 from datetime import datetime, timezone
@@ -28,6 +28,8 @@ plot_template = Table(
     Column("initiation", Text, nullable=False, default=""),
     Column("progression", Text, nullable=False, default=""),
     Column("ending", Text, nullable=False, default=""),
+    Column("foreshadowing", Text, nullable=False, default=""),
+    Column("connections", Text, nullable=False, default=""),
     Column("analysis", Text, nullable=False, default=""),
     Column("nodes", Text, nullable=False, default="[]"),
     Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
@@ -50,6 +52,7 @@ def _row(row) -> dict:
         "template_type": row["template_type"], "summary": row["summary"],
         "initiation": row["initiation"], "progression": row["progression"],
         "ending": row["ending"], "analysis": row["analysis"], "nodes": _load_nodes(row["nodes"]),
+        "foreshadowing": row["foreshadowing"], "connections": row["connections"],
         "created_at": row["created_at"].isoformat() if row["created_at"] else "",
     }
 
@@ -98,6 +101,8 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 "initiation": str(item.get("initiation") or "").strip(),
                 "progression": str(item.get("progression") or "").strip(),
                 "ending": str(item.get("ending") or "").strip(),
+                "foreshadowing": str(item.get("foreshadowing") or "").strip(),
+                "connections": str(item.get("connections") or "").strip(),
                 "analysis": str(item.get("analysis") or "").strip(),
                 "nodes": json.dumps(item.get("nodes") or [], ensure_ascii=False),
             }
