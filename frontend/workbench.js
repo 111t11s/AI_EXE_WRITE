@@ -11958,6 +11958,7 @@ function newNovelPlotSkeletonBlock() {
   const skeleton = newNovelPlotSkeleton;
   const audit = newNovelPlotSkeletonAudit;
   const phases = skeleton?.phases || [];
+  const plotNames = newNovelSelectedTemplateSnapshots('plot').map(item => item.name).filter(Boolean);
   const globalFindings = (audit?.findings || []).filter(item => item.phase === '整体');
   const phaseSections = phases.map((phase, phaseIndex) => element('section', {
     class: `new-novel-skeleton-phase${newNovelPlotSkeletonPhaseVerdict(phase.phase) === 'needs_revision' ? ' needs-revision' : ''}`,
@@ -11997,6 +11998,10 @@ function newNovelPlotSkeletonBlock() {
           newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy) : null)),
     newNovelPlotSkeletonError ? muted(`剧情骨架生成失败：${newNovelPlotSkeletonError}`) : null,
     newNovelPlotSkeletonAuditError ? muted(`阶段审查失败：${newNovelPlotSkeletonAuditError}`) : null,
+    element('div', {class: 'new-novel-skeleton-template-note', title: plotNames.join('、')},
+      plotNames.length > 1
+        ? `已选 ${plotNames.length} 个完整剧情模板，骨架会综合全部模板`
+        : `已选 ${plotNames.length} 个完整剧情模板`),
     !skeleton ? element('div', {class: 'new-novel-flow-empty'}, muted('等待生成宏观剧情骨架…')) : null,
     ...phaseSections,
     ending ? element('section', {class: 'new-novel-skeleton-ending'},
@@ -13023,7 +13028,7 @@ function newNovelView() {
       const stageHead = stack(
         newNovelStageBar(4, '剧情骨架与大纲构造', actions(
           element('span', {class: 'muted', title: '世界观模板在关键势力构造阶段选择'}, `世界观：${worldName}`),
-          newNovelTemplateCompactPicker('plot', '完整剧情'))),
+          newNovelTemplateCompactPicker('plot', '完整剧情（可多选）'))),
         newNovelSameSourceWarning(),
         tabs);
       if (activeTab === 'skeleton') {

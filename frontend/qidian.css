@@ -557,6 +557,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-stage4-tabs{display:flex;gap:8px;flex:none;flex-wrap:wrap}
 .new-novel-stage4-tabs .button{min-height:30px;padding:4px 14px;font-size:.78rem}
 .new-novel-skeleton-panel{display:grid;gap:10px;min-width:0}
+.new-novel-skeleton-template-note{min-width:0;overflow:hidden;color:#8a7d6b;font-size:.68rem;text-overflow:ellipsis;white-space:nowrap}
 .new-novel-skeleton-phase{display:grid;gap:8px;min-width:0;padding:9px 11px;border:1px solid #e7ddcc;border-radius:10px;background:#fffdf8}
 .new-novel-skeleton-phase.needs-revision{border-color:#d99b8e;background:#fffaf8}
 .new-novel-skeleton-phase-head{display:flex;align-items:flex-start;gap:8px;flex-wrap:wrap}

@@ -72,8 +72,10 @@ PLOT_SKELETON_GUIDE = (
     "factions 只能引用 context.factions 中的势力名。\n"
     "4. ending 必须写 final_battle、result、foreshadowing_resolution、new_balance；hook 可留空或写续作钩子。\n"
     "5. 人物线、反派/势力线和伏笔线必须贯穿三个阶段，不能只写力量升级；最终决战必须有前期或中期的铺垫。\n"
-    "6. 不要写分卷、逐章细纲或章节编号；不要提问；不要复述模板专名、事件链或原文。\n"
-    "7. 生成后自检：三阶段是否递进、每个小/大节点是否承担不同功能、主角的成长是否伴随代价、结尾是否回收核心伏笔。"
+    "6. 如果 context.plot_names 选了多个完整剧情模板，必须综合全部已选模板的功能位、母题与节奏比例，"
+    "不能只使用其中一个；模板之间只提供抽象结构，不能直接拼接或照搬事件链。\n"
+    "7. 不要写分卷、逐章细纲或章节编号；不要提问；不要复述模板专名、事件链或原文。\n"
+    "8. 生成后自检：三阶段是否递进、每个小/大节点是否承担不同功能、主角的成长是否伴随代价、结尾是否回收核心伏笔。"
 )
 CHARACTER_ROLE_GUIDE = (
     "角色分类使用以下字段，不要再用单一 category 代替：\n"
@@ -127,7 +129,8 @@ CREATION_PLOT_SKELETON = WritingRole(
     "用户正在新建小说，处在剧情骨架构造阶段。context 中的 title、genre、styles、tags、audience、perspective、"
     "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与 "
     "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
-    "context.plot_names 与 context.plot_templates 是用户选择的完整剧情模板；context.protagonist 是主角；"
+    "context.plot_names 与 context.plot_templates 是用户选择的多个完整剧情模板（至少一个；"
+    "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；context.protagonist 是主角；"
     "context.characters 是角色图鉴；context.factions 是关键势力；context.messages 是对已确认方向的对话；"
     "context.adaptation_mode 是改编强度。请输出 CreationPlotSkeleton JSON。\n"
     + PLOT_SKELETON_GUIDE
@@ -144,6 +147,7 @@ CREATION_PLOT_SKELETON_REWORK = WritingRole(
     "context 其余字段是作品基础、世界/剧情模板、人物、势力与已确认方向。"
     "只重写 context.rework_phase 指定的阶段，其他阶段必须保持原有内容与顺序；"
     "如果重写的是后期，ending 可以随最终决战调整；否则 ending 保持原样。"
+    "必须继续综合 context.plot_names 中全部已选完整剧情模板，不能因为返工而只保留其中一个模板。"
     "返回完整的 CreationPlotSkeleton JSON，仍遵守以下规则：\n"
     + PLOT_SKELETON_GUIDE
     + "\n" + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE
@@ -163,7 +167,8 @@ CREATION_PLOT_SKELETON_AUDIT = WritingRole(
     "4. foreshadowing 伏笔线：伏笔是否在前中期埋设并在结尾回收，是否出现无铺垫的突然转折；\n"
     "5. faction_antagonist 势力/反派线：关键势力是否推动冲突，最终反派或势力是否有前期/中期铺垫；\n"
     "6. ending 结局：最终决战、战果/代价、新平衡是否完整，是否从最终决战直接跳到结束；\n"
-    "7. template_originality 模板原创性：是否只是把所选模板换名或复刻事件链；\n"
+    "7. template_originality 模板原创性：是否只是把所选模板换名或复刻事件链；"
+    "如果用户选择了多个完整剧情模板，是否只使用其中一个而忽略其他模板的功能位与节奏；\n"
     "8. world_fusion 世界观融合：辅助世界观是否超出 borrow_dimensions、引入第二套力量体系或规则冲突。\n"
     "判定：只有出现明确问题时才报问题，宁可少报也不要误伤；severity=fix 用于阻断进入下一阶段的核心问题，"
     "severity=advise 用于可改进项。每条 finding 写 category、severity、title、detail、phase"
