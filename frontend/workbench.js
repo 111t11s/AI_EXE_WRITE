@@ -10796,6 +10796,7 @@ async function openNewNovelWorkbench() {
   newNovelPlotSkeletonToken += 1;
   newNovelPlotSkeletonAuditToken += 1;
   newNovelStage4Tab = 'skeleton';
+  newNovelAutoTemplateKey = {faction: '', character: ''};
   newNovelProtagonistName = '';
   newNovelFlowStart = '';
   newNovelFlowEnd = '';
@@ -11198,9 +11199,22 @@ function newNovelGoStage(next) {
   if (target === 4 && newNovelStage !== 4) {
     newNovelStage4Tab = newNovelOutlineFlow && !newNovelPlotSkeleton ? 'outline' : 'skeleton';
   }
+  let autoCharacters = [];
+  if (target === 3 && newNovelStage !== 3 && !newNovelSelected.character.size
+      && !newNovelRoster && newNovelFactionStageReady()) {
+    autoCharacters = autoPickNewNovelCharacterTemplates();
+    if (autoCharacters.length) {
+      newNovelSelected.character = new Set(autoCharacters.map(item => String(item.id)));
+      newNovelAutoTemplateKey.character = newNovelAutoCharacterKey();
+    }
+  }
   newNovelStage = target;
   render();
   scheduleNewNovelAutoSave();
+  if (autoCharacters.length) {
+    notify(`已自动选取 ${autoCharacters.length} 个角色模板，正在生成角色图鉴…`, '', 3000);
+    void refreshNewNovelCharacters();
+  }
 }
 
 function newNovelProtagonistMode() {
@@ -11229,6 +11243,7 @@ let newNovelPlotSkeletonAuditBusy = false;
 let newNovelPlotSkeletonAuditError = '';
 let newNovelPlotSkeletonAuditToken = 0;
 let newNovelStage4Tab = 'skeleton';
+let newNovelAutoTemplateKey = {faction: '', character: ''};
 let newNovelProtagonistName = '';
 let newNovelFlowStart = '';
 let newNovelFlowEnd = '';
@@ -11346,6 +11361,132 @@ function newNovelWorldLabel() {
 
 function newNovelTemplateLimit(kind) {
   return kind === 'world' ? 3 : kind === 'plot' ? 12 : kind === 'faction' ? 12 : 30;
+}
+
+function newNovelSourceSeries(value) {
+  return String(value || '').trim()
+    .replace(/[《》〈〉【】「」『』"'"']/g, '')
+    .replace(/[（(].*?[)）]/g, '')
+    .replace(/(世界观|世界|剧情|角色|势力|模板|分析)/g, '')
+    .replace(/[\s·•\/\\_\-—]/g, '')
+    .toLowerCase();
+}
+
+function newNovelWorldSeries() {
+  return new Set(newNovelSelectedWorldEntries()
+    .map(entry => newNovelSourceSeries(entry.snapshot.source))
+    .filter(Boolean));
+}
+
+function newNovelWorldNameTerms() {
+  const terms = new Set();
+  for (const entry of newNovelSelectedWorldEntries()) {
+    const name = String(entry.snapshot.name || '').replace(/\s+/g, '');
+    for (let index = 0; index < name.length - 1; index += 1) {
+      const term = name.slice(index, index + 2);
+      if (!/[，。、,.\/·（）()]/.test(term)) terms.add(term);
+    }
+  }
+  return terms;
+}
+
+function newNovelTemplateRelevance(item, worldSeries, worldTerms) {
+  const source = newNovelSourceSeries(item.source);
+  let score = 0;
+  if (source && worldSeries.has(source)) score += 10;
+  const text = [item.name, item.source, item.summary, item.core_concept, item.goal,
+    item.motivation, ...(Array.isArray(item.factions) ? item.factions : [item.factions])]
+    .filter(Boolean).join(' ');
+  let overlap = 0;
+  for (const term of worldTerms) {
+    if (text.includes(term)) overlap += 1;
+  }
+  score += Math.min(3, overlap) * 2;
+  const genre = String(item.genre || '');
+  const wanted = String(newNovelDraft.genre || '');
+  if (genre && wanted && (genre.includes(wanted) || wanted.includes(genre))) score += 2;
+  return score;
+}
+
+function autoPickNewNovelFactionTemplates() {
+  if (newNovelLoading || !newNovelWorldTemplateReady() || !(newNovelTemplates.faction || []).length) return [];
+  const worldSeries = newNovelWorldSeries();
+  const worldTerms = newNovelWorldNameTerms();
+  return (newNovelTemplates.faction || [])
+    .map(item => ({item, score: newNovelTemplateRelevance(item, worldSeries, worldTerms)}))
+    .filter(entry => entry.score > 0)
+    .sort((left, right) => right.score - left.score
+      || Number(right.item.id) - Number(left.item.id))
+    .slice(0, Math.min(4, newNovelTemplateLimit('faction')))
+    .map(entry => entry.item);
+}
+
+function autoPickNewNovelCharacterTemplates() {
+  if (newNovelLoading || !(newNovelTemplates.character || []).length) return [];
+  const worldSeries = newNovelWorldSeries();
+  const worldTerms = newNovelWorldNameTerms();
+  const factionNames = new Set([
+    ...newNovelSelectedTemplateSnapshots('faction').map(item => item.name),
+    ...newNovelFactions().map(item => item.name),
+  ].filter(Boolean));
+  return (newNovelTemplates.character || [])
+    .map(item => {
+      const itemFactions = Array.isArray(item.factions) ? item.factions : [item.factions];
+      let score = newNovelTemplateRelevance(item, worldSeries, worldTerms);
+      if (itemFactions.some(name => factionNames.has(String(name || '')))) score += 10;
+      if (item.lead_candidate || item.role_position === '主角') score += 3;
+      return {item, score};
+    })
+    .filter(entry => entry.score > 0)
+    .sort((left, right) => right.score - left.score
+      || Number(right.item.id) - Number(left.item.id))
+    .slice(0, Math.min(6, newNovelTemplateLimit('character')))
+    .map(entry => entry.item);
+}
+
+function autoSelectNewNovelFactionTemplates() {
+  const picked = autoPickNewNovelFactionTemplates();
+  if (!picked.length) {
+    notify('没有找到与当前世界观匹配的势力模板，请手动选择。', 'error');
+    return false;
+  }
+  newNovelSelected.faction = new Set(picked.map(item => String(item.id)));
+  newNovelAutoTemplateKey.faction = newNovelAutoFactionKey();
+  notify(`已自动选取 ${picked.length} 个势力模板，可继续在模板弹窗中调整。`, '', 3000);
+  scheduleNewNovelAutoSave();
+  if (newNovelWorldTemplateReady()) void refreshNewNovelFactions();
+  else render();
+  return true;
+}
+
+function autoSelectNewNovelCharacterTemplates() {
+  if (!newNovelFactionStageReady()) {
+    notify('请先完成关键势力构造并通过势力体系检查。', 'error');
+    return false;
+  }
+  const picked = autoPickNewNovelCharacterTemplates();
+  if (!picked.length) {
+    notify('没有找到与当前势力匹配的角色模板，请手动选择。', 'error');
+    return false;
+  }
+  newNovelSelected.character = new Set(picked.map(item => String(item.id)));
+  newNovelAutoTemplateKey.character = newNovelAutoCharacterKey();
+  notify(`已自动选取 ${picked.length} 个角色模板，可继续在模板弹窗中调整。`, '', 3000);
+  scheduleNewNovelAutoSave();
+  void refreshNewNovelCharacters();
+  return true;
+}
+
+function newNovelAutoFactionKey() {
+  return [[...newNovelSelected.world].join(','), newNovelDraft.genre].join('|');
+}
+
+function newNovelAutoCharacterKey() {
+  return [
+    newNovelAutoFactionKey(),
+    newNovelFactions().map(item => item.name).join(','),
+    [...newNovelSelected.faction].join(','),
+  ].join('|');
 }
 
 function newNovelSameSourceGroups() {
@@ -11506,6 +11647,7 @@ function newNovelFactions() {
 
 function clearNewNovelDependentStages() {
   newNovelRoster = null;
+  newNovelAutoTemplateKey.character = '';
   newNovelProtagonistName = '';
   newNovelOutlineFlow = null;
   clearNewNovelPlotSkeleton();
@@ -12089,8 +12231,18 @@ function refreshNewNovelStageChatForTemplate(kind) {
     newNovelCompleted.delete(2);
     clearNewNovelDependentStages();
     if (kind === 'world') ensureNewNovelWorldBorrowDefaults();
+    let autoFactions = [];
+    if (kind === 'world') {
+      autoFactions = autoPickNewNovelFactionTemplates();
+      if (autoFactions.length) {
+        newNovelSelected.faction = new Set(autoFactions.map(item => String(item.id)));
+        newNovelAutoTemplateKey.faction = newNovelAutoFactionKey();
+      }
+    }
     notify(kind === 'world'
-      ? '世界观模板已更新，正在按新模板重新生成关键势力…'
+      ? (autoFactions.length
+        ? `世界观模板已更新，已自动选取 ${autoFactions.length} 个势力模板，正在重新生成关键势力…`
+        : '世界观模板已更新，正在按新模板重新生成关键势力…')
       : '势力模板已更新，正在按新模板重新生成关键势力…', '', 3000);
     render();
     if (newNovelWorldTemplateReady()) void refreshNewNovelFactions();
@@ -12438,6 +12590,16 @@ function newNovelFactionBlock() {
   const selectedTemplates = newNovelSelected.faction.size;
   const expected = selectedTemplates ? Math.min(selectedTemplates, 12) : 4;
   const worldReady = newNovelWorldTemplateReady();
+  const autoKey = newNovelAutoFactionKey();
+  if (worldReady && !newNovelFactionRoster && !newNovelFactionBusy && !newNovelFactionError
+      && !newNovelLoading && !selectedTemplates && newNovelAutoTemplateKey.faction !== autoKey) {
+    const picked = autoPickNewNovelFactionTemplates();
+    if (picked.length) {
+      newNovelSelected.faction = new Set(picked.map(item => String(item.id)));
+      scheduleNewNovelAutoSave();
+    }
+    newNovelAutoTemplateKey.faction = autoKey;
+  }
   if (worldReady && !newNovelFactionRoster && !newNovelFactionBusy && !newNovelFactionError && !newNovelLoading) {
     queueMicrotask(() => {
       if (worldReady && !newNovelFactionRoster && !newNovelFactionBusy && !newNovelFactionError && !newNovelLoading) {
@@ -12485,7 +12647,18 @@ function newNovelRosterBlock() {
   const selectedTemplates = newNovelSelected.character.size;
   const expected = Math.min(selectedTemplates, 30);
   const factionsReady = newNovelFactionStageReady();
-  const protagonistTemplateReady = newNovelProtagonistTemplateSelected();
+  let protagonistTemplateReady = newNovelProtagonistTemplateSelected();
+  const autoKey = newNovelAutoCharacterKey();
+  if (factionsReady && !selectedTemplates && !newNovelRoster && !newNovelRosterBusy
+      && !newNovelLoading && !newNovelRosterError && newNovelAutoTemplateKey.character !== autoKey) {
+    const picked = autoPickNewNovelCharacterTemplates();
+    if (picked.length) {
+      newNovelSelected.character = new Set(picked.map(item => String(item.id)));
+      scheduleNewNovelAutoSave();
+    }
+    newNovelAutoTemplateKey.character = autoKey;
+    protagonistTemplateReady = newNovelProtagonistTemplateSelected();
+  }
   if (factionsReady && protagonistTemplateReady && !newNovelRoster && !newNovelRosterBusy
       && !newNovelLoading && !newNovelRosterError) {
     queueMicrotask(() => {
@@ -12976,7 +13149,9 @@ function newNovelView() {
       return stack(
         newNovelStageBar(2, '关键势力构造', actions(
           newNovelTemplateCompactPicker('world', '世界观'),
-          newNovelTemplateCompactPicker('faction', '势力模板'))),
+          newNovelTemplateCompactPicker('faction', '势力模板'),
+          button('自动选取势力', autoSelectNewNovelFactionTemplates, 'secondary',
+            newNovelLoading || newNovelFactionBusy))),
         newNovelSameSourceWarning(),
         element('div', {class: 'new-novel-flow-split'},
           newNovelChatBlock('faction', '关键势力构造'),
@@ -12995,7 +13170,9 @@ function newNovelView() {
     if (newNovelStage === 3) {
       return stack(
         newNovelStageBar(3, '关键角色构造', actions(
-          newNovelTemplateCompactPicker('character', '角色模板'))),
+          newNovelTemplateCompactPicker('character', '角色模板'),
+          button('自动选取角色', autoSelectNewNovelCharacterTemplates, 'secondary',
+            newNovelLoading || newNovelRosterBusy))),
         newNovelSameSourceWarning(),
         element('div', {class: 'new-novel-flow-split'},
           newNovelChatBlock('character', '关键角色构造'),
