@@ -106,6 +106,28 @@ def test_plot_template_analyze_keeps_only_complete_plot(novel, monkeypatch):
     assert templates[0]["template_type"] == "完整剧情"
 
 
+def test_plot_template_analyze_supports_requested_type_and_lists_non_complete(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    opening = _plot_template(name="退婚开局").model_copy(update={"template_type": "开头模板"})
+    monkeypatch.setattr(agents, "generate",
+                        lambda *args, **kwargs: PlotTemplateList(templates=[opening]))
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze",
+        json={"novel": "斗破苍穹", "plot_info": "退婚开局", "template_type": "开头模板"},
+        headers=headers)
+    assert response.status_code == 200, response.text
+    template = response.json()["templates"][0]
+    assert template["name"] == "退婚开局"
+    assert template["template_type"] == "开头模板"
+
+    saved = novel["client"].post(
+        "/api/v1/plot-templates",
+        json={"templates": [template]}, headers=headers)
+    assert saved.status_code == 200, saved.text
+    listed = novel["client"].get("/api/v1/plot-templates", headers=headers).json()["items"]
+    assert any(row["name"] == "退婚开局" and row["template_type"] == "开头模板" for row in listed)
+
+
 def _wait_plot_job(client, headers, job_id):
     events = client.get(f"/api/v1/generation-jobs/{job_id}/events", headers=headers)
     assert "event: result" in events.text and "event: error" not in events.text, events.text
@@ -176,6 +198,25 @@ def test_plot_template_batch_splits_child_tasks(novel, monkeypatch):
     by_name = {row["name"]: row for row in listed}
     assert by_name["书甲"]["source"] == "书甲来源"
     assert by_name["书乙"]["source"] == "指定来源"
+
+
+def test_plot_template_batch_accepts_template_type(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    monkeypatch.setattr(
+        agents, "generate",
+        lambda role, context, profile=None: PlotTemplateList(
+            templates=[_plot_template(
+                name=context["novel"], source=context["novel"] + "来源",
+            ).model_copy(update={"template_type": context.get("template_type", "完整剧情")})]))
+    response = novel["client"].post(
+        "/api/v1/plot-templates/analyze/batch/tasks",
+        json={"items": [{"novel": "过渡书", "template_type": "过渡模板"}]},
+        headers=headers)
+    assert response.status_code == 202, response.text
+    job = _wait_plot_job(novel["client"], headers, response.json()["id"])
+    assert job["result"]["completed_count"] == 1 and job["result"]["failed_count"] == 0
+    listed = novel["client"].get("/api/v1/plot-templates", headers=headers).json()["items"]
+    assert any(row["name"] == "过渡书" and row["template_type"] == "过渡模板" for row in listed)
 
 
 def test_plot_template_batch_launches_children_concurrently(novel, monkeypatch):

@@ -5216,15 +5216,19 @@ function parseTemplateBatchLines(kind, text) {
       }
       return {name, source, analysis_mode: analysisMode || '综合', world_info: worldInfo};
     }
-    if (fields.length > 4) {
-      throw new Error(`第 ${index + 1} 行字段过多，最多 4 列：作品/剧情名｜关键剧情｜题材｜模板来源`);
+    if (fields.length > 5) {
+      throw new Error(`第 ${index + 1} 行字段过多，最多 5 列：作品/剧情名｜关键剧情｜题材｜模板来源｜模板类型`);
     }
-    const [novel, plotInfo = '', genre = '', source = ''] = fields;
+    const [novel, plotInfo = '', genre = '', source = '', templateType = '完整剧情'] = fields;
     if (!novel) throw new Error(`第 ${index + 1} 行缺少作品/剧情名`);
     if (novel.length > 160 || plotInfo.length > 6000 || genre.length > 40 || source.length > 200) {
       throw new Error(`第 ${index + 1} 行字段过长`);
     }
-    return {novel, plot_info: plotInfo, genre, source};
+    const resolvedType = templateType || '完整剧情';
+    if (!PLOT_TEMPLATE_TYPES.includes(resolvedType)) {
+      throw new Error(`第 ${index + 1} 行模板类型无效，应为：${PLOT_TEMPLATE_TYPES.join('、')}`);
+    }
+    return {novel, plot_info: plotInfo, genre, source, template_type: resolvedType};
   });
 }
 
@@ -5241,7 +5245,7 @@ function openTemplateBatchDialog(kind) {
       ? '云岚宗｜斗破苍穹｜权力结构｜加玛帝国宗门势力\n萧家｜斗破苍穹\n荒古世家｜遮天｜家族势力'
       : world
         ? '斗破苍穹｜规则体系｜斗破苍穹 / 世界观分析｜斗气是衡量地位的根本力量\n遮天｜力量代价｜遮天｜生命禁区与古经的代价\n凡人修仙传｜综合'
-        : '斗破苍穹｜退婚、药老、三年之约｜玄幻\n凡人修仙传｜｜仙侠｜凡人修仙传 / 剧情分析';
+        : '斗破苍穹｜退婚、药老、三年之约｜玄幻｜斗破苍穹 / 剧情分析｜完整剧情\n斗破苍穹｜退婚开局与三年之约｜玄幻｜斗破苍穹 / 剧情分析｜开头模板\n凡人修仙传｜乱星海过渡｜仙侠｜凡人修仙传 / 剧情分析｜过渡模板';
   openAction({
     title: character ? '批量分析角色模板' : faction ? '批量分析势力模板' : world ? '批量分析世界观模板' : '批量分析剧情模板',
     description: character
@@ -5250,7 +5254,7 @@ function openTemplateBatchDialog(kind) {
         ? '每行一条，字段用｜分隔：势力名｜作品名｜切入目标｜补充说明（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到势力模板库。'
         : world
           ? '每行一条，字段用｜分隔：世界/作品名｜分析方式｜模板来源｜补充说明（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存到世界观模板库。'
-          : '每行一条，字段用｜分隔：作品/剧情名｜关键剧情｜题材｜模板来源（后三列可留空）。提交后每条拆成独立子任务，完成后自动保存完整剧情模板到剧情模板库。',
+          : '每行一条，字段用｜分隔：作品/剧情名｜关键剧情｜题材｜模板来源｜模板类型（后三列可留空，类型默认完整剧情）。模板类型可选：完整剧情、开头模板、过渡模板、副本探索模板。提交后每条拆成独立子任务，完成后自动保存对应类型到剧情模板库。',
     submit: '提交批量分析',
     fields: [{name: 'batch_text', label: '批量列表（每行一条）', type: 'textarea', rows: 10, required: true,
       placeholder: `例如：\n${example}`}],
@@ -5391,6 +5395,7 @@ let plotTemplateExpanded = '';
 let plotTemplateSelectedId = null;
 let plotTemplateDetailId = null;
 let plotTemplateSearch = '';
+let plotTemplateFilterType = '';
 let plotTemplateFilterScope = '';
 let plotTemplateFilterFunction = '';
 let plotTemplateFilterStage = '';
@@ -5399,9 +5404,11 @@ let plotTemplateNovel = '';
 let plotTemplateInfo = '';
 let plotTemplateGenre = '';
 let plotTemplateSource = '';
+let plotTemplateType = '完整剧情';
 let plotTemplateSelected = 0;
 const plotTemplatePageSize = 6;
 const PLOT_SCOPE_OPTIONS = ['整书主线', '卷级主线', '阶段篇章', '支线副本'];
+const PLOT_TEMPLATE_TYPES = ['完整剧情', '开头模板', '过渡模板', '副本探索模板'];
 const PLOT_FUNCTION_OPTIONS = ['开局建置', '团队组建', '势力经营', '试炼成长', '公开立威', '赛事夺魁',
   '转折揭秘', '危机反噬', '高潮决战', '收束余波', '感情关系', '日常过渡'];
 const PLOT_STAGE_OPTIONS = ['开局', '前期', '中期', '后期', '通用', '卷级'];
@@ -5598,7 +5605,7 @@ function factionTemplateStats() {
 function plotTemplateSavedPanel() {
   const searchText = plotTemplateSearch.trim().toLowerCase();
   const filtered = plotTemplateSaved.filter(item => {
-    if ((item.template_type || '完整剧情') !== '完整剧情') return false;
+    if (plotTemplateFilterType && (item.template_type || '完整剧情') !== plotTemplateFilterType) return false;
     if (plotTemplateFilterScope && item.plot_scope !== plotTemplateFilterScope) return false;
     if (plotTemplateFilterFunction
         && !(item.plot_functions || []).includes(plotTemplateFilterFunction)) return false;
@@ -5606,7 +5613,7 @@ function plotTemplateSavedPanel() {
         && !(item.applicable_stages || []).includes(plotTemplateFilterStage)) return false;
     if (plotTemplateFilterWords
         && plotTemplateWordCountBucket(item) !== plotTemplateFilterWords) return false;
-    return !searchText || [item.name, item.source, item.summary, item.genre]
+    return !searchText || [item.name, item.source, item.summary, item.genre, item.template_type]
       .some(value => String(value || '').toLowerCase().includes(searchText));
   });
   const detail = filtered.find(item => item.id === plotTemplateDetailId);
@@ -5626,6 +5633,8 @@ function plotTemplateSavedPanel() {
     select.addEventListener('change', () => { setter(select.value); plotTemplatePage = 1; render(); });
     return select;
   };
+  const typeSelect = filterSelect('类型', plotTemplateFilterType, PLOT_TEMPLATE_TYPES,
+    value => { plotTemplateFilterType = value; });
   const scopeSelect = filterSelect('范围', plotTemplateFilterScope, PLOT_SCOPE_OPTIONS,
     value => { plotTemplateFilterScope = value; });
   const functionSelect = filterSelect('作用', plotTemplateFilterFunction, PLOT_FUNCTION_OPTIONS,
@@ -5650,7 +5659,7 @@ function plotTemplateSavedPanel() {
         button('批量删除', () => openTemplateBatchDeleteDialog('plot'), 'secondary',
           !plotTemplateSaved.length))),
     element('div', {class: 'character-kit-search-row plot-filter-row'},
-      search, scopeSelect, functionSelect, stageSelect, wordSelect));
+      search, typeSelect, scopeSelect, functionSelect, stageSelect, wordSelect));
 
   return element('section', {class: 'panel character-kit'}, head,
     rows.length ? element('div', {class: 'character-kit-grid plot-kit-grid'}, ...rows.map(plotKitCard))
@@ -5672,27 +5681,37 @@ function plotTemplateCreateView() {
   const info = element('textarea', {rows: 8, maxlength: 6000,
     placeholder: '可留空：留空会按作品公开设定做通用剧情分析；也可以输入起因、冲突、转折、结局'} , plotTemplateInfo);
   info.addEventListener('input', () => { plotTemplateInfo = info.value; });
+  const typeSelect = element('select', {class: 'plot-filter-select', 'aria-label': '模板类型'},
+    ...PLOT_TEMPLATE_TYPES.map(value => element('option', {value, selected: plotTemplateType === value}, value)));
+  typeSelect.addEventListener('change', () => {
+    plotTemplateType = typeSelect.value;
+    render();
+  });
   return element('div', {class: 'template-workshop template-create-page plot-create-page'}, stack(
     element('div', {class: 'template-create-topbar'},
       element('div', {class: 'template-create-heading'},
         element('h2', {}, '新增剧情模板'),
         muted('提交剧情分析任务，完成后自动保存到剧情模板库。')),
       actions(button('返回模板库', () => { plotTemplateCreating = false; render(); }, 'secondary'),
-        button('清空重来', () => { plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = ''; plotTemplateSource = ''; render(); }, 'secondary'))),
+        button('清空重来', () => {
+          plotTemplateNovel = ''; plotTemplateInfo = ''; plotTemplateGenre = '';
+          plotTemplateSource = ''; plotTemplateType = '完整剧情'; render();
+        }, 'secondary'))),
     element('div', {class: 'template-split'},
       panel('剧情信息', stack(
         element('div', {class: 'template-chat-identity three'},
           element('label', {class: 'control'}, '作品/剧情名称', novel),
           element('label', {class: 'control'}, '题材（可选）', genre),
           element('label', {class: 'control'}, '模板来源', source)),
+        element('label', {class: 'control'}, '模板类型', typeSelect),
         element('label', {class: 'control plot-info-field'}, '关键剧情（可留空，留空按公开设定通用分析）', info),
         muted('分析在任务中心运行，可查看思考过程与结果；同一名称与来源再次分析会更新已有模板。'),
         actions(button(plotTemplateAnalyzing ? '正在提交…' : '分析剧情结构',
           () => void analyzePlotTemplates(), 'primary', plotTemplateAnalyzing),
           button('批量分析', () => openTemplateBatchDialog('plot'), 'secondary')))),
       panel('分析说明', stack(
-        muted('完成后自动保存 1 个完整剧情模板：剧情分类、预计正文字数、发起、推进、冲突构造、伏笔构造、剧情关联、结局、出场势力、出场人数、剧情使用建议与关键节点。'),
-        muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源；后三列可留空。'))))));
+        muted('完成后自动保存 1 个所选类型的剧情模板：完整剧情 / 开头模板 / 过渡模板 / 副本探索模板；剧情分类、预计正文字数、发起、推进、冲突构造、伏笔构造、剧情关联、结局、出场势力、出场人数、剧情使用建议与关键节点。'),
+        muted('批量格式（每行一条，字段用｜分隔）：作品/剧情名｜关键剧情｜题材｜模板来源｜模板类型；后三列可留空，类型默认完整剧情。'))))));
 }
 
 function plotTemplateView() {
@@ -5703,7 +5722,7 @@ function plotTemplateView() {
 async function loadPlotTemplates() {
   try {
     const data = await api('/plot-templates', {filters: {limit: 200}});
-    plotTemplateSaved = (data.items || []).filter(item => (item.template_type || '完整剧情') === '完整剧情');
+    plotTemplateSaved = data.items || [];
   } catch (error) {
     plotTemplateSaved = [];
   }
@@ -5729,7 +5748,8 @@ async function analyzePlotTemplates() {
     const path = '/plot-templates/analyze/tasks';
     const payload = {
       novel, plot_info: info, genre: plotTemplateGenre.trim(),
-      source: plotTemplateSource.trim(), thinking: requestThinking(state.modelChoice),
+      source: plotTemplateSource.trim(), template_type: plotTemplateType,
+      thinking: requestThinking(state.modelChoice),
       ...(state.modelChoice ? {model: state.modelChoice} : {}),
     };
     state.lastTask = {path, payload};

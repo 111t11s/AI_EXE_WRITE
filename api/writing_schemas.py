@@ -1743,6 +1743,7 @@ class PlotTemplateAnalyzeRequest(WritingInput):
     plot_info: str = Field(min_length=1, max_length=6000)
     genre: str = Field(default="", max_length=40)
     source: str = Field(default="", max_length=200)
+    template_type: Literal["完整剧情", "开头模板", "过渡模板", "副本探索模板"] = "完整剧情"
 
 
 class CreationTemplateRefs(BaseModel):

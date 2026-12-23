@@ -96,7 +96,6 @@ def _normalize_key(*values) -> str:
 def list_templates(engine, account_id: int, query: str = "", limit: int = 100) -> list[dict]:
     statement = select(plot_template).where(
         plot_template.c.account_id == account_id,
-        plot_template.c.template_type == "完整剧情",
     )
     query = (query or "").strip()
     if query:
@@ -133,7 +132,7 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 "expected_words_min": max(0, int(item.get("expected_words_min") or 0)),
                 "expected_words_max": max(0, int(item.get("expected_words_max") or 0)),
                 "expected_words_basis": str(item.get("expected_words_basis") or "").strip(),
-                "template_type": "完整剧情",
+                "template_type": str(item.get("template_type") or "完整剧情").strip()[:20] or "完整剧情",
                 "summary": str(item.get("summary") or "").strip(),
                 "initiation": str(item.get("initiation") or "").strip(),
                 "progression": str(item.get("progression") or "").strip(),
