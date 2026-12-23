@@ -1,5 +1,9 @@
 """新建小说：五阶段构造与草稿在一次创建中原子落库。"""
 
+from agents import writing_agents as agents
+from api.writing_schemas import (
+    CreationLifecycleAssignment, CreationLifecyclePlan,
+)
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -79,6 +83,10 @@ def test_wizard_create_persists_constructs_and_deletes_draft(novel):
         "perspective": "first",
         "audience": "male",
         "character_mode": "dual",
+        "plot_skeleton": None,
+        "factions": [],
+        "characters": [],
+        "lifecycle_plan": None,
     }
     fetched = client.get(
         f"/api/v1/creation-plans/projects/{project_id}", headers=headers)
@@ -109,3 +117,31 @@ def test_wizard_create_requires_owned_fields_and_keeps_draft_on_validation_error
         headers=headers)
     assert response.status_code == 422
     assert client.get(f"/api/v1/novel-assistant/drafts/{draft_id}", headers=headers).status_code == 200
+
+
+def test_lifecycle_plan_endpoint_returns_faction_and_character_lifecycles(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    plan = CreationLifecyclePlan(
+        factions=[CreationLifecycleAssignment(
+            name="青灵盟", lifecycle_stage="贯穿全文", active_nodes=["前期节点"],
+            function="提供主角团归属", first_node="前期节点", last_node="后期节点")],
+        characters=[CreationLifecycleAssignment(
+            name="主角", lifecycle_stage="贯穿全文", active_nodes=["前期节点"],
+            function="推动主线", first_node="前期节点", last_node="后期节点")],
+        summary="势力与角色贯穿全书。",
+    )
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: plan)
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/lifecycle-plan",
+        json={
+            "title": "生命周期测试", "genre": "玄幻",
+            "plot_skeleton": {"phases": [{"phase": "前期", "nodes": [{"id": "n1", "title": "前期节点"}]}]},
+            "factions": [{"name": "青灵盟"}],
+            "characters": [{"name": "主角"}],
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["factions"][0]["lifecycle_stage"] == "贯穿全文"
+    assert data["characters"][0]["name"] == "主角"

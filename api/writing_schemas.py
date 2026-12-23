@@ -1195,6 +1195,10 @@ class CreationStageConstructs(BaseModel):
     perspective: Literal["first", "third"] = "third"
     audience: Literal["male", "female", "neutral"] = "neutral"
     character_mode: Literal["auto", "single", "dual", "ensemble"] = "auto"
+    plot_skeleton: dict[str, object] | None = None
+    factions: list[dict[str, object]] = Field(default_factory=list, max_length=12)
+    characters: list[dict[str, object]] = Field(default_factory=list, max_length=30)
+    lifecycle_plan: dict[str, object] | None = None
 
 
 class CreationPlanReceipt(BaseModel):
@@ -1525,6 +1529,25 @@ class CreationPlotSkeletonAuditReceipt(Generated):
     limitations: list[str] = Field(default_factory=list, max_length=20)
     skeleton_hash: str = ""
     phase_verdicts: dict[str, Literal["pass", "needs_revision"]] = Field(default_factory=dict)
+
+
+class CreationLifecycleAssignment(Generated):
+    """一个势力或角色在剧情生命周期中的位置。"""
+
+    name: str = Field(min_length=1, max_length=80)
+    lifecycle_stage: Literal["前期", "前中期", "中后期", "贯穿全文"]
+    active_nodes: list[str] = Field(default_factory=list, max_length=20)
+    function: str = Field(default="", max_length=600)
+    first_node: str = Field(default="", max_length=200)
+    last_node: str = Field(default="", max_length=200)
+    note: str = Field(default="", max_length=600)
+
+
+class CreationLifecyclePlan(Generated):
+    factions: list[CreationLifecycleAssignment] = Field(default_factory=list, max_length=12)
+    characters: list[CreationLifecycleAssignment] = Field(default_factory=list, max_length=30)
+    summary: str = Field(default="", max_length=2000)
+    key_points: list[str] = Field(default_factory=list, max_length=10)
 
 
 CreationFlowNode.model_rebuild()

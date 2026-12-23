@@ -110,6 +110,7 @@ class NovelWorkRequest(BaseModel):
     start: str = Field(default="", max_length=2000)
     end: str = Field(default="", max_length=2000)
     plot_skeleton: dict[str, Any] | None = None
+    lifecycle_plan: dict[str, Any] | None = None
     model: str | None = Field(default=None, max_length=40)
 
 
@@ -198,7 +199,7 @@ class NovelDraftPayload(BaseModel):
     """保存新建小说任意阶段的完整草稿：表单、当前阶段、完成标记、模板选择、对话与阶段构造。"""
 
     model_config = ConfigDict(extra="forbid")
-    flow_version: int = Field(default=1, ge=1, le=4)
+    flow_version: int = Field(default=1, ge=1, le=5)
     draft: NovelDraftFields = Field(default_factory=NovelDraftFields)
     stage: int = Field(default=1, ge=1, le=5)
     completed_stages: list[Annotated[int, Field(ge=1, le=5)]] = Field(default_factory=list, max_length=5)
@@ -211,6 +212,7 @@ class NovelDraftPayload(BaseModel):
     character_roster: dict[str, Any] | None = None
     plot_skeleton: dict[str, Any] | None = None
     plot_skeleton_audit: dict[str, Any] | None = None
+    lifecycle_plan: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
     outline_audit: dict[str, Any] | None = None
     world_borrow: dict[str, list[str]] = Field(default_factory=dict)
@@ -250,6 +252,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "characters": request.characters,
         "factions": request.factions,
         "plot_skeleton": request.plot_skeleton,
+        "lifecycle_plan": request.lifecycle_plan,
         "start": request.start,
         "end": request.end,
         "messages": [message.model_dump() for message in getattr(request, "messages", [])],
@@ -440,10 +443,6 @@ async def plot_skeleton(request: StageChatRequest, user: CurrentAccount) -> dict
     from api.writing_schemas import WritingInput
     from agents import writing_agents as agents
 
-    if not request.protagonist:
-        raise HTTPException(422, "请先在关键角色构造阶段选择主角")
-    if not request.characters:
-        raise HTTPException(422, "请先生成角色图鉴")
     if len(request.selected_names) != 1:
         raise HTTPException(422, "剧情骨架需要且只能选择一个世界观模板")
     if not request.plot_names:
@@ -473,6 +472,41 @@ async def plot_skeleton_audit(request: PlotSkeletonAuditRequest, user: CurrentAc
     context["reference_templates"] = references
     result = await generate(agents.CREATION_PLOT_SKELETON_AUDIT, context, WritingInput(model=request.model))
     return validate_plot_skeleton_audit(result, request.model_dump(mode="json"), skeleton)
+
+
+@router.post("/lifecycle-plan", summary="根据融合骨架为势力与角色规划生命周期")
+async def lifecycle_plan(request: NovelWorkRequest, user: CurrentAccount) -> dict:
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    if not request.plot_skeleton:
+        raise HTTPException(422, "请先生成总体剧情骨架")
+    if not request.factions:
+        raise HTTPException(422, "请先生成势力清单")
+    if not request.characters:
+        raise HTTPException(422, "请先生成角色清单")
+    expected_factions = sorted(str(item.get("name") or "").strip()
+                              for item in request.factions if isinstance(item, dict))
+    expected_characters = sorted(str(item.get("name") or "").strip()
+                                for item in request.characters if isinstance(item, dict))
+    context = _stage_context(request, "势力与角色生命周期规划")
+    context["plot_skeleton"] = request.plot_skeleton
+    context["factions"] = request.factions
+    context["characters"] = request.characters
+
+    def validate_lifecycle(result, _context):
+        got_factions = sorted(item.name.strip() for item in result.factions)
+        got_characters = sorted(item.name.strip() for item in result.characters)
+        if got_factions != expected_factions:
+            raise ValueError("生命周期规划必须与势力清单一一对应")
+        if got_characters != expected_characters:
+            raise ValueError("生命周期规划必须与角色清单一一对应")
+
+    result = await _generate_checked(
+        agents.CREATION_LIFECYCLE_PLAN, context, WritingInput(model=request.model),
+        label="生命周期规划", validator=validate_lifecycle)
+    return result.model_dump(mode="json")
 
 
 @router.post("/plot-skeleton/rework", summary="只重写剧情骨架的指定阶段")

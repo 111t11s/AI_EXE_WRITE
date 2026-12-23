@@ -27,7 +27,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
     CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit,
-    CreationPlotSkeleton, CreationPlotSkeletonAudit)
+    CreationPlotSkeleton, CreationPlotSkeletonAudit, CreationLifecyclePlan)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -130,18 +130,21 @@ CREATION_PLOT_SKELETON = WritingRole(
     "words、ratio、outline_mode、outline_notes、requirements 是作品基础；context.selected_names 与 "
     "context.selected_templates 是唯一主世界观；context.auxiliary_world_templates 是最多两个辅助世界观；"
     "context.plot_names 与 context.plot_templates 是用户选择的多个完整剧情模板（至少一个；"
-    "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；context.protagonist 是主角；"
+    "选了多个时必须综合全部模板的功能位与母题，不能只使用其中一个）；"
     "每个剧情模板的 plot_scope/plot_functions/applicable_stages/conflict_scale/预计正文字数/"
     "initiation/progression/ending/conflict_construction/foreshadowing/connections/"
     "faction_analysis/cast_analysis/usage_advice 是结构分析："
     "用 connections 理解它如何承上启下，用 foreshadowing 理解伏笔构造，用 conflict_construction 理解冲突如何升级，"
     "用 faction_analysis/cast_analysis/usage_advice 理解出场势力、出场人数与剧情使用建议，用这些分析决定骨架节点的布局与剧情作用；"
-    "context.characters 是角色图鉴；context.factions 是关键势力；context.messages 是对已确认方向的对话；"
+    "context.protagonist、context.characters、context.factions 可能为空：为空时先按模板分析写功能角色/势力占位（如“主角”“阶段导师”“舞台组织”），"
+    "由后续自动匹配阶段替换成具体名称；非空时必须使用已给出的名称。"
+    "context.messages 是对已确认方向的对话；"
     "context.adaptation_mode 是改编强度。请输出 CreationPlotSkeleton JSON。\n"
     + PLOT_SKELETON_GUIDE
     + "\n" + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE
     + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE +
-    "summary 概括整条宏观剧情线，key_points 写 4—8 条；所有内容必须与 context.factions/context.characters 中的原创名称一致。",
+    "summary 概括整条宏观剧情线，key_points 写 4—8 条；已提供 context.factions/context.characters 时必须使用其中的原创名称，"
+    "为空时可使用功能占位名称。",
     CreationPlotSkeleton, (),
 )
 CREATION_PLOT_SKELETON_REWORK = WritingRole(
@@ -180,6 +183,26 @@ CREATION_PLOT_SKELETON_AUDIT = WritingRole(
     "（前期/中期/后期/整体；全局问题写整体）、node_titles、suggestion。"
     "没有问题时 findings 返回空数组，并在 summary 中说明通过情况。输出 CreationPlotSkeletonAudit JSON。",
     CreationPlotSkeletonAudit, (),
+)
+CREATION_LIFECYCLE_PLAN = WritingRole(
+    "新建小说·势力与角色生命周期规划",
+    "用户正在新建小说。context.plot_skeleton 是已经生成的总体剧情骨架；"
+    "context.factions 是关键势力清单；context.characters 是关键角色清单；"
+    "context 其余字段是作品基础与模板参考。请为每个势力、每个角色制定生命周期规划，"
+    "只能使用 context.factions / context.characters 中已有的名称，不能新增、遗漏或改名。\n"
+    "生命周期只能填「前期、前中期、中后期、贯穿全文」之一：\n"
+    "1. 前期：主要在前段活跃，承担开局、引子、早期阻力或早期舞台；\n"
+    "2. 前中期：从前期延伸至中期，承担成长、组织、阶段对手或持续资源；\n"
+    "3. 中后期：从中期延伸至终局，承担反转、主线敌对、终局力量或最终回收；\n"
+    "4. 贯穿全文：主角、核心同伴、核心对手或长期规则载体，覆盖多阶段。\n"
+    "每个势力/角色写：name、lifecycle_stage、active_nodes（必须引用骨架中的节点标题，至少 1 个；"
+    "若无法确定可合理选择最相关的节点标题）、function（该势力/角色在生命周期中的剧情作用）、"
+    "first_node、last_node（骨架节点标题）、note（退场、回收、转换为盟友/敌对等安排）。"
+    "active_nodes 必须来自 context.plot_skeleton.phases[].nodes[].title；不要编造节点。"
+    "确保骨架的前期/中期/后期都至少有一个主力势力或角色活跃；主角与核心舞台通常为贯穿全文；"
+    "每个阶段都要有明确的对手或阻力来源。"
+    "summary 概括势力与角色的整体生命周期布局，key_points 写 4—8 条。输出 CreationLifecyclePlan JSON。",
+    CreationLifecyclePlan, (),
 )
 
 CHAPTER_PROGRESS_RULES = (
@@ -588,6 +611,8 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "context.selected_templates 是这些模板的可见内容；context.count 是本次必须生成的角色数量；"
     "context.faction_names 是用户选择的势力模板名，context.faction_templates 是这些势力模板的可见内容；"
     "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
+    "如果 context.plot_skeleton 非空，它是已经融合完成的剧情骨架：势力要服务骨架节点中的舞台组织、"
+    "盟友、敌对/阻力、规则方与背景功能，并配合后续生命周期规划；不要另起一套与骨架无关的势力。"
     "先生成关键势力：如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写"
     "对应模板名；如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、"
     "多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
@@ -679,6 +704,8 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "context.selected_templates 是这些模板的可见内容；context.count 是本次必须生成的角色数量；"
     "context.factions 是已经检查通过的关键势力列表（含 alignment/behavior/power_rank/base_power/special_power/special_limit/目标等），"
     "context.faction_names 是这些关键势力的名称；context.messages 是用户与助手的对话。"
+    "如果 context.plot_skeleton 非空，它是融合完成的剧情骨架：角色功能要覆盖骨架节点需要的主角、核心同伴、"
+    "导师/引路人、对手、阶段配角与群像，并配合后续生命周期规划。"
     "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
     "角色只能属于 context.faction_names 中的已有势力，或写“散人”；不得新建、改名或虚构势力。"
     "context.selected_templates 中的 role_position/role_functions/lead_candidate 标识模板定位与用途："
