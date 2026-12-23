@@ -686,3 +686,8 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 新增 `expected_words_min`/`expected_words_max`（正文中文字数区间）与 `expected_words_basis`（估算依据）；模板库显示“约 X—Y 万字”，并支持按范围/作用/阶段/字数筛选。
 - 分析提示词、AI 模板上下文与新建小说剧情模板快照已接入这些字段；旧模板重新分析后补齐。版本串 `plot-classification-20261223`。
 
+任务终止级联取消子任务：
+- `POST /generation-jobs/{id}/cancel` 现在会级联取消该父任务下所有仍在运行的子任务，子任务同步标记失败并写入“任务已终止”；不再出现父任务已终止、子任务继续跑的情况。
+- 父任务异常或取消时在 `finally` 兜底取消后代任务；移入回收站清理任务时也会取消子任务。
+- 新增 `test_generation_job_persistence.py::test_cancel_parent_cancels_running_children` 覆盖该场景。
+

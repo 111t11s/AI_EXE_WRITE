@@ -379,7 +379,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
                               └─ finally：写 app_generation_job（含 request 原文）
 前端 GET /generation-jobs/{id}/events  ← SSE：snapshot + 增量 + 心跳
 
-- 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。任务失败页对已结束任务隐藏「重新连接进度」，改为「重试本步骤」（规划及 `cast_*` 任务可用）。
+- 终止：任务中心对 `running` 任务显示「终止」，调用 `POST /generation-jobs/{id}/cancel`；后端取消 asyncio 任务、标记 `failed`（message=任务已终止）并推送 error 事件，已保存内容不回滚。父任务终止时会级联取消所有运行中的子任务，子任务同样标记 `failed`；父任务异常/取消的 `finally` 也兜底取消子任务，避免父任务结束后子任务继续运行。任务失败页对已结束任务隐藏「重新连接进度」，改为「重试本步骤」（规划及 `cast_*` 任务可用）。
 ```
 
 - `kind` 是细分任务类型（`worldbuilding`/`outline`/`draft`/`consistency`/`trends`…），页面上归并成 12 个分类（`CATEGORY_KINDS`/`KIND_CATEGORY`）。模板分析任务：`character_template` / `character_template_extend` / `plot_template`（完成后自动保存到对应模板库）以及批量父任务 `character_template_batch` / `plot_template_batch` / `faction_template_batch` / `world_template_batch`，统一归入新增的 `templates`（页面显示「模板」）分类；世界观批量子任务为 `world_template_analyze`（与创建小说时文本拆解的 `world_template` 区分），同样归入 `templates`。角色模板发现缺失势力时自动发起 `faction_template` 任务（标题「势力模板创建 · 势力名（作品名）」，`request.auto_created=true`，任务中心可见，不占账号 3 个并发名额；操作成功后保存势力模板并同步成员）。
@@ -792,8 +792,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 916 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 925 例）。
+- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 917 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 926 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 - **测试生成账号约定**：端到端、全流程、批量生成测试统一使用已有账号名为 `admin` 的账号及其自己的项目，不再注册临时普通账号；`is_admin` 权限是否启用由环境决定。若启用管理员权限，它也只能只读查看其他账号的小说，不能用 admin 修改他人作品来跑生成。admin 密码不写入仓库/脚本/日志，由用户提供或复用已授权会话。
 
@@ -807,7 +807,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 916 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 917 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

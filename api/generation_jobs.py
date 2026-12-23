@@ -350,6 +350,7 @@ class JobStore:
         for job_id, job in list(self.jobs.items()):
             if job.project_id != project_id:
                 continue
+            self._cancel_descendants(job.id, "父任务已终止，请核对保存结果后再试。")
             task = self._tasks.get(job_id)
             if task is not None and not task.done():
                 task.cancel()
@@ -359,9 +360,18 @@ class JobStore:
             self._persist(lambda engine: job_db.delete_rows(engine, removed_ids))
         return len(removed_ids)
 
+    def _children_of(self, parent_id):
+        return [job for job in list(self.jobs.values())
+                if isinstance(job.request, dict) and job.request.get("parent_job_id") == parent_id]
+
+    def _cancel_descendants(self, parent_id, message="任务已终止"):
+        for child in self._children_of(parent_id):
+            self.cancel(child, message)
+
     def cancel(self, job, message: str = "任务已终止"):
         """用户主动终止任务：立即标记失败并取消 asyncio 工作，已保存内容不受影响。"""
         if job.status in TERMINAL:
+            self._cancel_descendants(job.id, message)
             return job
         job.cancel_requested = True
         job.status = "failed"
@@ -372,6 +382,7 @@ class JobStore:
         task = self._tasks.get(job.id)
         if task is not None and not task.done():
             task.cancel()
+        self._cancel_descendants(job.id, message)
         final = job_db.snapshot(job)
         self._persist(lambda engine: job_db.save_values(engine, final))
         logger.info("后台生成已终止：任务=%s，类型=%s", job.id, job.kind)
@@ -435,6 +446,10 @@ class JobStore:
                 job.publish("error", job.error)
                 logger.warning("后台生成未完成：任务=%s，异常类型=%s", job.id, type(exc).__name__)
             finally:
+                if job.status != "completed":
+                    # 父任务失败或被取消时，不能留下仍在运行的子任务；
+                    # 项目删除或服务中断等绕过 cancel 接口的路径也在这里兜底。
+                    self._cancel_descendants(job.id, "父任务已终止，请核对保存结果后再试。")
                 job.finished_at = datetime.now(timezone.utc)
                 final = job_db.snapshot(job)
                 self._persist(lambda engine: job_db.save_values(engine, final))

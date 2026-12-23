@@ -1,9 +1,10 @@
 """生成任务持久化：重启后恢复历史、标记中断，并支持手动删除。"""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from api.generation_jobs import JobStore
+from api.generation_jobs import JobStore, current_job_id
 from db import generation_jobs as job_db
 from db.migrate_accounts import create_account
 from test_writing_workflow import create_test_db
@@ -122,3 +123,38 @@ def test_delete_rows_ignores_missing_and_empty_ids():
     engine, _ = setup()
     assert job_db.delete_rows(engine, []) == 0
     assert job_db.delete_rows(engine, ["missing"]) == 0
+
+
+def test_cancel_parent_cancels_running_children():
+    async def scenario():
+        store = JobStore()
+        child_ref = {}
+
+        async def long_child():
+            await asyncio.sleep(3600)
+
+        async def parent_operation():
+            child_ref["job"] = store.start(
+                account_id=1, key="plot-child", kind="plot_template", title="批量子任务",
+                request={"parent_job_id": current_job_id()}, operation=long_child)
+            await store.wait(child_ref["job"])
+
+        parent = store.start(
+            account_id=1, key="plot-batch-cancel", kind="plot_template_batch",
+            title="批量剧情模板分析", operation=parent_operation)
+        for _ in range(100):
+            if child_ref.get("job") is not None:
+                break
+            await asyncio.sleep(0.01)
+        assert child_ref["job"].status == "running"
+
+        store.cancel(parent)
+        await asyncio.sleep(0.05)
+
+        assert parent.status == "failed"
+        assert parent.error["message"] == "任务已终止"
+        assert child_ref["job"].status == "failed"
+        assert child_ref["job"].error["message"] == "任务已终止"
+        assert child_ref["job"].cancel_requested is True
+
+    asyncio.run(scenario())
