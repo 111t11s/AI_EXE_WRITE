@@ -7176,7 +7176,7 @@ function editCreationEntity(entity) {
         {method: 'PUT', data: {draft}});
     },
     success: () => `已保存${entity.name}的新版本。`,
-    after: async () => openWorkshop(),
+    after: async receipt => { replaceCreationEntityLocal(receipt); },
   });
 }
 
@@ -7196,8 +7196,11 @@ async function deleteCreationEntity(entity) {
   if (!globalThis.confirm(`删除草稿「${entity.name}」？`)) return;
   try {
     await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}`, {method: 'DELETE'});
+    const list = entity.kind === 'faction' ? state.creationFactions : state.creationCharacters;
+    const index = list.findIndex(item => String(item.id) === String(entity.id));
+    if (index >= 0) list.splice(index, 1);
     notify(`已删除${entity.name}。`);
-    await openWorkshop();
+    render();
   } catch (error) {
     notify(`删除失败：${error.message}`, 'error');
   }
@@ -7250,7 +7253,7 @@ function showCharacterCandidates(candidates) {
       return {count: result.items?.length || selected.length};
     },
     success: receipt => `已保存 ${receipt.count} 个角色草稿。`,
-    after: async () => openWorkshop(),
+    after: async () => refreshCreationWorkbenchEntities(),
   });
 }
 
@@ -7299,7 +7302,7 @@ function showFactionCandidates(candidates) {
       return {count: result.items?.length || selected.length};
     },
     success: receipt => `已保存 ${receipt.count} 个势力草稿。`,
-    after: async () => openWorkshop(),
+    after: async () => refreshCreationWorkbenchEntities(),
   });
 }
 
@@ -7324,10 +7327,10 @@ function startCreationEntities(kind) {
 
 async function toggleCreationLock(entity) {
   try {
-    await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/lock`,
+    const saved = await api(`/creation-plans/${state.creationPlan.id}/entities/${entity.id}/lock`,
       {method: 'POST', data: {locked: !entity.locked}});
     notify(entity.locked ? `已解锁${entity.name}。` : `已定稿${entity.name}；定稿后进入剧情分配。`);
-    await openWorkshop();
+    replaceCreationEntityLocal(saved);
   } catch (error) {
     notify(`操作失败：${error.message}`, 'error');
   }
@@ -7348,7 +7351,7 @@ async function openCreationVersions(entity) {
               {method: 'POST'});
             document.querySelector('#action-dialog')?.close();
             notify(`已回退到 v${item.version}，并生成新版本。`);
-            await openWorkshop();
+            await refreshCreationWorkbenchEntities();
           } catch (error) {
             notify(`回退失败：${error.message}`, 'error');
           }
@@ -7461,6 +7464,28 @@ function openCreationEntityDetail(entity, kind) {
   overviewParameterDialog(
     `${kind === 'faction' ? '势力' : '角色'}详情：${entity.name}`,
     creationEntityDetailContent(entity, kind));
+}
+
+function replaceCreationEntityLocal(entity) {
+  if (!entity) return;
+  const list = entity.kind === 'faction' ? state.creationFactions : state.creationCharacters;
+  const index = list.findIndex(item => String(item.id) === String(entity.id));
+  if (index >= 0) list[index] = entity;
+  else list.push(entity);
+  render();
+}
+
+async function refreshCreationWorkbenchEntities() {
+  try {
+    const plan = await api(`/creation-plans/projects/${state.project.id}`);
+    const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    state.creationPlan = plan;
+    state.creationFactions = (entities.items || []).filter(item => item.kind === 'faction');
+    state.creationCharacters = (entities.items || []).filter(item => item.kind === 'character');
+    render();
+  } catch (error) {
+    notify(`刷新工作台数据失败：${error.message}`, 'error');
+  }
 }
 
 function startCreationAllocation() {
