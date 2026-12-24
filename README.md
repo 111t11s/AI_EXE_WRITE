@@ -710,3 +710,8 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 后端 `/novel-assistant/plot-skeleton` 的错误提示改为「至少选择一个剧情模板」；创建作品仍要求骨架、势力、角色、生命周期通过。
 - 版本串 `plot-template-select-20261224`。
 
+新建小说 AI 选角与节点需求清单：
+- 融合骨架通过后，阶段构造调用 `POST /novel-assistant/cast-plan`，让 AI 从势力/角色模板库候选中选择势力与角色模板，而不是由前端按来源/关键词打分。
+- 新增 `cast_plan` 草稿字段；AI 返回顶层 `faction_templates` / `character_templates` 与每个骨架节点的 `faction_count`、`character_count`、`expected_faction_templates` / `expected_character_templates`。
+- 前端在「势力与角色」页签展示「AI 选角与势力分析」：节点需求清单、每个节点预期模板、顶层选中模板；随后按 AI 计划生成势力、角色与生命周期。手动「AI 选取势力/角色」也复用该计划。
+- 版本串 `ai-cast-plan-20261224`。

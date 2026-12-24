@@ -265,9 +265,9 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 
 页面固定为**作品基础（阶段 1）→ 阶段构造（阶段 2）**。作品基础仍保存名称、题材、文风、受众、篇幅、分卷比例、改编强度、补充要求等；阶段构造是唯一构造阶段，内部包含「世界观与剧情 / 融合骨架 / 势力与角色 / 生命周期」四个页签。世界观最多选 3 个，第一个为主世界观，其余为辅助世界观并选择借鉴维度；`selected_names`/`selected_templates` 仍只放主世界观，辅助世界观放在 `auxiliary_world_templates` 与 `world_borrow`。剧情模板支持多选（最多 12 个），读取剧情范围、作用、适用阶段、冲突层级、预计正文字数、出场势力/人数与使用建议。
 
-阶段构造顺序：作品基础 + 世界观 + 多个剧情模板 → 融合生成/修改/拼装为总体剧情骨架（`phases` 固定前期/中期/后期 + `ending`；节点含 `size`/`title`/`summary`/`goal`/`obstacle`/`cost`/`relationship_change`/`foreshadowing`/`characters`/`factions`）→ 根据骨架节点自动从势力/角色模板库选取并生成势力、角色（自动匹配推荐，用户可确认/替换/增删）→ 生成势力与角色生命周期规划（`前期/前中期/中后期/贯穿全文`，每个记录含 `lifecycle_stage`、`active_nodes`、`function`、`first_node`、`last_node`、`note`）→ 构造检查通过后可创建作品。`/novel-assistant/plot-skeleton` 生成骨架（生成时不再要求先有主角/角色）；`/plot-skeleton/audit` 审查并写 `phase_verdicts`；`/plot-skeleton/rework` 只返工指定阶段；`/lifecycle-plan` 生成生命周期规划。`/faction-roster`、`/faction-audit`、`/character-roster`（`roster_mode=characters_only`）继续按骨架上下文生成势力/角色并检查；旧 `/outline-flow`、`/outline-audit` 保留给旧客户端，最终新流程不把分卷大纲作为创建前置。
+阶段构造顺序：作品基础 + 世界观 + 多个剧情模板 → 融合生成/修改/拼装为总体剧情骨架（`phases` 固定前期/中期/后期 + `ending`；节点含 `size`/`title`/`summary`/`goal`/`obstacle`/`cost`/`relationship_change`/`foreshadowing`/`characters`/`factions`）→ 骨架通过后调用 `/novel-assistant/cast-plan`，由 AI 读取融合骨架与势力/角色模板库，选出需要的势力与角色模板，并列出每个骨架节点需要的势力/角色数量及预期模板；前端展示“AI 选角与势力分析”，用户可确认/替换/增删，再生成势力、角色 → 生成势力与角色生命周期规划（`前期/前中期/中后期/贯穿全文`，每个记录含 `lifecycle_stage`、`active_nodes`、`function`、`first_node`、`last_node`、`note`）→ 构造检查通过后可创建作品。`/novel-assistant/plot-skeleton` 生成骨架（生成时不再要求先有主角/角色）；`/plot-skeleton/audit` 审查并写 `phase_verdicts`；`/plot-skeleton/rework` 只返工指定阶段；`/cast-plan` 让 AI 根据骨架与模板库选角并输出每节点需求；`/lifecycle-plan` 生成生命周期规划。`/faction-roster`、`/faction-audit`、`/character-roster`（`roster_mode=characters_only`）继续按骨架上下文生成势力/角色并检查；旧 `/outline-flow`、`/outline-audit` 保留给旧客户端，最终新流程不把分卷大纲作为创建前置。
 
-草稿是账号级数据，存在 `app_novel_creation_draft`，完整内容在 `payload` JSON；新保存的草稿 `flow_version=5`，`stage` 为 1 或 2。旧四/五阶段草稿加载时映射到阶段 1/2（旧阶段 2/3/4 统一落到阶段构造；旧阶段完成标记只保留阶段 1，需重新完成新流程）。`payload` 除 `draft`/`selected`/`world_borrow`/`faction_roster`/`faction_audit`/`character_roster`/`plot_skeleton`/`plot_skeleton_audit` 外，新增 `lifecycle_plan`；创建作品时把 `plot_skeleton`、`factions`、`characters`、`lifecycle_plan` 与阶段总结写入 `CreationStageConstructs`。草稿保存/续接逻辑不变：阶段切换、模板变化、生成构造、编辑实体后静默自动保存。作品创建仍走 `POST /novel-assistant/new-novel/projects`，项目、创作计划、模板引用、阶段构造与删除草稿同一事务；新流程创建门槛是：骨架通过、势力检查通过、角色生成并选主角、生命周期规划已生成（不再要求分卷大纲）。
+草稿是账号级数据，存在 `app_novel_creation_draft`，完整内容在 `payload` JSON；新保存的草稿 `flow_version=5`，`stage` 为 1 或 2。旧四/五阶段草稿加载时映射到阶段 1/2（旧阶段 2/3/4 统一落到阶段构造；旧阶段完成标记只保留阶段 1，需重新完成新流程）。`payload` 除 `draft`/`selected`/`world_borrow`/`faction_roster`/`faction_audit`/`character_roster`/`plot_skeleton`/`plot_skeleton_audit` 外，新增 `cast_plan`、`lifecycle_plan`；创建作品时把 `plot_skeleton`、`factions`、`characters`、`lifecycle_plan` 与阶段总结写入 `CreationStageConstructs`。草稿保存/续接逻辑不变：阶段切换、模板变化、生成构造、编辑实体后静默自动保存。作品创建仍走 `POST /novel-assistant/new-novel/projects`，项目、创作计划、模板引用、阶段构造与删除草稿同一事务；新流程创建门槛是：骨架通过、势力检查通过、角色生成并选主角、生命周期规划已生成（不再要求分卷大纲）。
 
 核心接口（均在 `/api/v1` 下）：
 
@@ -276,6 +276,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | `POST /novel-assistant/plot-skeleton` | 按作品基础、主/辅世界观和多个剧情模板（完整剧情/开头/过渡/副本探索）生成总体骨架（不要求先有主角/角色；同步模型调用） |
 | `POST /novel-assistant/plot-skeleton/audit` | 校验骨架阶段结构、节点目标/阻力/代价/关系/伏笔、最终决战与结局；按阶段返回 `phase_verdicts`，`fix` 阻断 |
 | `POST /novel-assistant/plot-skeleton/rework` | 只重写指定阶段，其余阶段保持不变 |
+| `POST /novel-assistant/cast-plan` | AI 根据融合骨架、模板库候选分析需要的势力/角色模板，输出顶层选中的模板与每个节点需要的势力/角色数量及预期模板；校验模板名、节点覆盖、数量一致与主角候选 |
 | `POST /novel-assistant/lifecycle-plan` | 根据骨架、势力清单和角色清单生成生命周期规划；每个势力/角色只能归入前期/前中期/中后期/贯穿全文，名称必须与输入一一对应 |
 | `POST /novel-assistant/faction-roster` / `faction-audit` | 基于主世界观、骨架上下文与势力模板生成关键势力并做体系检查 |
 | `POST /novel-assistant/character-roster` | `roster_mode=characters_only` 时基于骨架、关键势力和角色模板生成角色；至少 1 个 `lead_candidate=true` 角色模板 |
@@ -778,8 +779,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 920 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 929 例）。
+- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 922 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 931 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 - **测试生成账号约定**：端到端、全流程、批量生成测试统一使用已有账号名为 `admin` 的账号及其自己的项目，不再注册临时普通账号；`is_admin` 权限是否启用由环境决定。若启用管理员权限，它也只能只读查看其他账号的小说，不能用 admin 修改他人作品来跑生成。admin 密码不写入仓库/脚本/日志，由用户提供或复用已授权会话。
 
@@ -793,7 +794,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 920 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 922 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

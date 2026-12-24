@@ -2,6 +2,7 @@
 
 from agents import writing_agents as agents
 from api.writing_schemas import (
+    CreationCastNodeNeed, CreationCastPlan, CreationCastTemplateChoice,
     CreationLifecycleAssignment, CreationLifecyclePlan,
 )
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -145,3 +146,75 @@ def test_lifecycle_plan_endpoint_returns_faction_and_character_lifecycles(novel,
     data = response.json()
     assert data["factions"][0]["lifecycle_stage"] == "贯穿全文"
     assert data["characters"][0]["name"] == "主角"
+
+
+def test_cast_plan_endpoint_selects_templates_and_node_needs(novel, monkeypatch):
+    headers = novel["headers"]["writer"]
+    skeleton = {
+        "phases": [
+            {"phase": "前期", "nodes": [{"title": "前期节点"}]},
+            {"phase": "中期", "nodes": [{"title": "中期节点"}]},
+            {"phase": "后期", "nodes": [{"title": "后期节点"}]},
+        ],
+    }
+    plan = CreationCastPlan(
+        faction_templates=[CreationCastTemplateChoice(
+            name="青灵盟", source="《测试势力》", reason="主角归属")],
+        character_templates=[CreationCastTemplateChoice(
+            name="主角", source="《测试角色》", reason="可作主角候选")],
+        nodes=[
+            CreationCastNodeNeed(
+                phase="前期", node_title="前期节点", faction_count=1, character_count=1,
+                expected_faction_templates=["青灵盟"], expected_character_templates=["主角"],
+                reason="开局需要归属与主角"),
+            CreationCastNodeNeed(
+                phase="中期", node_title="中期节点", faction_count=1, character_count=1,
+                expected_faction_templates=["青灵盟"], expected_character_templates=["主角"],
+                reason="中期需要同一势力推动"),
+            CreationCastNodeNeed(
+                phase="后期", node_title="后期节点", faction_count=1, character_count=1,
+                expected_faction_templates=["青灵盟"], expected_character_templates=["主角"],
+                reason="后期回收"),
+        ],
+        summary="AI 选角。", key_points=["主角贯穿"],
+    )
+    monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: plan)
+    response = novel["client"].post(
+        "/api/v1/novel-assistant/cast-plan",
+        json={
+            "title": "AI 选角测试", "genre": "玄幻",
+            "plot_skeleton": skeleton,
+            "faction_options": [{"name": "青灵盟", "source": "《测试势力》", "summary": "势力"}],
+            "character_options": [{"name": "主角", "source": "《测试角色》", "summary": "角色",
+                                   "lead_candidate": True}],
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["faction_templates"][0]["name"] == "青灵盟"
+    assert data["character_templates"][0]["name"] == "主角"
+    assert [node["node_title"] for node in data["nodes"]] == ["前期节点", "中期节点", "后期节点"]
+
+
+def test_cast_plan_is_persisted_in_novel_draft(novel):
+    headers = novel["headers"]["writer"]
+    created = novel["client"].post(
+        "/api/v1/novel-assistant/drafts",
+        json={
+            "flow_version": 5, "stage": 2,
+            "draft": {"title": "选角草稿", "genre": "玄幻", "styles": "平实自然"},
+            "cast_plan": {
+                "faction_templates": [{"name": "青灵盟"}],
+                "character_templates": [{"name": "主角"}],
+                "nodes": [{"phase": "前期", "node_title": "节点"}],
+                "summary": "选角计划",
+            },
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    saved = novel["client"].get(
+        f"/api/v1/novel-assistant/drafts/{created.json()['item']['id']}", headers=headers)
+    assert saved.status_code == 200
+    assert saved.json()["item"]["payload"]["cast_plan"]["summary"] == "选角计划"

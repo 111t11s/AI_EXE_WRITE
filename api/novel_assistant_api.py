@@ -120,6 +120,25 @@ class StageChatRequest(NovelWorkRequest):
     roster_mode: Literal["combined", "characters_only"] = "combined"
 
 
+class CastTemplateOption(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    genre: str = Field(default="", max_length=40)
+    summary: str = Field(default="", max_length=1000)
+    faction_type: str = Field(default="", max_length=80)
+    alignment: str = Field(default="", max_length=80)
+    role_position: str = Field(default="", max_length=80)
+    role_functions: list[str] = Field(default_factory=list, max_length=20)
+    lead_candidate: bool = False
+    factions: list[str] = Field(default_factory=list, max_length=20)
+
+
+class CreationCastPlanRequest(NovelWorkRequest):
+    faction_options: list[CastTemplateOption] = Field(default_factory=list, max_length=300)
+    character_options: list[CastTemplateOption] = Field(default_factory=list, max_length=300)
+
+
 class FactionAuditRequest(NovelWorkRequest):
     factions: list[CreationRosterFaction] = Field(min_length=1, max_length=12)
 
@@ -213,6 +232,7 @@ class NovelDraftPayload(BaseModel):
     plot_skeleton: dict[str, Any] | None = None
     plot_skeleton_audit: dict[str, Any] | None = None
     lifecycle_plan: dict[str, Any] | None = None
+    cast_plan: dict[str, Any] | None = None
     outline_flow: dict[str, Any] | None = None
     outline_audit: dict[str, Any] | None = None
     world_borrow: dict[str, list[str]] = Field(default_factory=dict)
@@ -506,6 +526,93 @@ async def lifecycle_plan(request: NovelWorkRequest, user: CurrentAccount) -> dic
     result = await _generate_checked(
         agents.CREATION_LIFECYCLE_PLAN, context, WritingInput(model=request.model),
         label="生命周期规划", validator=validate_lifecycle)
+    return result.model_dump(mode="json")
+
+
+@router.post("/cast-plan", summary="AI 根据融合骨架选择势力与角色模板并列出每节点需求")
+async def cast_plan(request: CreationCastPlanRequest, user: CurrentAccount) -> dict:
+    from api.novel_writing_api import generate
+    from api.writing_schemas import WritingInput
+    from agents import writing_agents as agents
+
+    if not request.plot_skeleton:
+        raise HTTPException(422, "请先生成总体剧情骨架")
+    if not request.faction_options or not request.character_options:
+        raise HTTPException(422, "势力或角色模板库为空，无法进行 AI 选角")
+    if not any(option.lead_candidate for option in request.character_options):
+        raise HTTPException(422, "角色模板库没有可作主角候选的模板")
+
+    def resolve_option(choice, options):
+        matches = [option for option in options if option.name.strip() == choice.name.strip()]
+        if not matches:
+            return None
+        if choice.source.strip():
+            exact = [option for option in matches if option.source.strip() == choice.source.strip()]
+            if exact:
+                return exact[0]
+        return matches[0]
+
+    def validate_plan(result, _context):
+        chosen_factions = []
+        for choice in result.faction_templates:
+            option = resolve_option(choice, request.faction_options)
+            if option is None:
+                raise ValueError(f"AI 选择了不存在的势力模板：{choice.name}")
+            chosen_factions.append(option)
+        chosen_characters = []
+        for choice in result.character_templates:
+            option = resolve_option(choice, request.character_options)
+            if option is None:
+                raise ValueError(f"AI 选择了不存在的角色模板：{choice.name}")
+            chosen_characters.append(option)
+        if not chosen_factions:
+            raise ValueError("AI 选角结果必须至少包含 1 个势力模板")
+        if not chosen_characters:
+            raise ValueError("AI 选角结果必须至少包含 1 个角色模板")
+        if not any(option.lead_candidate for option in chosen_characters):
+            raise ValueError("AI 选角结果必须包含至少 1 个可作主角候选的角色模板")
+        chosen_faction_names = {option.name.strip() for option in chosen_factions}
+        chosen_character_names = {option.name.strip() for option in chosen_characters}
+        expected_nodes = set()
+        for phase in request.plot_skeleton.get("phases", []) or []:
+            phase_name = str(phase.get("phase") or "").strip()
+            for node in phase.get("nodes", []) or []:
+                expected_nodes.add((phase_name, str(node.get("title") or "").strip()))
+        got_nodes = {(node.phase, node.node_title.strip()) for node in result.nodes}
+        if not expected_nodes:
+            raise ValueError("剧情骨架没有可分析的节点")
+        if got_nodes != expected_nodes:
+            raise ValueError("节点需求清单必须覆盖剧情骨架的全部节点，且 phase/node_title 对应一致")
+        for node in result.nodes:
+            if node.faction_count != len(node.expected_faction_templates):
+                raise ValueError(f"节点「{node.node_title}」的势力数量与预期模板数量不一致")
+            if node.character_count != len(node.expected_character_templates):
+                raise ValueError(f"节点「{node.node_title}」的角色数量与预期模板数量不一致")
+            if any(name.strip() not in chosen_faction_names for name in node.expected_faction_templates):
+                raise ValueError(f"节点「{node.node_title}」引用了未选择的势力模板")
+            if any(name.strip() not in chosen_character_names for name in node.expected_character_templates):
+                raise ValueError(f"节点「{node.node_title}」引用了未选择的角色模板")
+
+    context = _stage_context(request, "AI 选角与势力规划")
+    context["plot_skeleton"] = request.plot_skeleton
+    context["faction_options"] = [option.model_dump(mode="json") for option in request.faction_options]
+    context["character_options"] = [option.model_dump(mode="json") for option in request.character_options]
+    # 这里是选择模板库中的名称，不是生成原创实体名，不能触发模板原创性避让。
+    context["avoid_template_names"] = []
+    payload = WritingInput(model=request.model)
+    result = await generate(agents.CREATION_CAST_PLAN, context, payload)
+    try:
+        validate_plan(result, context)
+    except ValueError as exc:
+        retry_context = {
+            **context,
+            "retry_note": f"上一次 AI 选角计划未通过校验：{exc}。请严格按候选名称、节点标题和数量要求重新输出。",
+        }
+        result = await generate(agents.CREATION_CAST_PLAN, retry_context, payload)
+        try:
+            validate_plan(result, retry_context)
+        except ValueError as exc2:
+            raise HTTPException(502, f"AI 选角计划未通过校验：{exc2}") from None
     return result.model_dump(mode="json")
 
 

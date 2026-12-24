@@ -27,7 +27,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
     CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
     CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit,
-    CreationPlotSkeleton, CreationPlotSkeletonAudit, CreationLifecyclePlan)
+    CreationPlotSkeleton, CreationPlotSkeletonAudit, CreationLifecyclePlan, CreationCastPlan)
 from api.chapter_shape import shape_prompt
 from agents.setting_expansion_skills import setting_expansion_skill_prompt
 from core.config import get_settings
@@ -205,6 +205,29 @@ CREATION_LIFECYCLE_PLAN = WritingRole(
     "每个阶段都要有明确的对手或阻力来源。"
     "summary 概括势力与角色的整体生命周期布局，key_points 写 4—8 条。输出 CreationLifecyclePlan JSON。",
     CreationLifecyclePlan, (),
+)
+CREATION_CAST_PLAN = WritingRole(
+    "新建小说·AI 选角与势力规划",
+    "用户正在新建小说。context.plot_skeleton 是已经融合并通过阶段验证的总体剧情骨架，"
+    "context.plot_names/context.plot_templates 是已选剧情模板；context.faction_options 是势力模板库候选，"
+    "context.character_options 是角色模板库候选。请先阅读骨架阶段、节点目标/阻力/代价/关系变化/伏笔，"
+    "再分析这个故事需要哪些势力与相关角色，并从候选中挑选最合适的模板。\n"
+    "只能从 context.faction_options / context.character_options 中选择模板，name 必须逐字使用候选名称，"
+    "source 尽量填写候选来源，不能编造库外模板名。\n"
+    "选择原则：势力模板与角色模板要能支撑骨架每个阶段的主要冲突、阻力、盟友、导师、亲人和阶段配角；"
+    "至少选择 1 个 lead_candidate=true 的角色模板作为主角候选；势力一般 4—8 个、角色一般 6—12 个，"
+    "以骨架实际需要为准，不得超过模板库限制。\n"
+    "顶层 faction_templates/character_templates 写出最终需要的模板，并分别给出 reason（为什么需要它）；"
+    "这两个列表应是所有节点预期模板的并集，不要选完全用不到的模板。\n"
+    "context.plot_skeleton.phases 中的每个节点都必须单独列出，nodes 中的 phase/node_title 必须与骨架节点一一对应；"
+    "每个节点写 faction_count、character_count、expected_faction_templates、expected_character_templates、reason。"
+    "faction_count 必须等于该节点 expected_faction_templates 的数量，character_count 必须等于 "
+    "expected_character_templates 的数量；数组中的模板名必须来自顶层已选模板。"
+    "一个节点可以写 0 个势力或 0 个角色；只列该节点真正需要的模板，不要为了凑数重复或填无关模板。"
+    "同时说明该节点的势力/角色在这一段承担的功能。\n"
+    "summary 概括整体选角逻辑；key_points 写 4—8 条，覆盖主角候选、核心势力、阶段配角和需要避开的选角风险。"
+    "输出 CreationCastPlan JSON。",
+    CreationCastPlan, (),
 )
 
 CHAPTER_PROGRESS_RULES = (

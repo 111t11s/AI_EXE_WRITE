@@ -1550,6 +1550,34 @@ class CreationLifecyclePlan(Generated):
     key_points: list[str] = Field(default_factory=list, max_length=10)
 
 
+class CreationCastTemplateChoice(Generated):
+    """AI 从模板库中挑选的势力/角色模板。"""
+
+    name: str = Field(min_length=1, max_length=160)
+    source: str = Field(default="", max_length=200)
+    reason: str = Field(default="", max_length=600)
+
+
+class CreationCastNodeNeed(Generated):
+    """一个骨架节点需要的势力/角色数量与预期模板。"""
+
+    phase: Literal["前期", "中期", "后期"]
+    node_title: str = Field(min_length=1, max_length=160)
+    faction_count: int = Field(default=0, ge=0, le=12)
+    character_count: int = Field(default=0, ge=0, le=30)
+    expected_faction_templates: list[str] = Field(default_factory=list, max_length=12)
+    expected_character_templates: list[str] = Field(default_factory=list, max_length=30)
+    reason: str = Field(default="", max_length=600)
+
+
+class CreationCastPlan(Generated):
+    faction_templates: list[CreationCastTemplateChoice] = Field(default_factory=list, max_length=12)
+    character_templates: list[CreationCastTemplateChoice] = Field(default_factory=list, max_length=30)
+    nodes: list[CreationCastNodeNeed] = Field(default_factory=list, max_length=60)
+    summary: str = Field(default="", max_length=2000)
+    key_points: list[str] = Field(default_factory=list, max_length=20)
+
+
 CreationFlowNode.model_rebuild()
 
 
