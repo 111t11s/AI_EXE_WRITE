@@ -429,7 +429,7 @@ async def outline_flow(request: StageChatRequest, user: CurrentAccount):
     if len(request.selected_names) != 1:
         raise HTTPException(422, "大纲构造需要且只能选择一个世界观模板")
     if not request.plot_names:
-        raise HTTPException(422, "大纲构造至少需要选择一个完整剧情模板")
+        raise HTTPException(422, "大纲构造至少需要选择一个剧情模板")
     context = _stage_context(request, "世界观与大纲构造")
     result = await _generate_checked(agents.CREATION_OUTLINE_FLOW, context,
                                      WritingInput(model=request.model), label="大纲流程")
@@ -446,7 +446,7 @@ async def plot_skeleton(request: StageChatRequest, user: CurrentAccount) -> dict
     if len(request.selected_names) != 1:
         raise HTTPException(422, "剧情骨架需要且只能选择一个世界观模板")
     if not request.plot_names:
-        raise HTTPException(422, "剧情骨架至少需要选择一个完整剧情模板")
+        raise HTTPException(422, "剧情骨架至少需要选择一个剧情模板")
     context = _stage_context(request, "剧情骨架构造")
     result = await _generate_checked(
         agents.CREATION_PLOT_SKELETON, context, WritingInput(model=request.model),

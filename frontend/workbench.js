@@ -10862,8 +10862,7 @@ async function loadNewNovelTemplates() {
     api('/faction-templates', {filters: {limit: 200}}),
   ]);
   const pick = result => result.status === 'fulfilled' ? (result.value.items || []) : [];
-  const plotItems = pick(plot).filter(item => (item.template_type || '完整剧情') === '完整剧情');
-  newNovelTemplates = {world: pick(world), character: pick(character), plot: plotItems,
+  newNovelTemplates = {world: pick(world), character: pick(character), plot: pick(plot),
     faction: pick(faction)};
   const failed = [world, character, plot, faction].filter(result => result.status === 'rejected').length;
   if (failed) newNovelTemplateError = `有 ${failed} 类模板加载失败`;
@@ -11081,7 +11080,7 @@ function newNovelTemplateCompactPicker(kind, title) {
 function newNovelPlotSelectionSummary() {
   const names = newNovelSelectedTemplateSnapshots('plot').map(item => item.name).filter(Boolean);
   return element('span', {class: 'muted', title: names.join('、')},
-    names.length ? `完整剧情：已选 ${names.length} 个` : '完整剧情：未选择');
+    names.length ? `剧情模板：已选 ${names.length} 个` : '剧情模板：未选择');
 }
 
 function newNovelStageBar(number, title, picker) {
@@ -11097,7 +11096,7 @@ function openNewNovelTemplatePicker(kind) {
   if (newNovelTemplateError) { notify('模板加载失败，请先重新加载模板。', 'error'); return; }
   const items = newNovelTemplates[kind] || [];
   if (!items.length) { notify('暂无可用模板。', 'error'); return; }
-    const title = {world: '世界观模板', character: '角色模板', plot: '完整剧情', faction: '势力模板'}[kind] || '模板';
+    const title = {world: '世界观模板', character: '角色模板', plot: '剧情模板', faction: '势力模板'}[kind] || '模板';
     let selected = new Set(newNovelSelected[kind]);
     if (kind !== 'world' && selected.size > newNovelTemplateLimit(kind)) {
     selected = new Set([...selected].slice(0, newNovelTemplateLimit(kind)));
@@ -12039,7 +12038,7 @@ async function refreshNewNovelOutlineFlow() {
   render();
   try {
     const messages = newNovelChat.world.length ? newNovelChat.world : [{
-      role: 'user', content: '请根据已选世界观/完整剧情模板、主角、关键势力与角色图鉴生成从开始到结束的完整大纲流程图。',
+    role: 'user', content: '请根据已选世界观/剧情模板、主角、关键势力与角色图鉴生成从开始到结束的完整大纲流程图。',
     }];
     const data = await post('/novel-assistant/outline-flow', newNovelStagePayload('world', messages));
     if (requestToken !== newNovelOutlineToken) return;
@@ -12116,7 +12115,7 @@ function newNovelPlotSkeletonPhaseFindings(phase) {
 async function refreshNewNovelPlotSkeleton() {
   if (newNovelLoading) return;
   if (!newNovelOutlineTemplatesReady()) {
-    newNovelPlotSkeletonError = '请先在阶段顶部选择至少 1 个完整剧情模板。';
+    newNovelPlotSkeletonError = '请先在阶段顶部选择至少 1 个剧情模板。';
     render();
     return;
   }
@@ -12136,7 +12135,7 @@ async function refreshNewNovelPlotSkeleton() {
   try {
     const messages = newNovelChat.world.length ? newNovelChat.world : [{
       role: 'user',
-      content: '请根据已选世界观、作品基础和多个完整剧情模板，先融合拼装前期/中期/后期三阶段宏观剧情骨架；先不用填入具体角色/势力名称。',
+      content: '请根据已选世界观、作品基础和多个剧情模板（完整剧情/开头模板/过渡模板/副本探索模板），先融合拼装前期/中期/后期三阶段宏观剧情骨架；开头模板用于开局钩子，过渡模板用于阶段衔接，副本模板用于独立探索段；先不用填入具体角色/势力名称。',
     }];
     const data = await post('/novel-assistant/plot-skeleton', newNovelStagePayload('world', messages));
     if (requestToken !== newNovelPlotSkeletonToken) return;
@@ -12477,8 +12476,8 @@ function newNovelPlotSkeletonBlock() {
   if (!newNovelOutlineTemplatesReady()) {
     return element('section', {class: 'new-novel-skeleton-panel'},
       element('div', {class: 'new-novel-flow-head'}, element('div', {class: 'new-novel-flow-heading'},
-        element('strong', {}, '剧情骨架（宏观三阶段）'), muted('等待完整剧情模板'))),
-      element('div', {class: 'new-novel-flow-empty'}, muted('请先在阶段顶部选择至少 1 个完整剧情模板。')));
+    element('strong', {}, '剧情骨架（宏观三阶段）'), muted('等待剧情模板'))),
+      element('div', {class: 'new-novel-flow-empty'}, muted('请先在阶段顶部选择至少 1 个剧情模板。')));
   }
   if (!newNovelPlotSkeleton && !newNovelPlotSkeletonBusy && !newNovelPlotSkeletonError
       && !newNovelOutlineFlow && !newNovelLoading) {
@@ -12541,8 +12540,8 @@ function newNovelPlotSkeletonBlock() {
     newNovelPlotSkeletonAuditError ? muted(`阶段审查失败：${newNovelPlotSkeletonAuditError}`) : null,
     element('div', {class: 'new-novel-skeleton-template-note', title: plotNames.join('、')},
       plotNames.length > 1
-        ? `已选 ${plotNames.length} 个完整剧情模板，骨架会综合全部模板`
-        : `已选 ${plotNames.length} 个完整剧情模板`),
+        ? `已选 ${plotNames.length} 个剧情模板，骨架会综合全部模板`
+        : `已选 ${plotNames.length} 个剧情模板`),
     !skeleton ? element('div', {class: 'new-novel-flow-empty'}, muted('等待生成宏观剧情骨架…')) : null,
     ...phaseSections,
     ending ? element('section', {class: 'new-novel-skeleton-ending'},
@@ -12691,7 +12690,7 @@ function refreshNewNovelStageChatForTemplate(kind) {
     newNovelOutlineError = '';
     newNovelOutlineBusy = false;
     newNovelCompleted.delete(4);
-    notify('完整剧情模板已更新，正在按新模板重新生成剧情骨架…', '', 3000);
+    notify('剧情模板已更新，正在按新模板重新生成剧情骨架…', '', 3000);
     render();
     if (newNovelOutlineTemplatesReady()) void refreshNewNovelPlotSkeleton();
   }
@@ -13270,7 +13269,7 @@ function newNovelOutlineFlowBlock() {
           muted(`主角：${protagonist.name} · 等待模板`))),
       element('div', {class: 'new-novel-flow-scroll new-novel-flow-empty'},
       muted(`${newNovelWorldTemplateReady() ? '' : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度；'}`
-          + '请在阶段顶部选择至少 1 个完整剧情模板（可多选，最多 12 个）。')));
+    + '请在阶段顶部选择至少 1 个剧情模板（可多选，最多 12 个）。')));
   }
   if (!newNovelOutlineFlow && !newNovelOutlineBusy && !newNovelLoading && !newNovelOutlineError
       && newNovelSkeletonGateSatisfied()) {
@@ -13358,7 +13357,7 @@ function openNewNovelStageDetail(id) {
       ['补充要求', newNovelDraft.requirements || '无']);
   } else if (id === 2) {
     rows.push(['世界观模板', selectedNames('world').join('、') || '未选择'],
-      ['完整剧情模板', selectedNames('plot').join('、') || '未选择'],
+      ['剧情模板', selectedNames('plot').join('、') || '未选择'],
       ['融合骨架', newNovelPlotSkeleton
         ? (newNovelPlotSkeletonPassed() ? '已通过阶段验证' : '需要返工') : '未生成'],
       ['关键势力数量', String(newNovelFactions().length || '未生成')],
@@ -13377,7 +13376,7 @@ function openNewNovelStageDetail(id) {
   } else if (id === 4) {
     rows.push(['主角', newNovelProtagonist()?.name || '未选择'],
       ['世界观模板', selectedNames('world').join('、') || '未选择'],
-      ['完整剧情模板', selectedNames('plot').join('、') || '未选择'],
+      ['剧情模板', selectedNames('plot').join('、') || '未选择'],
       ['大纲策略', {guided: '按模板与问询引导', free: '尽量自由生成', strict: '严格按模板结构'}[newNovelDraft.outlineMode] || '引导'],
       ['分卷预算', weights.map((weight, index) => `第${index + 1}卷 ${Math.round(totalWords * weight / weightSum).toLocaleString()} 字`).join('；')],
       ['结构审查', newNovelOutlineAudit
@@ -13486,7 +13485,7 @@ function newNovelConstructionStatusHint() {
     return '请先选择最多 3 个世界观，指定 1 个主世界观；辅助世界观至少保留一个借鉴维度。';
   }
   if (!newNovelSelectedTemplateSnapshots('plot').length) {
-    return '请选择至少 1 个完整剧情模板（可多选）。';
+    return '请选择至少 1 个剧情模板（可多选）。';
   }
   if (!newNovelPlotSkeleton) return '请在「融合骨架」生成总体剧情骨架。';
   if (!newNovelPlotSkeletonPassed()) return '请先处理融合骨架的必须返工项。';
@@ -13511,7 +13510,7 @@ function newNovelConstructionWorldBlock() {
       }, 'primary', !canGenerate || newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy))),
     element('div', {class: 'new-novel-flow-empty'},
       muted(worldNames.length ? `世界观（${worldNames.length}）：${worldNames.join('、')}` : '尚未选择世界观'),
-      muted(plotNames.length ? `完整剧情模板（${plotNames.length}）：${plotNames.join('、')}` : '尚未选择完整剧情模板')),
+      muted(plotNames.length ? `剧情模板（${plotNames.length}）：${plotNames.join('、')}` : '尚未选择剧情模板')),
     muted('世界观的辅助借鉴维度在主世界观选择弹窗中设置；确认后系统会把作品基础、世界观与多个剧情模板融合成一个总体骨架。'));
 }
 
@@ -13568,7 +13567,7 @@ function newNovelConstructionWorkspace() {
   return stack(
     newNovelStageBar(2, '阶段构造', actions(
       newNovelTemplateCompactPicker('world', '世界观'),
-      newNovelTemplateCompactPicker('plot', '完整剧情（可多选）'))),
+      newNovelTemplateCompactPicker('plot', '剧情模板（可多选）'))),
     newNovelSameSourceWarning(),
     newNovelConstructionTabs(),
     content,
@@ -13752,7 +13751,7 @@ function newNovelView() {
       const stageHead = stack(
         newNovelStageBar(4, '剧情骨架与大纲构造', actions(
           element('span', {class: 'muted', title: '世界观模板在关键势力构造阶段选择'}, `世界观：${worldName}`),
-          newNovelTemplateCompactPicker('plot', '完整剧情（可多选）'))),
+      newNovelTemplateCompactPicker('plot', '剧情模板（可多选）'))),
         newNovelSameSourceWarning(),
         tabs);
       if (activeTab === 'skeleton') {
@@ -13779,8 +13778,8 @@ function newNovelView() {
         element('div', {class: 'new-novel-create-bar'},
           actions(button('上一步', () => newNovelGoStage(3), 'secondary')),
           !newNovelOutlineTemplatesReady() ? muted(newNovelWorldTemplateReady()
-            ? '请先在阶段顶部选择至少 1 个完整剧情模板。'
-            : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度，再在阶段顶部选择至少 1 个完整剧情模板。')
+    ? '请先在阶段顶部选择至少 1 个剧情模板。'
+    : '请先在关键势力构造阶段选择主世界观并设置辅助借鉴维度，再在阶段顶部选择至少 1 个剧情模板。')
             : !newNovelOutlineFlow ? muted('流程图会随角色、模板与对话更新；完整大纲生成并通过结构审查后即可创建作品。')
             : newNovelOutlineBusy ? muted('正在生成完整大纲流程图…')
             : newNovelOutlineAuditError ? muted(`大纲结构审查失败：${newNovelOutlineAuditError}，请点击「重新审查」。`)
