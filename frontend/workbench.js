@@ -79,6 +79,11 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   workshopWorldSelection: new Set(), workshopCharacterSelection: new Set(), workshopPlotSelection: new Set(),
   workshopTemplateSaving: false,
   creationFactions: [], creationCharacters: [],
+  creationWorkPanel: 'seed',
+  creationWorkTemplateTab: 'world',
+  creationWorkTemplatePage: 1,
+  creationWorkEntityPage: {faction: 1, character: 1},
+  creationWorkProjectId: null,
   foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
   foreshadowPane: 'foreshadows', factsPage: 1, facts: [], factsError: '',
   miscPage: null, miscType: 'all', miscLoading: false,
@@ -6739,6 +6744,13 @@ async function openOutlineMetrics() {
 
 async function openWorkshop() {
   if (!state.project) return;
+  if (state.creationWorkProjectId !== state.project.id) {
+    state.creationWorkProjectId = state.project.id;
+    state.creationWorkPanel = 'seed';
+    state.creationWorkTemplateTab = 'world';
+    state.creationWorkTemplatePage = 1;
+    state.creationWorkEntityPage = {faction: 1, character: 1};
+  }
   state.screen = 'project';
   state.tab = 'workshop';
   state.creationPlan = null;
@@ -6996,18 +7008,39 @@ function creationSeedSummaryPanel() {
   const seed = state.creationPlan?.world_seed;
   if (!seed) return null;
   return panel('世界观种子', stack(
-    muted('已保存。需要调整时点「修改种子」，仍可按卡片逐项修改。'),
-    prose(`核心：${seed.core_concept}`),
-    muted(`时代：${seed.era} · 基调：${seed.tone}`),
-    muted(`硬规则：${(seed.rules || []).join('；')}`),
-    muted(`力量体系：${seed.power_system}`),
-    muted(`开篇钩子：${seed.hook}`),
-    actions(button('修改种子', () => {
-      state.creationSeedEditing = true;
-      state.creationSeedStep = 0;
-      state.creationSeedOptions = [];
-      render();
-    }, 'secondary'))));
+    muted('已保存。需要调整时点「修改种子」；完整内容可点「查看全文」。'),
+    muted(`核心：${creationShortText(seed.core_concept, 60)}`),
+    muted(`时代：${creationShortText(seed.era, 80)} · 基调：${creationShortText(seed.tone, 60)}`),
+    muted(`硬规则：${creationShortText((seed.rules || []).join('；'), 100) || '未填写'}`),
+    muted(`力量体系：${creationShortText(seed.power_system, 90) || '未填写'}`),
+    muted(`开篇钩子：${creationShortText(seed.hook, 90) || '未填写'}`),
+    actions(
+      button('查看全文', () => openCreationSeedDetail(seed), 'secondary'),
+      button('修改种子', () => {
+        state.creationSeedEditing = true;
+        state.creationSeedStep = 0;
+        state.creationSeedOptions = [];
+        render();
+      }, 'secondary'))));
+}
+
+function creationShortText(value, limit = 100) {
+  const text = String(value || '').replace(/\s+/g, ' ').trim();
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function openCreationSeedDetail(seed) {
+  overviewParameterDialog('世界观种子', stack(
+    prose(`核心概念：${seed.core_concept || '未填写'}`),
+    muted(`时代与地理：${seed.era || '未填写'}`),
+    muted(`故事基调：${seed.tone || '未填写'}`),
+    ...(seed.rules || []).map((rule, index) => muted(`硬规则 ${index + 1}：${rule}`)),
+    prose(`力量体系：${seed.power_system || '未填写'}`),
+    (seed.constraints || []).length
+      ? prose(`约束：${(seed.constraints || []).join('；')}`) : null,
+    seed.taboo ? prose(`禁忌：${seed.taboo}`) : null,
+    prose(`开篇钩子：${seed.hook || '未填写'}`),
+    prose(`总结：${seed.summary || '未填写'}`)));
 }
 
 async function generateCreationSeedCandidates() {
@@ -7353,36 +7386,81 @@ function creationEntityPanel(kind) {
   const title = kind === 'faction' ? `势力草稿（${items.length}）` : `角色草稿（${items.length}）`;
   const canGenerate = Boolean(state.creationPlan.world_seed) &&
     (kind === 'faction' || state.creationFactions.length > 0);
-  const cards = items.map(entity => element('article', {class: 'creation-card'}, stack(
-    element('div', {class: 'hero-meta'}, element('strong', {}, entity.name),
-      pill(`v${entity.version}`), entity.locked ? pill('已定稿', true) : null,
-      entity.draft.alignment ? pill(entity.draft.alignment) : null,
-      entity.draft.behavior ? pill(entity.draft.behavior) : null,
-      entity.draft.faction ? pill(entity.draft.faction) : null),
-    entity.draft.goal ? prose(`目标：${entity.draft.goal}`) : null,
-    entity.draft.history ? prose(`历史：${entity.draft.history}`) : null,
-    kind === 'character' && (entity.draft.debut_volume || entity.draft.setup_volume)
-      ? muted(`出场：第 ${entity.draft.debut_volume || 1} 卷 · 铺垫：${entity.draft.setup_volume ? `第 ${entity.draft.setup_volume} 卷开始` : '不提前铺垫'}`) : null,
-    kind === 'character' && entity.draft.appearance_plan
-      ? prose(`出场计划：${entity.draft.appearance_plan}`) : null,
-    kind === 'character' && entity.draft.foreshadow_plan
-      ? prose(`铺垫计划：${entity.draft.foreshadow_plan}`) : null,
-    kind === 'character' && entity.draft.autobiography
-      ? prose(`自传：${entity.draft.autobiography.slice(0, 240)}${entity.draft.autobiography.length > 240 ? '…' : ''}`) : null,
-    (entity.draft.hooks || []).length ? muted(`钩子：${entity.draft.hooks.join('；')}`) : null,
-    actions(button('讨论', () => openCreationDiscussion(entity), 'secondary', entity.locked),
-      button(entity.locked ? '解锁' : '定稿', () => void toggleCreationLock(entity), 'secondary'),
-      button('历史', () => void openCreationVersions(entity), 'secondary'),
-      button('编辑', () => editCreationEntity(entity), 'secondary', entity.locked),
-      button('重写', () => rewriteCreationEntity(entity), 'secondary', entity.locked),
-      button('删除', () => void deleteCreationEntity(entity), 'secondary', entity.locked)))));
+  const pageSize = 4;
+  const pageCount = Math.max(1, Math.ceil(items.length / pageSize));
+  const page = Math.min(Math.max(1, Number(state.creationWorkEntityPage[kind]) || 1), pageCount);
+  state.creationWorkEntityPage[kind] = page;
+  const pageItems = items.slice((page - 1) * pageSize, page * pageSize);
+  const canPage = pageCount > 1;
+  const cards = pageItems.map(entity => {
+    const draft = entity.draft || {};
+    const summaryLines = kind === 'faction'
+      ? [draft.goal ? `目标：${draft.goal}` : '', draft.resources ? `资源：${draft.resources}` : '']
+      : [draft.role ? `定位：${draft.role}` : '',
+        draft.motivation ? `动机：${draft.motivation}` : '',
+        draft.arc ? `弧线：${draft.arc}` : ''];
+    return element('article', {class: 'creation-card'}, stack(
+      element('div', {class: 'hero-meta'}, element('strong', {}, entity.name),
+        pill(`v${entity.version}`), entity.locked ? pill('已定稿', true) : null,
+        draft.alignment ? pill(draft.alignment) : null,
+        draft.behavior ? pill(draft.behavior) : null,
+        draft.faction ? pill(draft.faction) : null),
+      ...summaryLines.filter(Boolean).map(line => muted(creationShortText(line, 90))),
+      actions(button('查看全文', () => openCreationEntityDetail(entity, kind), 'secondary'),
+        button('讨论', () => openCreationDiscussion(entity), 'secondary', entity.locked),
+        button(entity.locked ? '解锁' : '定稿', () => void toggleCreationLock(entity), 'secondary'),
+        button('历史', () => void openCreationVersions(entity), 'secondary'),
+        button('编辑', () => editCreationEntity(entity), 'secondary', entity.locked),
+        button('重写', () => rewriteCreationEntity(entity), 'secondary', entity.locked),
+        button('删除', () => void deleteCreationEntity(entity), 'secondary', entity.locked))));
+  });
   return panel(title, stack(
     muted(kind === 'faction'
       ? '势力先有当前目标与部分历史，后续剧情分配才能让它们真正推动冲突。'
       : '角色自传只写会进剧情的出身、关键事件、第一次选择与代价；生成前请先生成势力。'),
     actions(button(kind === 'faction' ? '生成势力' : '生成角色', () => startCreationEntities(kind),
       'primary', !canGenerate)),
-    ...(cards.length ? cards : [muted(kind === 'faction' ? '还没有势力草稿。' : '还没有角色草稿。')])));
+    ...(cards.length ? cards : [muted(kind === 'faction' ? '还没有势力草稿。' : '还没有角色草稿。')]),
+    canPage ? element('div', {class: 'template-pager'},
+      button('上一页', () => { state.creationWorkEntityPage[kind] = page - 1; render(); }, 'secondary', page <= 1),
+      muted(`第 ${page} / ${pageCount} 页`),
+      button('下一页', () => { state.creationWorkEntityPage[kind] = page + 1; render(); }, 'secondary', page >= pageCount)) : null));
+}
+
+function creationEntityDetailContent(entity, kind) {
+  const draft = entity.draft || {};
+  const section = (label, value) => value
+    ? element('div', {}, element('h4', {}, label), prose(String(value)))
+    : null;
+  const relationText = (draft.relations || []).map(item =>
+    `${item.target || ''}（${item.relation || ''}）：${item.summary || ''}`).join('；');
+  const fields = kind === 'faction'
+    ? [
+        ['立场', draft.alignment], ['行事方式', draft.behavior], ['目标', draft.goal],
+        ['历史', draft.history], ['资源', draft.resources],
+        ['内部冲突', draft.internal_conflicts], ['当前压力', draft.current_pressure],
+        ['关系', relationText], ['钩子', (draft.hooks || []).join('；')],
+      ]
+    : [
+        ['定位', draft.role], ['性别', draft.gender], ['年龄', draft.age],
+        ['所属势力', draft.faction],
+        ['出场 / 铺垫', `第 ${draft.debut_volume || 1} 卷 · ${draft.setup_volume ? `第 ${draft.setup_volume} 卷开始铺垫` : '不提前铺垫'}`],
+        ['动机', draft.motivation], ['冲突', draft.conflict], ['弧线', draft.arc],
+        ['秘密', draft.secret], ['外貌', draft.appearance],
+        ['语言风格', draft.speech_style], ['出场计划', draft.appearance_plan],
+        ['铺垫计划', draft.foreshadow_plan], ['自传', draft.autobiography],
+        ['关系', relationText], ['钩子', (draft.hooks || []).join('；')],
+      ];
+  return stack(
+    element('div', {class: 'hero-meta'}, element('strong', {}, entity.name),
+      pill(`v${entity.version}`), entity.locked ? pill('已定稿', true) : null),
+    ...fields.map(([label, value]) => section(label, value)));
+}
+
+function openCreationEntityDetail(entity, kind) {
+  overviewParameterDialog(
+    `${kind === 'faction' ? '势力' : '角色'}详情：${entity.name}`,
+    creationEntityDetailContent(entity, kind));
 }
 
 function startCreationAllocation() {
@@ -7447,16 +7525,30 @@ function creationCalibrationPanel() {
   const findings = calibration?.findings || [];
   return panel('前10章校准', stack(
     muted('用已写正文校准计划；只调整当前卷之后的未写卷，并把报告回写到下一卷台账。'),
-    calibration ? prose(`结论：${calibration.summary}`) : muted('还没有校准报告。'),
-    ...findings.slice(0, 8).map(item => element('div', {class: 'creation-card'}, stack(
-      element('div', {class: 'hero-meta'}, pill(item.area),
-        pill(item.verdict === 'on_track' ? '按计划' : item.verdict === 'ahead' ? '超前' :
-          item.verdict === 'behind' ? '滞后' : '偏离', item.verdict === 'off_track'))),
-      item.planned ? muted(`计划：${item.planned}`) : null,
-      item.actual ? prose(`实际：${item.actual}`) : null,
-      item.suggestion ? muted(`建议：${item.suggestion}`) : null))),
-    (calibration?.next_actions || []).length ? muted(`下一步：${calibration.next_actions.join('；')}`) : null,
-    actions(button('校准前10章', startCreationCalibration, 'primary')));
+    calibration ? muted(`结论：${creationShortText(calibration.summary, 160)}`) : muted('还没有校准报告。'),
+    calibration && findings.length ? muted(`共 ${findings.length} 项校准发现，点击「查看完整报告」查看全文。`) : null,
+    (calibration?.next_actions || []).length
+      ? muted(`下一步：${creationShortText((calibration.next_actions || []).join('；'), 140)}`) : null,
+    actions(
+      button('查看完整报告', () => openCreationCalibrationDetail(calibration), 'secondary',
+        !calibration || !findings.length),
+      button('校准前10章', startCreationCalibration, 'primary'))));
+}
+
+function openCreationCalibrationDetail(calibration) {
+  const findings = calibration?.findings || [];
+  const cards = findings.map(item => element('div', {class: 'creation-card'}, stack(
+    element('div', {class: 'hero-meta'}, pill(item.area),
+      pill(item.verdict === 'on_track' ? '按计划' : item.verdict === 'ahead' ? '超前' :
+        item.verdict === 'behind' ? '滞后' : '偏离', item.verdict === 'off_track')),
+    item.planned ? muted(`计划：${item.planned}`) : null,
+    item.actual ? prose(`实际：${item.actual}`) : null,
+    item.suggestion ? muted(`建议：${item.suggestion}`) : null)));
+  overviewParameterDialog('前10章校准报告', stack(
+    prose(`结论：${calibration?.summary || '未填写'}`),
+    ...cards,
+    (calibration?.next_actions || []).length
+      ? prose(`下一步：${(calibration.next_actions || []).join('；')}`) : null));
 }
 
 function creationAllocationPanel() {
@@ -7604,34 +7696,77 @@ function creationTemplatePanel() {
       actions(button('去角色模板库', openCharacterTemplateLibrary, 'secondary'),
         button('去剧情模板库', openPlotTemplateLibrary, 'secondary'))));
   }
-  const worldRows = worlds.map(item => element('label', {class: 'creation-template-option'},
-    element('input', {type: 'checkbox', checked: state.workshopWorldSelection.has(String(item.id)),
-      change: event => creationTemplateToggle('world', item.id, event.target.checked)}),
-    element('strong', {}, item.name),
-    item.genre ? muted(item.genre) : null));
-  const characterRows = characters.map(item => element('label', {class: 'creation-template-option'},
-    element('input', {type: 'checkbox', checked: state.workshopCharacterSelection.has(String(item.id)),
-      change: event => creationTemplateToggle('character', item.id, event.target.checked)}),
-    element('strong', {}, item.name),
-    item.source ? muted(item.source) : null,
-    item.role_position ? pill(item.role_position) : item.category ? pill(item.category) : null,
-    item.lead_candidate ? pill('可作主角候选') : null));
-  const plotRows = plots.map(item => element('label', {class: 'creation-template-option'},
-    element('input', {type: 'checkbox', checked: state.workshopPlotSelection.has(String(item.id)),
-      change: event => creationTemplateToggle('plot', item.id, event.target.checked)}),
-    element('strong', {}, item.name),
-    item.template_type ? pill(item.template_type) : null,
-    item.source ? muted(item.source) : null));
+  const groups = [
+    ['world', `世界观模板（${worlds.length}）`, worlds],
+    ['character', `角色模板（${characters.length}）`, characters],
+    ['plot', `剧情模板（${plots.length}）`, plots],
+  ];
+  const currentTab = groups.some(([key]) => key === state.creationWorkTemplateTab)
+    ? state.creationWorkTemplateTab : 'world';
+  state.creationWorkTemplateTab = currentTab;
+  const active = groups.find(([key]) => key === currentTab);
+  const pageSize = 12;
+  const pageCount = Math.max(1, Math.ceil(active[2].length / pageSize));
+  const page = Math.min(Math.max(1, Number(state.creationWorkTemplatePage) || 1), pageCount);
+  state.creationWorkTemplatePage = page;
+  const rows = active[2].slice((page - 1) * pageSize, page * pageSize).map(item => {
+    const checked = state[`workshop${currentTab === 'world' ? 'World' : currentTab === 'character' ? 'Character' : 'Plot'}Selection`]
+      .has(String(item.id));
+    const toggle = event => creationTemplateToggle(currentTab, item.id, event.target.checked);
+    return element('label', {class: 'creation-template-option'},
+      element('input', {type: 'checkbox', checked, change: toggle}),
+      element('strong', {}, item.name),
+      currentTab === 'world' ? (item.genre ? muted(item.genre) : null)
+        : currentTab === 'character'
+          ? element('div', {class: 'hero-meta'},
+              item.role_position ? pill(item.role_position) : item.category ? pill(item.category) : null,
+              item.lead_candidate ? pill('可作主角候选') : null)
+          : element('div', {class: 'hero-meta'},
+              item.template_type ? pill(item.template_type) : null,
+              item.source ? muted(item.source) : null));
+  });
   return panel('创作模板', stack(
     muted('勾选后保存，世界观、势力、角色和剧情分配生成时会参考；只借结构，不照搬专名。'),
-    element('div', {class: 'creation-template-grid three'},
-      element('div', {}, element('h3', {}, `世界观模板（${worlds.length}）`),
-        worldRows.length ? element('div', {class: 'creation-template-list'}, ...worldRows) : muted('暂无世界观模板')),
-      element('div', {}, element('h3', {}, `角色模板（${characters.length}）`),
-        characterRows.length ? element('div', {class: 'creation-template-list'}, ...characterRows) : muted('暂无角色模板')),
-      element('div', {}, element('h3', {}, `剧情模板（${plots.length}）`),
-        plotRows.length ? element('div', {class: 'creation-template-list'}, ...plotRows) : muted('暂无剧情模板'))),
+    element('div', {class: 'new-novel-stage4-tabs'},
+      ...groups.map(([key, label]) => button(label, () => {
+        state.creationWorkTemplateTab = key;
+        state.creationWorkTemplatePage = 1;
+        render();
+      }, currentTab === key ? 'primary' : 'secondary'))),
+    rows.length ? element('div', {class: 'creation-template-list two'}, ...rows)
+      : muted('当前类型暂无模板。'),
+    pageCount > 1 ? element('div', {class: 'template-pager'},
+      button('上一页', () => { state.creationWorkTemplatePage = page - 1; render(); }, 'secondary', page <= 1),
+      muted(`第 ${page} / ${pageCount} 页`),
+      button('下一页', () => { state.creationWorkTemplatePage = page + 1; render(); }, 'secondary', page >= pageCount)) : null,
     actions(button('保存模板选择', () => void saveWorkshopTemplates(), 'primary', state.workshopTemplateSaving))));
+}
+
+function creationWorkTabs() {
+  const allocationCount = (state.creationPlan?.allocation?.volumes || []).length;
+  const tabs = [
+    ['seed', '世界观种子'],
+    ['templates', '创作模板'],
+    ['factions', `势力草稿（${state.creationFactions.length}）`],
+    ['characters', `角色草稿（${state.creationCharacters.length}）`],
+    ['allocate', `剧情分配${allocationCount ? `（${allocationCount} 卷）` : ''}`],
+    ['calibrate', '前10章校准'],
+  ];
+  if (!tabs.some(([key]) => key === state.creationWorkPanel)) state.creationWorkPanel = 'seed';
+  return element('div', {class: 'new-novel-stage4-tabs creation-work-tabs'},
+    ...tabs.map(([key, label]) => button(label, () => {
+      state.creationWorkPanel = key;
+      render();
+    }, state.creationWorkPanel === key ? 'primary' : 'secondary')));
+}
+
+function creationWorkPanelContent() {
+  if (state.creationWorkPanel === 'templates') return creationTemplatePanel();
+  if (state.creationWorkPanel === 'factions') return creationEntityPanel('faction');
+  if (state.creationWorkPanel === 'characters') return creationEntityPanel('character');
+  if (state.creationWorkPanel === 'allocate') return creationAllocationPanel();
+  if (state.creationWorkPanel === 'calibrate') return creationCalibrationPanel();
+  return creationSeedSummaryPanel();
 }
 
 function workshopView() {
@@ -7642,32 +7777,22 @@ function workshopView() {
   if (!plan) return empty('创作工作台不可用', '请先打开一个作品。');
   if (state.creationMode === 'continuation') return continuationView();
   const seed = plan.world_seed || {};
-  const stages = [['world_seed', '世界观种子'], ['factions', '势力'], ['characters', '角色'],
-    ['discuss', '多轮打磨'], ['allocate', '剧情分配'], ['calibrate', '前10章校准']];
-  const stageIndex = Math.max(0, stages.findIndex(([key]) => key === plan.stage));
-  const stageBar = element('div', {class: 'hero-meta'}, ...stages.map(([key, label], index) =>
-    pill(`${index + 1}. ${label}`, index > stageIndex)));
-  const header = panel('创作工作台', stack(
-    muted(plan.stage_constructs?.plot_skeleton
-      ? '已带入新建小说阶段构造：世界观、势力、角色与骨架可直接在创作工作台继续打磨、定稿和分配。'
-      : '先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
-    stageBar,
+  const header = element('div', {class: 'creation-work-head'},
+    element('div', {},
+      element('h2', {}, '创作工作台'),
+      muted(plan.stage_constructs?.plot_skeleton
+        ? '已带入新建小说阶段构造：直接在下方分页完成打磨、定稿和分配。'
+        : '先建立最小世界观，再逐步补势力、人物和多轮打磨。')),
     actions(button('＋ 新建小说', openWizard, 'secondary'),
       state.creationMode === 'continuation' ? button('返回大纲', () => activate('outline'), 'secondary') : null,
-      button('重新读取', () => void openWorkshop(), 'secondary'))));
+      button('重新读取', () => void openWorkshop(), 'secondary')));
   if (!plan.world_seed || state.creationSeedEditing) {
     return element('div', {class: 'workshop seed-workshop'}, stack(header, creationSeedPanel()));
   }
-  const seedPanel = creationSeedSummaryPanel();
   return element('div', {class: 'workshop'}, stack(
     header,
-    seedPanel,
-    creationTemplatePanel(),
-    creationEntityPanel('faction'),
-    creationEntityPanel('character'),
-    creationAllocationPanel(),
-    creationCalibrationPanel(),
-    panel('后续阶段', muted('定稿实体、剧情分配和前10章校准已接入；按卡片保存种子后继续。'))));
+    creationWorkTabs(),
+    creationWorkPanelContent()));
 }
 
 function outlineView() {
