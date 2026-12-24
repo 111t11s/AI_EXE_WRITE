@@ -218,3 +218,65 @@ def test_cast_plan_is_persisted_in_novel_draft(novel):
         f"/api/v1/novel-assistant/drafts/{created.json()['item']['id']}", headers=headers)
     assert saved.status_code == 200
     assert saved.json()["item"]["payload"]["cast_plan"]["summary"] == "选角计划"
+
+
+def test_adopt_stage_constructs_skips_seed_and_imports_workbench_entities(novel):
+    headers = novel["headers"]["writer"]
+    client = novel["client"]
+    response = client.post(
+        "/api/v1/novel-assistant/new-novel/projects",
+        json={
+            "project": {
+                "title": "阶段带入测试", "genre": "玄幻", "setting": "魔法与机械并存的异世大陆",
+                "tone": "热血爽快", "target_length": "中篇", "target_word_count": 300000,
+                "volume_ratio": "343", "premise": "测试带入", "protagonist_goal": "测试目标",
+                "protagonist_mode": "single_male",
+            },
+            "template_refs": {"world_ids": [], "character_ids": [], "plot_ids": []},
+            "stage_constructs": {
+                "world": {"summary": "魔法与机械并存的异世大陆，裂隙灾变频发。",
+                          "key_points": ["力量使用必须付出代价", "势力冲突推动升级", "裂隙灾变改变秩序"]},
+                "faction": {"summary": "测试势力构造。", "key_points": []},
+                "character": {"summary": "测试角色构造。", "key_points": []},
+                "plot": {"summary": "测试剧情构造。", "key_points": []},
+                "plot_skeleton": {"phases": [
+                    {"phase": "前期", "nodes": [{"title": "开局节点"}]},
+                    {"phase": "中期", "nodes": [{"title": "中期节点"}]},
+                    {"phase": "后期", "nodes": [{"title": "后期节点"}]},
+                ]},
+                "factions": [{
+                    "name": "青灵盟", "alignment": "中立", "behavior": "守序",
+                    "goal": "守住边城", "resources": "边城商铺", "conflict": "资源被封锁",
+                    "relation": "与主角结盟",
+                }],
+                "characters": [{
+                    "name": "林河", "role": "主角", "faction": "青灵盟",
+                    "identity": "边城少年", "motivation": "查明真相", "conflict": "被体制排挤",
+                    "arc": "从谨慎到担当", "traits": ["沉稳", "重情"],
+                }],
+                "lifecycle_plan": {
+                    "factions": [{"name": "青灵盟", "lifecycle_stage": "贯穿全文",
+                                  "active_nodes": ["开局节点"]}],
+                    "characters": [{"name": "林河", "lifecycle_stage": "贯穿全文",
+                                    "active_nodes": ["开局节点"]}],
+                },
+            },
+        },
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    plan_id = response.json()["plan"]["id"]
+    adopted = client.post(
+        f"/api/v1/creation-plans/{plan_id}/adopt-stage-constructs", headers=headers)
+    assert adopted.status_code == 200, adopted.text
+    data = adopted.json()
+    assert data["plan"]["world_seed"]["core_concept"]
+    assert data["plan"]["stage"] == "characters"
+    assert data["imported_factions"] == 1 and data["imported_characters"] == 1
+    entities = client.get(
+        f"/api/v1/creation-plans/{plan_id}/entities", headers=headers).json()["items"]
+    assert {item["kind"] for item in entities} == {"faction", "character"}
+    worlds = client.get(
+        "/api/v1/worlds", params={"project_id": response.json()["project"]["id"]},
+        headers=headers).json()["items"]
+    assert len(worlds) == 1 and worlds[0]["title"] == "世界观种子"

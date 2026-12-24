@@ -715,3 +715,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 新增 `cast_plan` 草稿字段；AI 返回顶层 `faction_templates` / `character_templates` 与每个骨架节点的 `faction_count`、`character_count`、`expected_faction_templates` / `expected_character_templates`。
 - 前端在「势力与角色」页签展示「AI 选角与势力分析」：节点需求清单、每个节点预期模板、顶层选中模板；随后按 AI 计划生成势力、角色与生命周期。手动「AI 选取势力/角色」也复用该计划。
 - 版本串 `ai-cast-plan-20261224`。
+
+新建小说创建后跳过世界观种子九卡：
+- 新流程项目打开创作工作台时自动调用 `POST /creation-plans/{plan_id}/adopt-stage-constructs`：从阶段构造/融合骨架派生一个世界种子并创建当前世界，不再展示 9 张种子卡。
+- 同时把阶段构造中的势力图鉴、角色图鉴导入创作工作台实体草稿（仅未定稿时；名称、立场、历史、动机、冲突、弧线、生命周期等尽量映射），用户可在创作工作台直接编辑、定稿、剧情分配。
+- 保留“修改种子”入口，但不需要首次进入时逐张填写；老项目没有阶段构造时仍保留原种子向导。
+- 版本串 `skip-seed-workshop-20261224`。

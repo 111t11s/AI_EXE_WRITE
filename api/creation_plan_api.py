@@ -272,6 +272,53 @@ async def save_world_seed(plan_id: int, payload: CreationWorldSeed, user: Curren
     return CreationPlanReceipt(**plan)
 
 
+@router.post("/{plan_id}/adopt-stage-constructs",
+             summary="把新建小说阶段构造带入创作工作台，跳过世界观种子卡片")
+async def adopt_stage_constructs(plan_id: int, user: CurrentAccount, engine: Database):
+    """为从新建小说最终流程创建的项目补齐种子、当前世界与工作台实体。"""
+    plan = await run_in_threadpool(_plan_or_404, engine, user.id, plan_id)
+    constructs = plan.get("stage_constructs") or {}
+    if not constructs:
+        return {"plan": plan, "imported_factions": 0, "imported_characters": 0}
+    project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
+    if not plan.get("world_seed"):
+        seed = _stage_constructs_seed(project, constructs)
+        await run_in_threadpool(
+            creation_db.save_world_seed, engine, user.id, plan_id, seed.model_dump(mode="json"))
+        await run_in_threadpool(_ensure_seed_world, engine, plan["project_id"], seed)
+        await run_in_threadpool(
+            creation_db.save_seed_draft, engine, user.id, plan_id,
+            {"seed": seed.model_dump(mode="json"), "step": 9, "direction": ""})
+        plan = await run_in_threadpool(creation_db.get_plan, engine, user.id, plan_id)
+    imported_factions = 0
+    imported_characters = 0
+    existing_factions = await run_in_threadpool(_factions, engine, user.id, plan_id)
+    if not existing_factions and constructs.get("factions"):
+        drafts = [_stage_construct_faction_draft(item) for item in constructs["factions"]
+                  if isinstance(item, dict) and str(item.get("name") or "").strip()]
+        if drafts:
+            await run_in_threadpool(
+                creation_db.replace_entities, engine, user.id, plan_id, "faction", drafts)
+            imported_factions = len(drafts)
+    existing_characters = await run_in_threadpool(
+        creation_db.list_entities, engine, user.id, plan_id, "character")
+    if not existing_characters and constructs.get("characters"):
+        lifecycle = constructs.get("lifecycle_plan") or {}
+        drafts = [_stage_construct_character_draft(item, lifecycle)
+                  for item in constructs["characters"]
+                  if isinstance(item, dict) and str(item.get("name") or "").strip()]
+        if drafts:
+            await run_in_threadpool(
+                creation_db.replace_entities, engine, user.id, plan_id, "character", drafts)
+            imported_characters = len(drafts)
+    if imported_factions or imported_characters:
+        stage = "characters" if imported_characters else "factions"
+        plan = await run_in_threadpool(
+            creation_db.update_stage, engine, user.id, plan_id, stage)
+    return {"plan": plan, "imported_factions": imported_factions,
+            "imported_characters": imported_characters}
+
+
 @router.post("/{plan_id}/world-seed/tasks", status_code=202, summary="生成世界观种子")
 async def start_world_seed(plan_id: int, payload: WritingInput, user: CurrentAccount,
                            engine: Database):
@@ -323,6 +370,138 @@ def _require_seed(plan: dict) -> dict:
     if not seed:
         raise HTTPException(409, "请先保存世界观种子，再生成势力或角色")
     return seed
+
+
+def _clip_text(value, limit: int, fallback: str = "") -> str:
+    text = str(value or "").strip() or fallback
+    return text[:limit]
+
+
+def _stage_constructs_seed(project: dict, constructs: dict) -> CreationWorldSeed:
+    """把新建小说阶段构造转换成创作工作台可用的一次性世界观种子。"""
+    world = constructs.get("world") or {}
+    skeleton = constructs.get("plot_skeleton") or {}
+    title = str(project.get("title") or "未命名作品").strip() or "未命名作品"
+    setting = str(project.get("setting") or project.get("premise") or "").strip()
+    world_summary = str(world.get("summary") or "").strip()
+    skeleton_summary = str(skeleton.get("summary") or "").strip()
+    core = _clip_text(world_summary or skeleton_summary or setting or title, 400, title)
+    if len(core) < 2:
+        core = f"{core or title}核心"
+    era = _clip_text(project.get("setting") or project.get("genre") or "异世大陆", 300, "异世大陆")
+    if len(era) < 2:
+        era = "异世大陆"
+    tone = _clip_text(project.get("tone") or "热血爽快", 200, "热血爽快")
+    rules = []
+    for source in (world.get("key_points"), skeleton.get("key_points")):
+        if isinstance(source, list):
+            for item in source:
+                if isinstance(item, str) and item.strip():
+                    rules.append(item.strip()[:600])
+    if len(rules) < 3:
+        rules.extend([
+            f"{title}的世界规则以阶段构造为准",
+            "力量使用必须付出代价",
+            "势力冲突必须推动剧情升级",
+        ])
+    rules = rules[:6]
+    power_system = _clip_text(world_summary or setting, 1200,
+                              "力量体系以阶段构造世界观与融合骨架为准")
+    hook = ""
+    if isinstance(skeleton.get("key_points"), list):
+        hook = next((item.strip() for item in skeleton["key_points"]
+                     if isinstance(item, str) and item.strip()), "")
+    hook = _clip_text(hook or skeleton_summary or core, 600, "开局冲突由融合骨架确定")
+    if len(hook) < 2:
+        hook = "开局冲突由融合骨架确定"
+    summary = _clip_text(skeleton_summary or setting or core, 1000, f"{title}的阶段构造设定")
+    if len(summary) < 10:
+        summary = (summary + "；阶段构造设定已确认")[:1000]
+    return CreationWorldSeed(
+        core_concept=core, era=era, tone=tone, rules=rules,
+        power_system=power_system, constraints=[], taboo="", hook=hook, summary=summary,
+    )
+
+
+def _stage_construct_faction_draft(item: dict) -> dict:
+    name = _clip_text(item.get("name"), 80)
+    goal = _clip_text(item.get("goal"), 600, f"{name}维护自身利益")
+    if len(goal) < 2:
+        goal = f"{name}维护自身利益"
+    history_parts = [
+        item.get("base_power"), item.get("special_power"), item.get("special_limit"),
+        item.get("conflict"), item.get("relation"), item.get("resources"),
+    ]
+    history = "；".join(str(part).strip() for part in history_parts if str(part or "").strip())
+    if len(history) < 30:
+        history = f"{name}在新建小说阶段构造中被确认为关键势力；{history or goal}"[:2000]
+    payload = {
+        "name": name,
+        "alignment": item.get("alignment") or "",
+        "behavior": item.get("behavior") or "",
+        "goal": goal,
+        "history": history[:2000],
+        "resources": _clip_text(item.get("resources"), 800),
+        "internal_conflicts": _clip_text(item.get("conflict"), 600),
+        "current_pressure": _clip_text(item.get("special_limit"), 400),
+        "relations": [],
+        "hooks": [],
+    }
+    return CreationFactionDraft.model_validate(payload).model_dump(mode="json")
+
+
+def _stage_construct_character_draft(item: dict, lifecycle: dict | None = None) -> dict:
+    name = _clip_text(item.get("name"), 80)
+    role = _clip_text(item.get("role") or item.get("template_role_position"), 80, "阶段角色")
+    motivation = _clip_text(item.get("motivation"), 600, "推动自身目标并承担剧情代价")
+    conflict = _clip_text(item.get("conflict"), 600, "外部阻力与自身局限")
+    arc = _clip_text(item.get("arc"), 800)
+    identity = _clip_text(item.get("identity"), 500)
+    traits = item.get("traits") or []
+    autobiography = "；".join(part for part in [
+        identity, motivation, conflict, arc,
+        ("特征：" + "、".join(str(trait) for trait in traits if str(trait).strip())) if traits else "",
+    ] if part)
+    if len(autobiography) < 600:
+        filler = (
+            f"该角色由新建小说阶段构造带入创作工作台，已在剧情骨架中承担{role}的剧情功能；"
+            "后续可在创作工作台继续完善出场卷、铺垫卷、关系变化与关键选择。"
+        )
+        while len(autobiography) < 600:
+            autobiography += filler
+    assignment = None
+    for entry in ((lifecycle or {}).get("characters") or []):
+        if str(entry.get("name") or "").strip() == name:
+            assignment = entry
+            break
+    appearance_plan = ""
+    if assignment:
+        active = assignment.get("active_nodes") or []
+        appearance_plan = (
+            f"生命周期：{assignment.get('lifecycle_stage') or '未标注'}；"
+            f"活跃节点：{'、'.join(str(node) for node in active)}"
+        )[:800]
+    payload = {
+        "name": name,
+        "debut_volume": 1,
+        "setup_volume": 0,
+        "appearance_plan": appearance_plan,
+        "foreshadow_plan": "",
+        "role": role,
+        "gender": "",
+        "age": "",
+        "faction": _clip_text(item.get("faction"), 80),
+        "motivation": motivation,
+        "conflict": conflict,
+        "arc": arc,
+        "secret": "",
+        "appearance": "",
+        "speech_style": "",
+        "autobiography": autobiography[:2500],
+        "relations": [],
+        "hooks": [],
+    }
+    return CreationCharacterDraft.model_validate(payload).model_dump(mode="json")
 
 
 def _factions(engine, account_id: int, plan_id: int) -> list[dict]:

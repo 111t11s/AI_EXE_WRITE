@@ -6746,8 +6746,20 @@ async function openWorkshop() {
   state.creationPlanLoading = true;
   render();
   try {
-    const plan = await api(`/creation-plans/projects/${state.project.id}`);
-    const entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    let plan = await api(`/creation-plans/projects/${state.project.id}`);
+    let entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    const constructs = plan.stage_constructs || {};
+    const needsStageConstructsAdoption = Boolean(constructs.plot_skeleton)
+      && (!plan.world_seed
+        || (!(entities.items || []).length
+          && ((constructs.factions || []).length || (constructs.characters || []).length)));
+    if (needsStageConstructsAdoption) {
+      const adopted = await api(`/creation-plans/${plan.id}/adopt-stage-constructs`, {
+        method: 'POST', data: {},
+      });
+      plan = adopted.plan || await api(`/creation-plans/projects/${state.project.id}`);
+      entities = await api(`/creation-plans/${plan.id}/entities`).catch(() => ({items: []}));
+    }
     const [worldTemplates, characterTemplates, plotTemplates] = await Promise.all([
       api('/world-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
       api('/character-templates', {filters: {limit: 200}}).then(data => data.items || []).catch(() => []),
@@ -6770,7 +6782,6 @@ async function openWorkshop() {
     state.creationContinuationSelected = -1;
     const draft = plan.seed_draft || {};
     const seed = draft.seed || plan.world_seed || {};
-    const constructs = plan.stage_constructs || {};
     const worldConstruct = constructs.world || {};
     const stageRules = Array.isArray(worldConstruct.key_points)
       ? worldConstruct.key_points.filter(point => typeof point === 'string' && point.trim()).slice(0, 6)
@@ -7637,7 +7648,9 @@ function workshopView() {
   const stageBar = element('div', {class: 'hero-meta'}, ...stages.map(([key, label], index) =>
     pill(`${index + 1}. ${label}`, index > stageIndex)));
   const header = panel('创作工作台', stack(
-    muted('先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
+    muted(plan.stage_constructs?.plot_skeleton
+      ? '已带入新建小说阶段构造：世界观、势力、角色与骨架可直接在创作工作台继续打磨、定稿和分配。'
+      : '先建立最小世界观，再逐步补势力、人物和多轮打磨；当前只处理世界观种子，其他阶段在种子保存后展开。'),
     stageBar,
     actions(button('＋ 新建小说', openWizard, 'secondary'),
       state.creationMode === 'continuation' ? button('返回大纲', () => activate('outline'), 'secondary') : null,
