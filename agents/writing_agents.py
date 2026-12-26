@@ -42,7 +42,9 @@ shape_rule = "\n" + shape_prompt()
 BACKSTORY = "你是严谨的中文小说创作者，尊重已有设定与上下文。"
 TEMPLATE_ORIGINALITY_RULE = (
     "模板只用于借鉴结构、功能与气质，不能沿用所选模板及其来源作品的名称与设定："
-    "必须为世界观、地理、力量体系、势力、角色、招式、功法、物品重新命名并改写设定，"
+    "必须为世界观、地理、势力、角色、招式、功法、物品重新命名并改写设定；"
+    "力量体系、境界体系与资源术语优先沿用读者熟悉的通用名称，不要为了原创而改成需要注释的生造词，"
+    "但不得沿用模板的专有体系名或来源作品的专有名词，"
     "不得把所选模板的名称、来源作品名或其专有名词（人名/地名/势力名/组织名/招式名/物品名）用作生成结果，"
     "不得照抄或复述模板原文、人物关系、标志性事件；只保留题材方向、功能定位与冲突结构，"
     "用新的名称、新的背景与新的因果重新落地。"
@@ -59,6 +61,20 @@ NAME_QUALITY_GUIDE = (
     "角色名使用常见姓氏和顺口、自然、符合时代与身份的名字；地名、功法、物品名同样优先常用词和清晰意象。"
     "名字可以暗示身份、资源、立场或一种可理解的象征，但不要用晦涩暗语替代信息。"
     "生成后逐项自查：第一次读到的读者能否立刻分辨这是人名、势力名、地名还是物品名，并大致感到它属于什么题材和气质。"
+)
+POWER_SYSTEM_ARCHETYPES = (
+    "常用力量体系原型：灵气修仙（炼气/筑基/金丹/元婴）、斗气玄幻、西幻魔法、武道炼体、"
+    "异能/基因、魂力魂环、信仰神职、诡秘序列、御兽、炼器/炼丹/阵法、科技/机甲、系统/数据。"
+)
+POWER_SYSTEM_TERM_GUIDE = (
+    "力量体系术语规则：力量体系名称、能量来源、境界名、资源名优先使用读者熟悉的通用词，"
+    "例如灵气、灵力、真气、斗气、魔力、精神力、气血、魂力、信仰、愿力、基因、源能、灵脉、灵石、丹药、魂环；"
+    "境界阶梯优先沿用常见序列，不要为了显得独特把通用体系改成需要注释的生造词。"
+    "世界名、地名、宗门名、角色名、功法名可以原创；力量体系术语和境界名只有在玩法确有差异时才新增，"
+    "每本书最多新增 2—3 个核心术语，且必须由常见词根组成、能一眼看出大意、首次出现时用一句话解释；"
+    "禁止生僻字、过度文言、四五个冷僻意象硬拼、同义替换；同一概念全书只用一个名称。"
+    "输出前自查：普通中文读者第一次看到能否立刻知道这是力量体系、境界、资源还是功法；不能则改成通用词。"
+    + POWER_SYSTEM_ARCHETYPES
 )
 PLOT_SKELETON_GUIDE = (
     "宏观剧情骨架要求：\n"
@@ -471,6 +487,7 @@ WORLD_BUILDER = WritingRole(
     "专名和因果关系，只在 instruction 要求或项目设定变化处重写，不能凭空改掉已确定的硬设定。"
     "template 只填写适合该题材的字段：现实/都市/言情可以留空超凡力量、使用条件、代价和反制方式；"
     "没有相应体系时不要硬造修炼、异能或系统。core_concept 和 genre 必须有具体内容。"
+    + POWER_SYSTEM_TERM_GUIDE +
     "输出 WorldDraft JSON。",
     WorldDraft, (),
 )
@@ -545,6 +562,7 @@ CREATION_WORLD_SEED = WritingRole(
     "必须具体、可执行、能被后续剧情利用，不要写成空泛的世界观介绍；"
     "power_system 写超凡力量/核心资源及其代价与限制；constraints 写世界层面的禁区或稀缺条件；"
     "taboo 写最不能触碰的禁忌；hook 写一个能直接开篇的具体异常或悬念；summary 用一两句话概括这个世界。"
+    + POWER_SYSTEM_TERM_GUIDE +
     "输出 CreationWorldSeed JSON。",
     CreationWorldSeed, (),
 )
@@ -558,8 +576,9 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
     "只在世界结构或冲突呈现方式上做差异。"
     "世界观的规则、力量代价、禁区要能互相咬合；三个候选必须在核心冲突来源、力量代价或世界结构上有明显区别。"
     "可以借鉴模板的结构与规则，但不要照搬模板中的专有名词、人物或原文；"
-    "必须为世界名、地名、势力名、力量体系、功法与人物重新命名并改写具体设定。"
-    + NAME_QUALITY_GUIDE +
+    "必须为世界名、地名、势力名、功法与人物重新命名并改写具体设定；"
+    "力量体系、境界名和资源名优先沿用通用术语，不要强制改名。"
+    + NAME_QUALITY_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "只输出 CreationWorldSeedList 的三个候选，不解释。",
     CreationWorldSeedList, (),
 )
@@ -607,6 +626,7 @@ CREATION_STAGE_SUMMARY = WritingRole(
     "不得虚构未选择的模板名称或来源。世界与大纲阶段总结必须同时包含世界规则/势力生态和卷级大纲方向/阶段里程碑/卷末钩子；"
     "key_points 写 4—8 条可执行要点（规则、代价、势力、角色关系、"
     "剧情节点等按阶段取舍），其中至少一条写清“参考依据”。"
+    + POWER_SYSTEM_TERM_GUIDE +
     "输出 StageConstruction JSON。",
     StageConstruction, (),
     )
@@ -630,6 +650,7 @@ CREATION_STAGE_CHAT = WritingRole(
     "每次回复 350—600 字，不要催用户进入下一阶段，也不要在用户未确认前替用户做最终决定。"
     "世界与大纲阶段要同时产出世界规则/力量代价/势力生态，以及基于作品基础与角色构造的卷级大纲方向、"
     "分阶段里程碑和卷末钩子；角色阶段聚焦主角结构、关系与出场顺序；剧情阶段聚焦剧情节点、卷末伏笔与章节推进。"
+    + POWER_SYSTEM_TERM_GUIDE +
     "输出 CreationDiscussionReply JSON。",
     CreationDiscussionReply, (),
     )
@@ -676,8 +697,9 @@ CREATION_FACTION_ROSTER = WritingRole(
     "如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写对应模板名；"
     "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
-    "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/力量体系/功法/物品改用新的原创名称并改写具体设定。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE +
+    "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/功法/物品改用新的原创名称并改写具体设定；"
+    "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词。"
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
@@ -794,10 +816,11 @@ CREATION_OUTLINE_FLOW = WritingRole(
     "只抽取所选世界观模板与剧情模板的功能位、母题与节奏比例，不得直接融合其事件序列；"
     "必须依据作品基础、已构造势力/角色、context.adaptation_mode 与对话，先立本书自己的核心矛盾、主角目标与关键转折，"
     "再设计卷级事件；模板不能当剧情答案。"
-    "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、力量体系、功法、物品与人物关系改用新的原创名称并改写具体设定，"
+    "世界模板只借鉴规则结构与冲突功能，必须为世界、地域、朝代、势力、组织、功法、物品与人物关系改用新的原创名称并改写具体设定；"
+    "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词，"
     "不得沿用世界模板或来源作品中的世界名、地名、势力名、人物名、功法/体系名或原文设定；"
     "多个剧情模板可以各取功能位与节奏比例，但不得照搬剧情模板的名称、人物名、标志性情节或原样复述；不要虚构未选模板。"
-    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE +
+    + ANTI_CLONE_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + TEMPLATE_ORIGINALITY_RULE + NAME_QUALITY_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "生成内容必须与 context.factions/context.characters 中已经构造的原创势力名与角色名保持一致。"
     "遵循作品基础、大纲策略、额外要求与对话已经确认的设定；不要写逐章细纲，不要提问。"
     "summary 概括世界观与整条大纲线，key_points 写 4—8 条。输出 CreationOutlineFlow JSON。",

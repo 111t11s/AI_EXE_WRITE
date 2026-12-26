@@ -747,3 +747,8 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 正文页的章节规划弹窗改为结构化展示，并对用户隐藏角色/伏笔/章节内部 ID。
 - 新增迁移 `db/migrate_chapter_plan_structured.py` 与 `deployment/chapter-plan-structured.sql`。
 - 版本串 `chapter-plan-structured-20261226`。
+
+力量体系术语约束：
+- 新增 `POWER_SYSTEM_TERM_GUIDE` 与 `POWER_SYSTEM_ARCHETYPES`，接入新建阶段聊天/总结、世界种子、世界种子候选与世界观生成提示词。
+- 力量体系、境界名、资源名优先沿用通用词；世界名、势力名、功法名可原创；每本书最多新增 2—3 个核心术语并首次解释。
+- 模板原创性规则不再强制重命名力量体系，避免为了“原创”造出生僻词。
