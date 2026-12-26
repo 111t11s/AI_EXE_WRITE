@@ -385,9 +385,38 @@ class OutlineDraft(Generated):
     volumes: list[VolumeDraft] = Field(min_length=1, max_length=5)
 
 
+class ChapterPlanCast(Generated):
+    character_id: RowId | None = None
+    name: str = Field(default="", max_length=160)
+    importance: Literal["protagonist", "important", "supporting", "passerby"] = "supporting"
+    presence: Literal["present", "mentioned"] = "present"
+    mention_type: Literal["speech", "memory", "record", "other"] = "other"
+    action: str = Field(default="", max_length=1000)
+
+    @model_validator(mode="after")
+    def has_identity(self):
+        if self.character_id is None and not self.name.strip():
+            raise ValueError("出场角色必须提供 character_id 或 name")
+        return self
+
+
+class ChapterSceneDialogue(Generated):
+    speaker: str = Field(min_length=1, max_length=160)
+    line: str = Field(min_length=1, max_length=300)
+
+
+class ChapterPlanScene(Generated):
+    name: str = Field(min_length=1, max_length=160)
+    action: str = Field(default="", max_length=1000)
+    dialogue: list[ChapterSceneDialogue] = Field(default_factory=list, max_length=3)
+
+
 class ChapterPlan(Generated):
     title: Title
-    summary: Detail
+    theme: str = Field(default="", max_length=200)
+    summary: str = Field(default="", max_length=4000)
+    cast: list[ChapterPlanCast] = Field(default_factory=list, max_length=30)
+    scenes: list[ChapterPlanScene] = Field(default_factory=list, max_length=10)
     plot_beat_id: int | None = Field(default=None, ge=1)
     # 规划阶段定下的开篇与钩子形态：写作照着写，符合度核对与体检按它检查。
     opening_type: str = Field(default="scene", max_length=32)
@@ -407,6 +436,18 @@ class ChapterPlan(Generated):
 
 class ChapterPlanDraft(Generated):
     chapters: list[ChapterPlan] = Field(min_length=1, max_length=80)
+
+
+class ChapterContractDraft(Generated):
+    previous: str = Field(default="", max_length=2000)
+    current: str = Field(default="", max_length=2000)
+    next: str = Field(default="", max_length=2000)
+    goal: str = Field(default="", max_length=2000)
+    must_events: list[str] = Field(default_factory=list, max_length=10)
+    forbidden_events: list[str] = Field(default_factory=list, max_length=10)
+    reader_learns: list[str] = Field(default_factory=list, max_length=10)
+    exit_state: str = Field(default="", max_length=2000)
+    emotion_target: str = Field(default="", max_length=500)
 
 
 class CharacterChapterUpdate(Generated):
@@ -533,13 +574,18 @@ class ChapterContract(BaseModel):
     chapter_id: RowId
     chapter_number: Sequence
     title: str = ""
+    theme: str = ""
+    previous: str = ""
+    current: str = ""
+    next: str = ""
     goal: str = ""
     must_events: list[str] = Field(default_factory=list, max_length=12)
     forbidden_events: list[str] = Field(default_factory=list, max_length=12)
     cast: list[dict] = Field(default_factory=list, max_length=40)
+    planner_cast: list[dict] = Field(default_factory=list, max_length=40)
     foreshadows: list[dict] = Field(default_factory=list, max_length=30)
     entry_state: list[dict] = Field(default_factory=list, max_length=40)
-    exit_state: list[dict] = Field(default_factory=list, max_length=40)
+    exit_state: str = ""
     reader_learns: list[str] = Field(default_factory=list, max_length=12)
     emotion_target: str = ""
     word_range: dict = Field(default_factory=dict)

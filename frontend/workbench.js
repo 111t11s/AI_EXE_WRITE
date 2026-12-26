@@ -6757,7 +6757,7 @@ function outlineVolumePane() {
     ...(volume.plot_progression ? [['剧情进展规划', volume.plot_progression]] : []),
     ...(brief?.must_events?.length ? [['必含事件', brief.must_events.join('；')]] : []),
     ...((brief?.foreshadow_intent?.consume || []).length
-      ? [['计划回收伏笔', `ID ${(brief.foreshadow_intent.consume || []).join('、')}`]] : []),
+      ? [['计划回收伏笔', `已选择 ${(brief.foreshadow_intent.consume || []).length} 条（标题见面板）`]] : []),
     ...((brief?.foreshadow_intent?.plant || []).length
       ? [['计划新埋伏笔', brief.foreshadow_intent.plant.map(item => item.title).join('、')]] : []),
     ...(brief?.brief_check ? [['简报对照', briefCheckText(brief.brief_check)]] : []),
@@ -7990,11 +7990,69 @@ function chapterContractView(contract) {
       pill(`人物 ${contract.cast?.length || 0}`), pill(`伏笔 ${contract.foreshadows?.length || 0}`),
       pill(`章首：${opening.label || '未标注'}`, !opening.label),
       pill(`章末：${hook.label || '未标注'}${hook.strength ? ` · 强度 ${hook.strength}` : ''}`, !hook.label)),
-    details(['章节目标', contract.goal || '未填写'],
+    details(['一句话大纲', contract.theme || '未填写'],
+      ['前章承接', contract.previous || '未填写'],
+      ['本章主题', contract.current || '未填写'],
+      ['下章钩子', contract.next || '未填写'],
+      ['章节目标', contract.goal || '未填写'],
       ['必须发生', (contract.must_events || []).join('；') || '未填写'],
+      ['禁止事件', (contract.forbidden_events || []).join('；') || '无'],
+      ['读者获知', (contract.reader_learns || []).join('；') || '未填写'],
+      ['章末状态', contract.exit_state || '未填写'],
       ['人物进入状态', (contract.entry_state || []).map(row => `${row.name}：${row.current_state || '未记录'}`).join('；') || '未记录'],
       ['关联伏笔', (contract.foreshadows || []).map(row => `${row.title}（${row.status}）`).join('；') || '未关联'],
       ['限制', (contract.limitations || []).join('；') || '无']));
+}
+
+function chapterPlanView(plan, chapter) {
+  const value = plan && typeof plan === 'object' ? plan : {};
+  const contract = value.contract && typeof value.contract === 'object' ? value.contract : {};
+  const theme = value.theme || chapter.summary || '';
+  if (!theme && !Object.keys(contract).length && !(value.cast || []).length && !(value.scenes || []).length) {
+    return prose('暂无章节规划。');
+  }
+  const importanceNames = {protagonist: '主角', important: '重要角色', supporting: '配角', passerby: '路人'};
+  const presenceNames = {present: '出场', mentioned: '未出场·提及'};
+  const mentionNames = {speech: '言语', memory: '回忆', record: '记录', other: '其他'};
+  const block = (title, ...children) => element('section', {class: 'creation-card'},
+    stack(element('strong', {}, title), ...children));
+  const contractLines = [
+    contract.previous ? ['前章承接', contract.previous] : null,
+    contract.current ? ['本章主题', contract.current] : null,
+    contract.next ? ['下章钩子', contract.next] : null,
+    contract.goal ? ['章节目标', contract.goal] : null,
+    (contract.must_events || []).length ? ['必须发生', contract.must_events.join('；')] : null,
+    (contract.forbidden_events || []).length ? ['禁止事件', contract.forbidden_events.join('；')] : null,
+    (contract.reader_learns || []).length ? ['读者获知', contract.reader_learns.join('；')] : null,
+    contract.exit_state ? ['章末状态', contract.exit_state] : null,
+    contract.emotion_target ? ['情绪落点', contract.emotion_target] : null,
+  ].filter(Boolean);
+  return stack(
+    block('一句话大纲', prose(theme || '未填写')),
+    block('章节契约', contractLines.length
+      ? stack(...contractLines.map(([label, value]) => muted(`${label}：${value}`)))
+      : muted('章节契约尚未生成。')),
+    block('出场角色', (value.cast || []).length
+      ? stack(...value.cast.map(entry => element('div', {class: 'hero-meta'},
+        pill(entry.name || '未命名角色'),
+        pill(presenceNames[entry.presence] || entry.presence || '出场'),
+        entry.presence === 'mentioned' && entry.mention_type
+          ? pill(`提及：${mentionNames[entry.mention_type] || entry.mention_type}`) : null,
+        entry.importance ? pill(importanceNames[entry.importance] || entry.importance) : null)),
+        ...value.cast.map(entry => muted(`${entry.name || '未命名角色'}：${entry.action || '未填写动作'}`)))
+      : muted('未列出出场角色。')),
+    block('场景', (value.scenes || []).length
+      ? stack(...value.scenes.map((scene, index) => element('div', {class: 'creation-card'},
+        element('div', {class: 'hero-meta'}, pill(`场景 ${index + 1}`),
+          element('strong', {}, scene.name || '未命名场景')),
+        scene.action ? prose(scene.action) : null,
+        ...(scene.dialogue || []).map(line => muted(`${line.speaker || '角色'}：${line.line || ''}`)))))
+      : muted('未列出场景。')));
+}
+
+function openChapterPlan(chapter) {
+  overviewParameterDialog('章节规划',
+    element('div', {class: 'chapter-note-body'}, chapterPlanView(chapter.plan, chapter)));
 }
 
 async function openChapterContract(chapter) {
@@ -8069,9 +8127,8 @@ function chapterReaderPane() {
       element('h2', {class: 'chapter-main-title'}, `第 ${chapter.chapter_number} 章 · ${chapter.title || '未命名章节'}`),
       element('div', {class: 'hero-meta'},
         pill(statusNames[chapter.status] ?? '未知状态'), pill(`${chapter.word_count ?? 0} 字`),
-        chapter.summary ? element('button', {type: 'button', class: 'pill pill-button',
-          title: '查看完整章节规划', click: () => overviewParameterDialog('章节规划',
-            element('div', {class: 'chapter-note-body'}, prose(chapter.summary)))}, '章节规划') : null,
+        chapter.summary || chapter.plan?.theme ? element('button', {type: 'button', class: 'pill pill-button',
+          title: '查看完整章节规划', click: () => openChapterPlan(chapter)}, '章节规划') : null,
         chapter.actual_summary ? element('button', {type: 'button', class: 'pill pill-button',
           title: '查看事后摘要', click: () => overviewParameterDialog('事后摘要',
             element('div', {class: 'chapter-note-body'}, prose(chapter.actual_summary)))}, '事后摘要') : null,
@@ -10209,15 +10266,18 @@ function consistencyDialog() {
 }
 
 function editDialog(chapter) {
+  const plan = chapter.plan && typeof chapter.plan === 'object' ? chapter.plan : null;
   openAction({title: '编辑章节', description: '保存标题、章节规划和正文。已有审读建议会清除。',
     submit: '保存修改', pending: '正在保存…', fields: [
       {name: 'title', label: '标题', value: chapter.title, maxlength: 200, type: 'text'},
-      {name: 'summary', label: '章节规划', value: chapter.summary, type: 'textarea', maxlength: 8000},
+      {name: 'summary', label: plan ? '一句话大纲（30—70 字）' : '章节规划',
+        value: plan?.theme || chapter.summary, type: 'textarea', maxlength: plan ? 200 : 8000},
       {name: 'content', label: '正文', value: chapter.content, type: 'textarea', rows: 10, maxlength: Math.max(30000, chapter.content.length)},
     ],
     send: ({title, summary, content}) => {
       if (chapter.status === 'draft' && !content.trim()) throw new Error('草稿正文不能为空。');
       return api(`/chapters/${chapter.id}`, {method: 'PATCH', data: {title, summary, content,
+        ...(plan ? {plan: {...plan, theme: summary}} : {}),
         word_count: Array.from(content).filter((letter) => !/\s/u.test(letter)).length,
         ...(chapter.status === 'planned' && content.trim() ? {status: 'draft'} : {}),
       }});

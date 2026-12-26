@@ -376,6 +376,7 @@ CREATE TABLE IF NOT EXISTS novel_chapter (
     chapter_number INT UNSIGNED NOT NULL COMMENT '全书章节序号',
     title VARCHAR(200) NOT NULL DEFAULT '' COMMENT '章节标题',
     summary TEXT NOT NULL COMMENT '章节摘要（章节规划）',
+    plan JSON NULL COMMENT '章节结构化规划：theme/contract/cast/scenes',
     actual_summary TEXT NULL COMMENT '正文写完后生成的事后摘要（实际发生了什么）',
     opening_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '章首引子类型（规划填）',
     hook_type VARCHAR(32) NOT NULL DEFAULT '' COMMENT '章末钩子类型（规划填）',

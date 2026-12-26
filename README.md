@@ -739,3 +739,11 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 杂记新增 `scope`：章节完成后只更新当前卷的卷级杂记；卷末自动用 AI 归并全局杂记，保留卷级原始记录并记录归并关联；全局杂记保留用户编辑入口并防止 AI 覆盖人工修改。
 - 新增迁移 `db/migrate_foreshadow_misc_scope.py` 与 `deployment/foreshadow-misc-scope.sql`。
 - 版本串 `foreshadow-misc-scope-20261226`。
+
+章节规划结构化与章节契约独立生成：
+- 章节规划改为 30—70 字一句话主题 + 出场角色（实际出场/未出场提及及动作）+ 场景（动作/短对白）+ 伏笔；规划结果保存在 `novel_chapter.plan` JSON。
+- 章节契约由独立的 AI 调用推导，包含前章承接、本章主题、下章钩子、目标、必须事件、禁止事件、读者获知、章末状态。
+- 章节规划允许未建档的普通配角和路人；章节完成后自动补充角色档案并回填规划中的角色关联，提及角色只建轻量条目、不进入实际出场关系。
+- 正文页的章节规划弹窗改为结构化展示，并对用户隐藏角色/伏笔/章节内部 ID。
+- 新增迁移 `db/migrate_chapter_plan_structured.py` 与 `deployment/chapter-plan-structured.sql`。
+- 版本串 `chapter-plan-structured-20261226`。

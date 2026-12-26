@@ -25,7 +25,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, VolumeMiscMerge, CreationWorldSeedList,
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, VolumeMiscMerge, ChapterContractDraft, CreationWorldSeedList,
     CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit,
     CreationPlotSkeleton, CreationPlotSkeletonAudit, CreationLifecyclePlan, CreationCastPlan)
 from api.chapter_shape import shape_prompt
@@ -933,9 +933,14 @@ PLAN = WritingRole(
     "章节规划师",
     "将该卷的剧情节点拆成整卷全部预定章节，不要只规划固定几章。根据 context.chapter_plan_range 和 volume.target_word_min/target_word_max 自主决定章节数，"
     "按每章约 2500—3500 字安排，章节数必须落在 chapter_plan_range.min—max 内。"
-    "每章 summary 必须采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（字数按 context.chapter_plan_summary 的 1/5—2/5 区间执行），"
-    "再按本章作用写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】、【承：成长“…” ，伏笔“…”】、【转：反转“…”】或【合：结果“…” ，后续影响“…”】。"
-    "summary 不要单独写“伏笔：”说明行；伏笔必须同时通过结构化字段进入伏笔表。"
+    "每章 theme 用 30—70 字概括本章主题、核心冲突和结果，不允许写成长摘要。"
+    "每章 cast 列出本章实际出场或被提及的角色：已建档角色必须带 character_id；"
+    "允许新配角/路人没有 character_id，但必须写 name；presence 只能是 present（实际出场）或 mentioned（未出场，仅被提及）；"
+    "mentioned 的 mention_type 可选 speech/memory/record/other；action 写该角色在本章承担的戏剧动作，不写角色 ID。"
+    "重要角色/主角优先使用已有档案，不要在章节规划里随意空造重要角色；普通配角和路人可以新出现。"
+    "每章 scenes 按顺序列出场景：name、action，可附加最多 3 条 dialogue（speaker 必须是角色名，line 是短对白）；"
+    "场景对白只写关键短句，不写正文，不允许出现角色 ID、伏笔 ID 或数据库编号。"
+    "伏笔必须同时通过结构化字段进入伏笔表。"
     "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案；只选择真正出场的角色，不编造 ID。"
     "伏笔处理：本卷已有伏笔需要继续埋设或强化时用 foreshadow_ids 引用；本章回收或解释已有伏笔时用 consume_foreshadow_ids 引用；"
     "本章新出现、需要后续回填的线索写入 new_foreshadows（title、category、level、summary、details、payoff、scope），"
@@ -952,8 +957,12 @@ PLAN_CHAPTER = WritingRole(
     "本卷章节总数已按目标字数预先确定，本次只规划其中一章。chapter_plan 给出 index（本章在本卷内的序号，从 1 开始）、"
     "total（本卷总章数）和 chapter_number（全书章号）；previous_chapters 是前几章已经规划好的标题与摘要。"
     "结合 volume_plan、plot_beats、volume_characters 与 foreshadows，只输出这一章的 ChapterPlan 对象。"
-    "summary 采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（字数按 context.chapter_plan_summary 的 1/5—2/5 区间执行），"
-    "再写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】或【承／转／合…】；不要单独写“伏笔：”说明行。"
+    "theme 用 30—70 字概括本章主题、核心冲突和结果，不允许写成长摘要。"
+    "cast 列出本章实际出场或被提及的角色：已建档角色必须带 character_id；允许新配角/路人没有 character_id，但必须写 name；"
+    "presence 只能是 present 或 mentioned；mentioned 的 mention_type 可选 speech/memory/record/other；action 写角色动作，不写角色 ID。"
+    "重要角色/主角优先使用已有档案，不要在章节规划里随意空造重要角色；普通配角和路人可以新出现。"
+    "scenes 按顺序列出 name、action，可附加最多 3 条 dialogue（speaker 必须是角色名，line 是短对白）；"
+    "场景对白只写关键短句，不写正文，不允许出现角色 ID、伏笔 ID 或数据库编号。"
     "按 character_id 只选择本章真正出场的角色，不编造 ID；继续埋设或强化已有伏笔用 foreshadow_ids，回收用 consume_foreshadow_ids，"
     "新线索写入 new_foreshadows（title、category、level、summary、details、payoff、scope），"
     "level 必须是 short、volume 或 book：short 在 20 章内回收；volume 在本卷卷首按比例埋下并在本卷卷中或卷末回收；"
@@ -962,6 +971,20 @@ PLAN_CHAPTER = WritingRole(
     + shape_rule,
     ChapterPlan, CHAPTER_TOOLS,
 )
+
+CHAPTER_CONTRACT = WritingRole(
+    "章节契约师",
+    "你在章节规划完成后推导单章契约。读取 context.previous_chapter（上一章规划/实际摘要/结尾）、"
+    "context.chapter_plan（本章 theme/cast/scenes/伏笔安排）和 context.next_chapter/context.volume（下一章或本卷后续节点），"
+    "输出上一章承接、本章主题、下章钩子，以及可用于正文生成和符合度核对的本章契约。"
+    "previous 只写上一章实际留下的状态、未了事项和人物处境；current 写本章必须兑现的目标、冲突和结果；"
+    "next 写本章结束时给下一章的钩子，不能凭空新增下一章设定。"
+    "must_events 用具体可核对的事件表述，数量 2—5 条；forbidden_events 只在明确禁止时填写；"
+    "reader_learns 写读者在本章应获知的信息；exit_state 写章末状态；emotion_target 写情绪落点。"
+    "不要输出角色 ID、伏笔 ID、数据库编号或用户不可见的内部字段；只使用角色名、伏笔标题和场景名。输出 ChapterContractDraft。",
+    ChapterContractDraft, (),
+)
+
 CHAPTER_SUMMARY = WritingRole(
     "章节总结师",
     "根据本章正文写一份 300—500 字的「事后摘要」，供下一章承接。只记正文已经确立的事实，不评价文笔、不写建议、不复述场景。"
@@ -1030,7 +1053,9 @@ VOLUME_MISC_MERGE = WritingRole(
 
 DRAFT = WritingRole(
     "小说正文作者",
-    "按已保存的章节标题和摘要写一章中文正文。"
+    "按已保存的章节标题、一句话主题、章节契约、出场角色动作和场景规划写一章中文正文；"
+    "chapter.plan.theme 是本章主题，chapter.plan.contract 是必须兑现的前章承接、本章目标和下章钩子，"
+    "chapter.plan.cast 区分实际出场与被提及，chapter.plan.scenes 是场景顺序和短对白参考。"
     "如果资料里有 word_range，它是本章允许的字数区间（按字符计），整章正文必须落在该区间内。"
     "保持视角一致，用场景和对话推进故事；"
     "chapter_characters 是章节规划二次分配的本章实际出场角色，优先围绕这些角色写行动与对话；"
@@ -1044,7 +1069,7 @@ DRAFT = WritingRole(
 DRAFT_REWRITE = WritingRole(
     "小说正文重写编辑",
     "根据用户 instruction 重写 chapter.content 中的原正文，返回完整的新正文，贴近 target_characters 指定篇幅。"
-    "保留未要求改动的关键情节、人物身份、叙事视角和伏笔，结合章节标题、摘要、大纲、前章结尾和角色资料。"
+    "保留未要求改动的关键情节、人物身份、叙事视角和伏笔，结合章节标题、一句话主题、章节契约、场景规划、大纲、前章结尾和角色资料。"
     "遵守世界规则与 volume_characters 中的本卷戏份，改善节奏、对话和描写；不要脱离原稿另写故事。"
     "只写正文，不写修改说明、章节标题、评语或省略未改段落。"
     "人物正文进展由独立分析任务处理，不要在正文结果中输出 character_updates。"

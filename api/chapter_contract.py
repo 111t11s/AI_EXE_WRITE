@@ -37,6 +37,19 @@ def _events(summary: str) -> list[str]:
     return result[:6]
 
 
+def _plan(row) -> dict:
+    value = row.get("plan") if row else None
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, (str, bytes, bytearray)) and value:
+        try:
+            parsed = json.loads(value)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
 def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
     chapter_table, volume_table = tables["novel_chapter"], tables["novel_outline_volume"]
     project_table, character_table = tables["novel_project"], tables["novel_character"]
@@ -48,6 +61,9 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         if chapter is None:
             raise ValueError("章节不存在或不属于当前小说")
         chapter = dict(chapter)
+        chapter_plan = _plan(chapter)
+        plan_contract = chapter_plan.get("contract") if isinstance(
+            chapter_plan.get("contract"), dict) else {}
         volume = None
         if chapter.get("volume_id"):
             row = connection.execute(select(volume_table).where(
@@ -86,9 +102,10 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         "current_state": _short(latest_progress.get(row["id"], {}).get("current_state"), 500),
     } for row in cast if row["id"] in cast_ids]
 
+    theme = chapter_plan.get("theme") or chapter.get("summary", "")
     limitations = []
-    if not chapter.get("summary", "").strip():
-        limitations.append("本章没有章节摘要，必须发生事件只能从正文或分卷剧情节点推断。")
+    if not theme.strip():
+        limitations.append("本章没有章节主题，必须发生事件只能从正文或分卷剧情节点推断。")
     if not cast:
         limitations.append("本章没有分配出场角色，人物状态核对范围为空。")
     if not volume:
@@ -97,6 +114,8 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         limitations.append("缺少本章之前的人物正文进展，进入状态无法核实。")
     if not foreshadow_rows:
         limitations.append("本章没有关联伏笔。")
+    if not plan_contract:
+        limitations.append("本章契约尚未生成，当前由主题和场景推导。")
 
     volume_data = {
         "id": volume["id"], "volume_number": volume.get("volume_number"),
@@ -113,17 +132,22 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         "title": chapter.get("title", ""),
         "project": {key: project.get(key) for key in
                     ("id", "title", "genre", "setting", "tone", "premise", "protagonist_goal")} if project else None,
-        "goal": _short(chapter.get("summary"), 1200),
-        "must_events": _events(chapter.get("summary", "")),
-        "forbidden_events": [],
+        "theme": _short(theme, 300),
+        "previous": _short(plan_contract.get("previous"), 1200),
+        "current": _short(plan_contract.get("current"), 1200),
+        "next": _short(plan_contract.get("next"), 1200),
+        "goal": _short(plan_contract.get("goal") or theme, 1200),
+        "must_events": (plan_contract.get("must_events") or _events(theme))[:10],
+        "forbidden_events": (plan_contract.get("forbidden_events") or [])[:10],
         "cast": [{"id": row["id"], "name": row["name"], "role": row["role"],
                   "goal": _short(row.get("goal"), 300)} for row in cast],
+        "planner_cast": chapter_plan.get("cast") or [],
         "foreshadows": [{"id": row["id"], "title": row["title"], "status": row["status"],
                           "summary": _short(row.get("summary"), 400)} for row in foreshadow_rows],
         "entry_state": entry_state,
-        "exit_state": [],
-        "reader_learns": [],
-        "emotion_target": "",
+        "exit_state": plan_contract.get("exit_state") or "",
+        "reader_learns": (plan_contract.get("reader_learns") or [])[:10],
+        "emotion_target": plan_contract.get("emotion_target") or "",
         "word_range": {"min": None, "max": None},
         # 规划阶段定下的开篇与钩子形态；未标注时 label 为空，由体检提示补规划。
         "opening": {"type": chapter.get("opening_type") or "",
@@ -138,7 +162,7 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
             "summary": _short(previous.get("summary"), 600),
             "ending": _short(previous.get("content", "")[-800:] if previous else "", 800),
         } if previous else None,
-        "source": "derived_from_chapter_plan",
+        "source": "ai_derived_chapter_contract" if plan_contract else "derived_from_chapter_plan",
         "confirmed": False,
         "limitations": limitations,
     }

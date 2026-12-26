@@ -1,6 +1,7 @@
 """Coordinate writing agents with scoped MCP context and validated saves."""
 
 import json
+import re
 from collections import Counter
 from uuid import uuid4
 
@@ -38,7 +39,8 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
                                      save_world_draft)
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft, load_chapter_check_state,
-                                     merge_chapter_check_state)
+                                     merge_chapter_check_state, load_chapter_plan, merge_chapter_plan,
+                                     supplement_plan_cast_characters)
 from api.novel_tables import tables
 from api.outline_plan import (attach_cast_to_volume, brief_plot_progression, brief_violation_hint,
                               expand_cast_slots, load_plan_brief, update_plan_brief,
@@ -569,6 +571,53 @@ def plan_summaries_problem(chapters, limits: dict | None) -> str | None:
     return None
 
 
+def chapter_plan_theme_problem(theme: str) -> str | None:
+    length = len(clean_chapter_summary(theme))
+    if length < 30 or length > 70:
+        return f"章节主题 {length} 字，需在 30—70 字之间"
+    return None
+
+
+def plan_themes_problem(chapters) -> str | None:
+    for index, chapter in enumerate(chapters, 1):
+        theme = getattr(chapter, "theme", "")
+        if not theme:
+            continue
+        problem = chapter_plan_theme_problem(theme)
+        if problem:
+            return f"第 {index} 章：{problem}"
+        problem = chapter_plan_visible_problem(chapter)
+        if problem:
+            return f"第 {index} 章：{problem}"
+    return None
+
+
+_VISIBLE_ID_RE = re.compile(
+    r"(?:#\s*\d+|(?:ID|id)\s*[:：]?\s*\d+|"
+    r"(?:角色|人物|伏笔|章节|剧情节点|分卷)\s*(?:ID|id|编号)\s*[:：]?\s*\d+)")
+
+
+def chapter_plan_visible_problem(item) -> str | None:
+    """章节规划面向用户的文本不能泄露内部 ID。"""
+    texts = [getattr(item, "theme", "") or ""]
+    for entry in getattr(item, "cast", []) or []:
+        texts.append(str(getattr(entry, "action", "") or ""))
+        name = str(getattr(entry, "name", "") or "").strip()
+        if name.isdigit():
+            return "出场角色不能只写数字编号，必须写角色名"
+    for scene in getattr(item, "scenes", []) or []:
+        texts.append(str(getattr(scene, "action", "") or ""))
+        for line in getattr(scene, "dialogue", []) or []:
+            speaker = str(getattr(line, "speaker", "") or "").strip()
+            if speaker.isdigit():
+                return "场景对白的说话人不能使用数字 ID，必须写角色名"
+            texts.extend([speaker, str(getattr(line, "line", "") or "")])
+    for text in texts:
+        if _VISIBLE_ID_RE.search(text):
+            return "章节规划文本中不能出现角色/伏笔/章节等内部 ID"
+    return None
+
+
 # 正文生成后的字数校验：把分卷预算折算成每章区间，超出时按章节规划修复。
 LENGTH_FIX_ATTEMPTS = 2
 CHAPTER_MIN_CHARS = 100
@@ -684,6 +733,7 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
     if len(chapter["summary"]) > 8000:
         raise HTTPException(422, "章节摘要超过单次写作上限 8000 字符")
     context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength") if key in chapter}
+    context["chapter"]["plan"] = chapter.get("plan") or {}
     context["previous_chapter"] = await previous_chapter(session, chapter["project_id"], chapter["chapter_number"])
     context["character_progress"] = []
     while True:
@@ -957,7 +1007,13 @@ async def plan_single_chapter(context, index, total, start_chapter, previous, pa
         return None, "章节标题为空"
     if not clean_chapter_summary(item.summary).strip():
         return None, "章节规划摘要为空"
-    problem = chapter_plan_summary_problem(item.summary, context.get("chapter_plan_summary"))
+    if item.theme:
+        problem = chapter_plan_theme_problem(item.theme)
+    else:
+        # 旧格式章节只保留摘要兼容，不再按长摘要长度卡新规划。
+        problem = None
+    if not problem:
+        problem = chapter_plan_visible_problem(item)
     if problem:
         return None, problem
     return item, None
@@ -1005,7 +1061,89 @@ async def plan_chapter_operation(context, index, total, first_number, previous, 
         raise HTTPException(exc.status_code, f"第 {number} 章：{exc.detail}")
     emit_generation_event("status", message=f"第 {number} 章已保存。")
     return {"saved": True, "entry": entry, "linked": linked,
-            "summary": clean_chapter_summary(item.summary)}
+            "summary": clean_chapter_summary(item.theme or item.summary)}
+
+
+def _plan_context_row(row):
+    plan = row.get("plan") if isinstance(row.get("plan"), dict) else {}
+    return {
+        "chapter_number": row.get("chapter_number"),
+        "title": row.get("title") or "",
+        "theme": plan.get("theme") or row.get("summary") or "",
+        "cast": plan.get("cast") or [],
+        "scenes": plan.get("scenes") or [],
+        "contract": plan.get("contract") or {},
+        "actual_summary": row.get("actual_summary") or "",
+        "content_tail": str(row.get("content") or "")[-800:],
+    }
+
+
+def chapter_contract_ai_context(engine, chapter_id: int, project_id: int) -> dict:
+    """章节契约智能体的输入：前章、本章规划、后章/本卷后续节点。"""
+    chapter, volume = tables["novel_chapter"], tables["novel_outline_volume"]
+    project, beat = tables["novel_project"], tables["novel_plot_beat"]
+    with engine.begin() as connection:
+        json_columns = legacy_json_columns(connection, chapter.name)
+        current_raw = connection.execute(select(chapter).where(
+            chapter.c.id == chapter_id, chapter.c.project_id == project_id)).mappings().first()
+        if current_raw is None:
+            raise HTTPException(404, "章节不存在")
+        current = response_row(current_raw, json_columns)
+        previous_raw = connection.execute(select(chapter).where(
+            chapter.c.project_id == project_id,
+            chapter.c.chapter_number < current["chapter_number"]).order_by(
+            chapter.c.chapter_number.desc()).limit(1)).mappings().first()
+        next_raw = connection.execute(select(chapter).where(
+            chapter.c.project_id == project_id,
+            chapter.c.chapter_number > current["chapter_number"]).order_by(
+            chapter.c.chapter_number.asc()).limit(1)).mappings().first()
+        previous = response_row(previous_raw, json_columns) if previous_raw else None
+        next_row = response_row(next_raw, json_columns) if next_raw else None
+        project_row = connection.execute(select(project).where(
+            project.c.id == project_id)).mappings().first()
+        volume_row = None
+        if current.get("volume_id"):
+            volume_row = connection.execute(select(volume).where(
+                volume.c.id == current["volume_id"])).mappings().first()
+        plot_beats = connection.execute(select(beat).where(
+            beat.c.volume_id == current.get("volume_id")).order_by(beat.c.sort_order)).mappings().all() \
+            if current.get("volume_id") else []
+    return {
+        "project": {key: project_row.get(key) for key in ("id", "title", "genre", "tone", "premise")}
+        if project_row else None,
+        "volume": dict(volume_row) if volume_row else None,
+        "plot_beats": [{"title": row.get("title"), "summary": row.get("summary"),
+                        "foreshadowing": row.get("foreshadowing")}
+                       for row in plot_beats[:12]],
+        "chapter_plan": _plan_context_row(current),
+        "previous_chapter": _plan_context_row(previous) if previous else None,
+        "next_chapter": _plan_context_row(next_row) if next_row else None,
+    }
+
+
+async def generate_chapter_contract(chapter_id: int, project_id: int, payload, engine):
+    context = await run_in_threadpool(chapter_contract_ai_context, engine, chapter_id, project_id)
+    artifact = await generate(agents.CHAPTER_CONTRACT, context, payload)
+    if not all(hasattr(artifact, key) for key in ("previous", "current", "next", "goal")):
+        raise HTTPException(502, "章节契约智能体未返回合法契约")
+    if _VISIBLE_ID_RE.search(artifact.model_dump_json()):
+        raise HTTPException(502, "章节契约文本中不能出现角色/伏笔/章节等内部 ID")
+    await run_in_threadpool(merge_chapter_plan, engine, chapter_id,
+                            contract=artifact.model_dump())
+    return artifact
+
+
+async def fill_chapter_contracts(entries, payload, engine, project_id: int) -> list[str]:
+    warnings = []
+    for entry in entries:
+        plan = await run_in_threadpool(load_chapter_plan, engine, entry["chapter_id"])
+        if not plan.get("theme"):
+            continue
+        try:
+            await generate_chapter_contract(entry["chapter_id"], project_id, payload, engine)
+        except Exception as exc:
+            warnings.append(f"第 {entry.get('chapter_number')} 章契约未生成：{exc}")
+    return warnings
 
 
 
@@ -1057,14 +1195,22 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         if not (allowed["min"] <= len(artifact.chapters) <= allowed["max"]):
             raise HTTPException(
                 502, f"本卷目标字数对应 {allowed['min']}—{allowed['max']} 章，模型返回 {len(artifact.chapters)} 章，结果未保存")
-        problem = plan_summaries_problem(artifact.chapters, context.get("chapter_plan_summary"))
+        problem = plan_themes_problem(artifact.chapters) if any(
+            getattr(item, "theme", "") for item in artifact.chapters) else None
         if problem:
             raise HTTPException(502, f"章节规划摘要字数不符合要求，结果未保存：{problem}")
         emit_generation_event("status", message="整卷章节规划校验通过，正在保存…")
         await run_in_threadpool(set_planned_range, engine, volume_id, payload.start_chapter,
                                  payload.start_chapter + len(artifact.chapters) - 1)
-        return await run_in_threadpool(
+        receipt = await run_in_threadpool(
             save_chapter_plan, engine, context["project"]["id"], volume_id, payload.start_chapter, artifact)
+        contract_warnings = await fill_chapter_contracts(
+            [{"chapter_id": item.chapter_id, "chapter_number": item.chapter_number}
+             for item in receipt.chapters], payload, engine, context["project"]["id"])
+        if contract_warnings:
+            receipt = receipt.model_copy(update={
+                "warnings": [*receipt.warnings, *contract_warnings][:10]})
+        return receipt
 
     total = max(int(allowed["min"]), min(int(allowed["max"]), total))
     context["chapter_plan_summary"] = chapter_plan_summary_range(context.get("volume") or {}, total)
@@ -1122,9 +1268,10 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
         reason = warnings[0] if warnings else "模型没有返回可用规划"
         raise HTTPException(502, f"本卷 {len(numbers)} 章均未通过校验，未保存任何章节：{reason}")
     emit_generation_event("status", message=f"章节规划完成：已保存 {len(entries)}/{len(numbers)} 章。")
+    contract_warnings = await fill_chapter_contracts(entries, payload, engine, project_id)
     return ChapterPlanReceipt(project_id=project_id, volume_id=volume_id, chapters=entries,
                               foreshadow_count=linked_total, failed_count=len(warnings),
-                              warnings=warnings[:10])
+                              warnings=[*warnings, *contract_warnings][:10])
 
 
 async def attach_chapter_characters(engine, chapter_id, context):
@@ -1223,6 +1370,16 @@ async def with_chapter_discovery(receipt, chapter_id, context, payload, user, en
         # 实体发现失败不应影响正文交付；完整核对只处理跨章一致性。
         logger.warning("单章实体识别未完成：章节=%s，错误=%s", chapter_id, type(exc).__name__)
         emit_generation_event("status", message="单章实体识别未完成，完整一致性核对仍可手动发起。")
+    try:
+        result = await run_in_threadpool(
+            supplement_plan_cast_characters, engine, context["chapter"]["project_id"],
+            chapter_id, context["chapter"].get("chapter_number") or 0)
+        if result.get("created") or result.get("resolved"):
+            emit_generation_event("status", message=(
+                f"已按章节规划补充角色：{result.get('created', 0)} 个新角色，"
+                f"回填规划角色 {result.get('resolved', 0)} 个。"))
+    except Exception as exc:
+        logger.warning("按章节规划补充角色失败：章节=%s，错误=%s", chapter_id, type(exc).__name__)
     return receipt
 
 

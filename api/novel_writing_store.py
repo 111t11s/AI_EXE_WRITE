@@ -309,13 +309,25 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
                      valid_character_ids, foreshadows, linked_ids) -> dict:
     """写入单章规划：章节行、出场角色、伏笔链路与新伏笔，返回回执条目。"""
     chapter = tables["novel_chapter"]
+    theme = clean_chapter_summary(getattr(item, "theme", ""))
+    chapter_summary = theme or clean_chapter_summary(item.summary)
+    plan_payload = {
+        "version": 1,
+        "theme": theme,
+        "contract": {},
+        "cast": [entry.model_dump() for entry in getattr(item, "cast", [])],
+        "scenes": [entry.model_dump() for entry in getattr(item, "scenes", [])],
+    }
     chapter_id = insert_row(
         connection, chapter, project_id=project_id, volume_id=volume_id,
         chapter_number=number, status="planned", content="", word_count=0,
-        **{**item.model_dump(exclude={"foreshadow_ids", "consume_foreshadow_ids", "new_foreshadows", "character_ids"}),
-           "summary": clean_chapter_summary(item.summary)})
+        **{**item.model_dump(exclude={"foreshadow_ids", "consume_foreshadow_ids", "new_foreshadows",
+                                      "character_ids", "theme", "cast", "scenes"}),
+           "summary": chapter_summary, "plan": plan_payload})
     entry = {"chapter_id": chapter_id, "chapter_number": number, "title": item.title}
-    for character_id in dict.fromkeys(item.character_ids):
+    cast_ids = [entry.character_id for entry in getattr(item, "cast", [])
+                if getattr(entry, "presence", "present") == "present" and entry.character_id is not None]
+    for character_id in dict.fromkeys([*item.character_ids, *cast_ids]):
         if int(character_id) in valid_character_ids:
             connection.execute(insert(chapter_character).values(
                 chapter_id=chapter_id, character_id=int(character_id)))
@@ -564,6 +576,112 @@ def merge_chapter_check_state(engine, chapter_id: int, **parts) -> dict:
         connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
             **storage_values({"check_state": state}, json_columns)))
     return state
+
+
+def load_chapter_plan(engine, chapter_id: int) -> dict:
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        raw = connection.execute(select(chapter.c.plan).where(
+            chapter.c.id == chapter_id)).scalar()
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, (str, bytes, bytearray)) and raw:
+        try:
+            parsed = json.loads(raw)
+        except (TypeError, ValueError):
+            return {}
+        return parsed if isinstance(parsed, dict) else {}
+    return {}
+
+
+def merge_chapter_plan(engine, chapter_id: int, **parts) -> dict:
+    chapter = tables["novel_chapter"]
+    with transaction(engine) as connection:
+        row = connection.execute(select(chapter.c.plan).where(
+            chapter.c.id == chapter_id).with_for_update()).scalar()
+        if isinstance(row, dict):
+            plan = dict(row)
+        elif isinstance(row, (str, bytes, bytearray)) and row:
+            try:
+                parsed = json.loads(row)
+            except (TypeError, ValueError):
+                parsed = {}
+            plan = parsed if isinstance(parsed, dict) else {}
+        else:
+            plan = {}
+        plan.update(parts)
+        json_columns = legacy_json_columns(connection, chapter.name)
+        connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
+            **storage_values({"plan": plan}, json_columns)))
+    return plan
+
+
+PLAN_CAST_ROLE_LABELS = {
+    "protagonist": "主角", "important": "重要配角", "supporting": "配角", "passerby": "路人",
+}
+
+
+def supplement_plan_cast_characters(engine, project_id: int, chapter_id: int,
+                                    chapter_number: int) -> dict:
+    """章节正文完成后，把章节规划里未建档的角色补成正式角色，并回填规划 character_id。"""
+    chapter, character = tables["novel_chapter"], tables["novel_character"]
+    cast_table = chapter_character
+    changed = []
+    with transaction(engine) as connection:
+        json_columns = legacy_json_columns(connection, chapter.name)
+        current = response_row(get_row(connection, chapter, chapter_id, lock=True), json_columns)
+        plan = current.get("plan") if isinstance(current.get("plan"), dict) else {}
+        cast = plan.get("cast") if isinstance(plan.get("cast"), list) else []
+        if not cast:
+            return {"resolved": 0, "created": 0}
+        existing = {
+            character_name_key(row["name"]): row["id"]
+            for row in connection.execute(select(character.c.id, character.c.name).where(
+                character.c.project_id == project_id)).mappings()
+        }
+        created = 0
+        for entry in cast:
+            if not isinstance(entry, dict):
+                continue
+            if entry.get("character_id"):
+                continue
+            name = str(entry.get("name") or "").strip()[:160]
+            if not name:
+                continue
+            key = character_name_key(name)
+            entity_id = existing.get(key)
+            if entity_id is None:
+                importance = entry.get("importance") or "supporting"
+                presence = entry.get("presence") or "present"
+                label = PLAN_CAST_ROLE_LABELS.get(importance, "配角")
+                if presence == "mentioned":
+                    label = f"{label} · 仅提及"
+                summary = str(entry.get("action") or "章节规划中出现的新角色").strip()[:4000]
+                entity_id = insert_row(
+                    connection, character, project_id=project_id, faction_id=None,
+                    name=name, role=f"{label} · 待完善"[:160],
+                    summary=summary,
+                    personality="", background="", goal="", motivation="", weakness="",
+                    character_arc="", abilities="", gender="", age="", appearance="",
+                    speech_style="", arc_stage="", profile_stale=True,
+                    first_appearance_chapter=chapter_number if presence == "present" else None,
+                    status="active")
+                existing[key] = entity_id
+                created += 1
+            entry["character_id"] = int(entity_id)
+            changed.append(name)
+            if (entry.get("presence") or "present") == "present":
+                exists = connection.scalar(select(cast_table.c.id).where(
+                    cast_table.c.chapter_id == chapter_id,
+                    cast_table.c.character_id == int(entity_id)).limit(1))
+                if exists is None:
+                    connection.execute(insert(cast_table).values(
+                        chapter_id=chapter_id, character_id=int(entity_id)))
+        if changed:
+            plan["cast"] = cast
+            connection.execute(update(chapter).where(chapter.c.id == chapter_id).values(
+                **storage_values({"plan": plan}, json_columns)))
+    return {"resolved": len(changed), "created": created}
 
 
 def save_character_progress(engine, chapter_id: int, original: dict, updates=()) -> CharacterProgressReceipt:

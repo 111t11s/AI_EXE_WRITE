@@ -227,9 +227,11 @@ class VolumeCharacterCreate(RowInput):
 class ChapterCreate(RowInput):
     project_id: RowId
     volume_id: RowId | None = None
+    plot_beat_id: RowId | None = None
     chapter_number: Sequence
     title: str = Field(default="", max_length=200)
     summary: str = ""
+    plan: dict | None = None
     # 正文写完后由总结角色生成，记录"实际发生了什么"，供后续章节承接；为空时回退到 summary。
     actual_summary: str | None = ""
     # 规划阶段定下的开篇/钩子形态，写作与核对都按它执行。
