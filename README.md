@@ -754,3 +754,5 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 模板原创性规则不再强制重命名力量体系，避免为了“原创”造出生僻词。
 
 修复：新建小说世界观种子任务上下文包含时间对象导致 JSON 序列化失败（`writing_agents.build_prompt` 使用 `default=str` 兜底），任务可正常生成并保存世界种子。
+
+章节规划剧情节点 ID 修复：`volume_context` 的 `plot_beats` 现在显式带 `id`，PLAN/PLAN_CHAPTER 提示词要求 `plot_beat_id` 只能取 `context.plot_beats[].id`，禁止用 `sort_order` 或节点序号；避免章节规划引用节点序号导致整章保存失败。

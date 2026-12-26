@@ -972,6 +972,7 @@ PLAN = WritingRole(
     "new_foreshadows 会写入伏笔表，consume_foreshadow_ids 会把对应伏笔标记为已消费；同一条伏笔不能在同一章同时埋设和回收。"
     "优先让一条伏笔跨 2—3 个章节形成“截断式埋下—强化—回收”，没有伏笔的章节保持空数组。"
     "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。"
+    "plot_beat_id 只能从 context.plot_beats 的 id 中选择，禁止使用 sort_order 或节点序号。"
     + shape_rule,
     ChapterPlanDraft, CHAPTER_TOOLS,
 )
@@ -991,6 +992,7 @@ PLAN_CHAPTER = WritingRole(
     "level 必须是 short、volume 或 book：short 在 20 章内回收；volume 在本卷卷首按比例埋下并在本卷卷中或卷末回收；"
     "book 只允许在全书前 70% 埋下并在结局前回收。同一条伏笔不能在同一章既埋设又回收。"
     "不要重复 previous_chapters 已经写过的内容，也不要把整卷剧情压进一章：本章只完成本卷剧情节点中属于它的一段推进。"
+    "plot_beat_id 只能从 context.plot_beats 的 id 中选择，禁止使用 sort_order 或节点序号。"
     + shape_rule,
     ChapterPlan, CHAPTER_TOOLS,
 )

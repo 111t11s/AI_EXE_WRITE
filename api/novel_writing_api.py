@@ -498,7 +498,7 @@ async def volume_context(session, volume_id):
                                 "target_word_min", "target_word_max", "plot_progression")
     context["volume_characters"] = await all_context_rows(session, "volume_character", volume_id=volume_id)
     beats = await listing(session, "plot_beat", volume_id=volume_id, limit=12)
-    context["plot_beats"] = [excerpt(item, "sort_order", "title", "summary", "foreshadowing", "phase", "target_words", "next_volume_foreshadow", limit=700)
+    context["plot_beats"] = [excerpt(item, "id", "sort_order", "title", "summary", "foreshadowing", "phase", "target_words", "next_volume_foreshadow", limit=700)
                              | {"node_label": f"第{volume['volume_number']}卷第{index}节点"}
                              for index, item in enumerate(sorted(beats, key=lambda row: (row.get("sort_order") or 0,
                                                                                        row["id"])), 1)]
