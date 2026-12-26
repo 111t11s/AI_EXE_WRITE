@@ -7999,6 +7999,7 @@ function chapterContractView(contract) {
       ['禁止事件', (contract.forbidden_events || []).join('；') || '无'],
       ['读者获知', (contract.reader_learns || []).join('；') || '未填写'],
       ['章末状态', contract.exit_state || '未填写'],
+      ['不得重复', (contract.must_not_repeat || []).join('；') || '无'],
       ['人物进入状态', (contract.entry_state || []).map(row => `${row.name}：${row.current_state || '未记录'}`).join('；') || '未记录'],
       ['关联伏笔', (contract.foreshadows || []).map(row => `${row.title}（${row.status}）`).join('；') || '未关联'],
       ['限制', (contract.limitations || []).join('；') || '无']));
@@ -8025,6 +8026,7 @@ function chapterPlanView(plan, chapter) {
     (contract.forbidden_events || []).length ? ['禁止事件', contract.forbidden_events.join('；')] : null,
     (contract.reader_learns || []).length ? ['读者获知', contract.reader_learns.join('；')] : null,
     contract.exit_state ? ['章末状态', contract.exit_state] : null,
+    (contract.must_not_repeat || []).length ? ['不得重复', contract.must_not_repeat.join('；')] : null,
     contract.emotion_target ? ['情绪落点', contract.emotion_target] : null,
   ].filter(Boolean);
   return stack(

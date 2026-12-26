@@ -104,3 +104,14 @@ def test_theme_length_validation():
     assert writing.chapter_plan_theme_problem(_theme()) is None
     assert "30—70" in writing.chapter_plan_theme_problem("太短")
     assert "30—70" in writing.chapter_plan_theme_problem("很长" * 60)
+
+
+def test_character_constraints_include_age_and_weapon():
+    constraints = writing.character_constraints([{
+        "name": "夏长宁", "age": "24", "appearance": "腰间挂一柄无鞘短刀",
+        "abilities": "炼气巅峰", "weakness": "左肩旧伤",
+    }])
+    assert constraints[0]["name"] == "夏长宁"
+    joined = "；".join(constraints[0]["constraints"])
+    assert "年龄固定为 24" in joined
+    assert "无鞘短刀" in joined

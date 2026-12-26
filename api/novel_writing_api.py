@@ -734,6 +734,7 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
         raise HTTPException(422, "章节摘要超过单次写作上限 8000 字符")
     context["chapter"] = {key: chapter[key] for key in ("id", "project_id", "volume_id", "chapter_number", "title", "summary", "opening_type", "hook_type", "hook_strength") if key in chapter}
     context["chapter"]["plan"] = chapter.get("plan") or {}
+    context["character_constraints"] = character_constraints(context.get("characters") or [])
     context["previous_chapter"] = await previous_chapter(session, chapter["project_id"], chapter["chapter_number"])
     context["character_progress"] = []
     while True:
@@ -755,6 +756,31 @@ async def chapter_context(session, chapter_id, review, rewrite=False):
     if len(json.dumps(context, ensure_ascii=False, default=str)) > 200000:
         raise HTTPException(422, "章节与人物资料超过单次容量，请精简档案后重试")
     return context
+
+
+def character_constraints(rows):
+    """把人物档案里不能违背的年龄/外貌/能力边界抽成正文生成硬约束。"""
+    result = []
+    for row in rows or []:
+        name = str(row.get("name") or "").strip()
+        if not name:
+            continue
+        items = []
+        if row.get("age"):
+            items.append(f"年龄固定为 {row['age']}")
+        if row.get("gender"):
+            items.append(f"性别固定为 {row['gender']}")
+        if row.get("appearance"):
+            items.append(f"外貌与随身物固定：{str(row['appearance'])[:500]}")
+        if row.get("abilities"):
+            items.append(f"能力边界固定：{str(row['abilities'])[:500]}")
+        if row.get("weakness"):
+            items.append(f"弱点固定：{str(row['weakness'])[:300]}")
+        if row.get("speech_style"):
+            items.append(f"说话风格固定：{str(row['speech_style'])[:300]}")
+        if items:
+            result.append({"name": name, "constraints": items})
+    return result
 
 
 async def character_progress_context(session, chapter_id):
@@ -1133,6 +1159,18 @@ async def generate_chapter_contract(chapter_id: int, project_id: int, payload, e
     return artifact
 
 
+async def refresh_chapter_contract_for_draft(chapter_id, project_id, payload, engine):
+    """正文生成前用上一章实际内容刷新当前章节契约；失败不阻断正文。"""
+    plan = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
+    if not plan.get("theme"):
+        return None
+    try:
+        return await generate_chapter_contract(chapter_id, project_id, payload, engine)
+    except Exception as exc:
+        logger.warning("章节契约刷新失败：章节=%s，错误=%s", chapter_id, type(exc).__name__)
+        return None
+
+
 async def fill_chapter_contracts(entries, payload, engine, project_id: int) -> list[str]:
     warnings = []
     for entry in entries:
@@ -1314,6 +1352,10 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False)
+    if int(context["chapter"].get("chapter_number") or 0) > 1:
+        await refresh_chapter_contract_for_draft(
+            chapter_id, context["chapter"]["project_id"], payload, engine)
+        context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
     # 先算出本章允许的字数区间：生成时作为目标，生成后再校验并按需修复。
@@ -1743,6 +1785,10 @@ async def rewrite_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentA
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
+    if int(context["chapter"].get("chapter_number") or 0) > 1:
+        await refresh_chapter_contract_for_draft(
+            chapter_id, context["chapter"]["project_id"], payload, engine)
+        context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
     artifact = await generate(agents.DRAFT_REWRITE, context, payload)
@@ -1770,6 +1816,10 @@ async def polish_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAc
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
+    if int(context["chapter"].get("chapter_number") or 0) > 1:
+        await refresh_chapter_contract_for_draft(
+            chapter_id, context["chapter"]["project_id"], payload, engine)
+        context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
     artifact = await generate(agents.DRAFT_POLISH, context, payload)
@@ -1787,6 +1837,10 @@ async def continue_draft(chapter_id: RowId, payload: DraftRequest, user: Current
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
     await enforce_chapter_plan_precheck(engine, chapter_id)
     context = await load_context(chapter_context, chapter_id, False, True)
+    if int(context["chapter"].get("chapter_number") or 0) > 1:
+        await refresh_chapter_contract_for_draft(
+            chapter_id, context["chapter"]["project_id"], payload, engine)
+        context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
     artifact = await generate(agents.DRAFT_CONTINUE, context, payload)

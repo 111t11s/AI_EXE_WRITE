@@ -448,6 +448,7 @@ class ChapterContractDraft(Generated):
     reader_learns: list[str] = Field(default_factory=list, max_length=10)
     exit_state: str = Field(default="", max_length=2000)
     emotion_target: str = Field(default="", max_length=500)
+    must_not_repeat: list[str] = Field(default_factory=list, max_length=10)
 
 
 class CharacterChapterUpdate(Generated):
@@ -586,6 +587,7 @@ class ChapterContract(BaseModel):
     foreshadows: list[dict] = Field(default_factory=list, max_length=30)
     entry_state: list[dict] = Field(default_factory=list, max_length=40)
     exit_state: str = ""
+    must_not_repeat: list[str] = Field(default_factory=list, max_length=10)
     reader_learns: list[str] = Field(default_factory=list, max_length=12)
     emotion_target: str = ""
     word_range: dict = Field(default_factory=dict)

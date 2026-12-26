@@ -756,3 +756,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 修复：新建小说世界观种子任务上下文包含时间对象导致 JSON 序列化失败（`writing_agents.build_prompt` 使用 `default=str` 兜底），任务可正常生成并保存世界种子。
 
 章节规划剧情节点 ID 修复：`volume_context` 的 `plot_beats` 现在显式带 `id`，PLAN/PLAN_CHAPTER 提示词要求 `plot_beat_id` 只能取 `context.plot_beats[].id`，禁止用 `sort_order` 或节点序号；避免章节规划引用节点序号导致整章保存失败。
+
+章节连续性优化：
+- 章节契约新增 `must_not_repeat`，正文生成前根据上一章实际摘要刷新当前章节契约；`chapter_context` 注入 `character_constraints`（年龄、外貌、随身武器、能力边界）。
+- 正文/改写/润色/续写提示词要求以上一章实际进展为硬边界，不得重复首次发现/首次获得事件；契约生成提示词要求从上一章实际内容推导不得重复项。
+- 章节规划上下文显式提供 `plot_beats[].id`，避免剧情节点 ID/序号混用。
+- 版本串 `chapter-continuity-20261227`。

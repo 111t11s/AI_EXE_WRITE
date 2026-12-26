@@ -146,6 +146,7 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
                           "summary": _short(row.get("summary"), 400)} for row in foreshadow_rows],
         "entry_state": entry_state,
         "exit_state": plan_contract.get("exit_state") or "",
+        "must_not_repeat": (plan_contract.get("must_not_repeat") or [])[:10],
         "reader_learns": (plan_contract.get("reader_learns") or [])[:10],
         "emotion_target": plan_contract.get("emotion_target") or "",
         "word_range": {"min": None, "max": None},

@@ -1006,6 +1006,8 @@ CHAPTER_CONTRACT = WritingRole(
     "next 写本章结束时给下一章的钩子，不能凭空新增下一章设定。"
     "must_events 用具体可核对的事件表述，数量 2—5 条；forbidden_events 只在明确禁止时填写；"
     "reader_learns 写读者在本章应获知的信息；exit_state 写章末状态；emotion_target 写情绪落点。"
+    "must_not_repeat 写上一章已经完成、本章绝不能再次首次发生或重复演绎的事件，例如已发现某物、已首次见面、"
+    "已取得某物；没有则空数组。"
     "不要输出角色 ID、伏笔 ID、数据库编号或用户不可见的内部字段；只使用角色名、伏笔标题和场景名。输出 ChapterContractDraft。",
     ChapterContractDraft, (),
 )
@@ -1081,6 +1083,9 @@ DRAFT = WritingRole(
     "按已保存的章节标题、一句话主题、章节契约、出场角色动作和场景规划写一章中文正文；"
     "chapter.plan.theme 是本章主题，chapter.plan.contract 是必须兑现的前章承接、本章目标和下章钩子，"
     "chapter.plan.cast 区分实际出场与被提及，chapter.plan.scenes 是场景顺序和短对白参考。"
+    "character_constraints 是人物硬约束：年龄、外貌、随身武器是否有鞘、能力边界等不得改写；"
+    "chapter.plan.contract.must_not_repeat 列出上一章已经完成的事件，本章不得再次首次发现、首次获得或重复演绎；"
+    "若章节规划与上一章实际进展冲突，以上一章实际摘要和契约 must_not_repeat 为准，跳过已完成事件继续写。"
     "如果资料里有 word_range，它是本章允许的字数区间（按字符计），整章正文必须落在该区间内。"
     "保持视角一致，用场景和对话推进故事；"
     "chapter_characters 是章节规划二次分配的本章实际出场角色，优先围绕这些角色写行动与对话；"
@@ -1096,6 +1101,8 @@ DRAFT_REWRITE = WritingRole(
     "根据用户 instruction 重写 chapter.content 中的原正文，返回完整的新正文，贴近 target_characters 指定篇幅。"
     "保留未要求改动的关键情节、人物身份、叙事视角和伏笔，结合章节标题、一句话主题、章节契约、场景规划、大纲、前章结尾和角色资料。"
     "遵守世界规则与 volume_characters 中的本卷戏份，改善节奏、对话和描写；不要脱离原稿另写故事。"
+    "character_constraints 是人物硬约束，年龄、外貌、随身武器与能力边界不得改写；"
+    "chapter.plan.contract.must_not_repeat 列出上一章已完成事件，不得重复首次发现或首次获得。"
     "只写正文，不写修改说明、章节标题、评语或省略未改段落。"
     "人物正文进展由独立分析任务处理，不要在正文结果中输出 character_updates。"
     + AI_TELL_RULES,
@@ -1134,6 +1141,7 @@ DRAFT_POLISH = WritingRole(
     "保持原有情节、人物身份与关系、叙事视角、事件结果、因果和伏笔，不新增或删除剧情信息。"
     "重点改善病句、重复表达、用词准确度、段落衔接、节奏、对话自然度和画面感；"
     "除非用户明确要求，不改变文风、叙述人称、时态、人物语气或情绪基调。"
+    "遵守 character_constraints，不得改动年龄、外貌、随身武器是否有鞘等连续设定。"
     "只返回润色后的完整正文，保留段落，不写章节标题、评语、修改说明或 character_updates。"
     + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
@@ -1144,6 +1152,7 @@ DRAFT_CONTINUE = WritingRole(
     "只输出新增的续写正文，不复述或复制原文，不写章节标题、回顾、创作说明或 character_updates。"
     "延续原有叙事视角、语言风格、人物语气与当前场景，衔接最后的动作、时间、地点和未完成对话；"
     "遵守世界规则、人物能力边界、因果与伏笔，不把未来大纲安排写成已经发生的事实。"
+    "遵守 character_constraints，不得改动年龄、外貌、随身武器是否有鞘等连续设定；不要重复上一章已完成事件。"
     "按照 target_characters 控制新增篇幅；除非章节摘要要求收束，不要强行结束章节或提前揭示远期谜底。"
     + AI_TELL_RULES,
     ChapterContentDraft, CHAPTER_TOOLS,
