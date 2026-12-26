@@ -3,7 +3,7 @@
 from datetime import timezone
 
 from sqlalchemy import (BigInteger, Column, DateTime, ForeignKey, Integer, String, Table, Text,
-                        func, insert, or_, select, update)
+                        delete, func, insert, or_, select, text, update)
 from sqlalchemy.dialects.mysql import BIGINT, LONGTEXT
 
 from db.accounts import account_id_type, metadata, utcnow
@@ -16,6 +16,7 @@ CATEGORY_LABELS = {
     "relationship": "关系伏笔", "ability": "能力来历", "world": "世界规则",
     "prophecy": "预言征兆", "debt": "人情仇恨", "location": "地点秘密", "other": "其他",
 }
+LEVEL_LABELS = {"short": "短期伏笔", "volume": "卷级伏笔", "book": "全书级伏笔"}
 
 
 def normalize_category(value: str | None) -> str:
@@ -28,6 +29,16 @@ def normalize_category(value: str | None) -> str:
     return "other"
 
 
+def normalize_level(value: str | None) -> str:
+    text = (value or "").strip()
+    if text in LEVEL_LABELS:
+        return text
+    for key, label in LEVEL_LABELS.items():
+        if text == label:
+            return key
+    return "book"
+
+
 foreshadow = Table(
     "novel_foreshadow", metadata,
     Column("id", id_type, primary_key=True, autoincrement=True),
@@ -35,6 +46,8 @@ foreshadow = Table(
            nullable=False, index=True),
     Column("title", String(200), nullable=False),
     Column("category", String(32), nullable=False, default="other"),
+    Column("level", String(16), nullable=False, default="book"),
+    Column("target_volume_id", id_type, ForeignKey("novel_outline_volume.id", ondelete="SET NULL"), nullable=True),
     Column("status", String(16), nullable=False, default="planned"),
     Column("source", String(16), nullable=False, default="preset"),
     Column("summary", Text, nullable=False, default=""),
@@ -59,7 +72,9 @@ def _iso(value):
 def _row(row) -> dict:
     return {
         "id": row["id"], "project_id": row["project_id"], "title": row["title"],
-        "category": row["category"], "status": row["status"], "source": row["source"],
+        "category": row["category"], "level": row["level"], "target_volume_id": row["target_volume_id"],
+        "level_label": LEVEL_LABELS.get(row["level"], row["level"]),
+        "status": row["status"], "source": row["source"],
         "summary": row["summary"], "details": row["details"],
         "planted_outline_id": row["planted_outline_id"], "planted_volume_id": row["planted_volume_id"],
         "planted_chapter_id": row["planted_chapter_id"],
@@ -70,7 +85,7 @@ def _row(row) -> dict:
 
 
 def list_page(engine, project_id: int, page: int = 1, page_size: int = 8,
-              status: str = "all", category: str = "all"):
+              status: str = "all", category: str = "all", level: str = "all"):
     page = max(1, int(page))
     page_size = max(1, min(30, int(page_size)))
     clauses = [foreshadow.c.project_id == project_id]
@@ -78,6 +93,8 @@ def list_page(engine, project_id: int, page: int = 1, page_size: int = 8,
         clauses.append(foreshadow.c.status == status)
     if category != "all":
         clauses.append(foreshadow.c.category == category)
+    if level != "all":
+        clauses.append(foreshadow.c.level == level)
     with engine.begin() as connection:
         total = connection.scalar(select(func.count()).select_from(foreshadow).where(*clauses)) or 0
         rows = connection.execute(select(foreshadow).where(*clauses).order_by(
@@ -100,6 +117,8 @@ def create(engine, project_id: int, values: dict) -> int:
             project_id=project_id,
             title=values["title"][:200],
             category=(values.get("category") or "other")[:32],
+            level=normalize_level(values.get("level")),
+            target_volume_id=values.get("target_volume_id"),
             status=values.get("status") or "planned",
             source=values.get("source") or "preset",
             summary=(values.get("summary") or "")[:4000],
@@ -119,7 +138,7 @@ def available(engine, project_id: int, limit: int = 100):
 
 def titles(engine, project_id: int) -> list[dict]:
     with engine.begin() as connection:
-        rows = connection.execute(select(foreshadow.c.title, foreshadow.c.category,
+        rows = connection.execute(select(foreshadow.c.title, foreshadow.c.category, foreshadow.c.level,
                                          foreshadow.c.status).where(
             foreshadow.c.project_id == project_id)).mappings().all()
     return [dict(row) for row in rows]
@@ -132,6 +151,17 @@ def list_for_volume(engine, volume_id: int) -> list[dict]:
             foreshadow.c.status.notin_(("consumed", "abandoned")),
         ).order_by(foreshadow.c.id)).mappings().all()
     return [_row(row) for row in rows]
+
+
+def volume_level_count(engine, project_id: int, volume_id: int) -> int:
+    with engine.begin() as connection:
+        return int(connection.scalar(select(func.count()).select_from(foreshadow).where(
+            foreshadow.c.project_id == project_id,
+            foreshadow.c.level == "volume",
+            foreshadow.c.status.notin_(("abandoned",)),
+            or_(foreshadow.c.target_volume_id == volume_id,
+                foreshadow.c.planted_volume_id == volume_id),
+        )) or 0)
 
 
 def list_for_project(engine, project_id: int) -> list[dict]:
@@ -200,28 +230,53 @@ def save_analysis_candidates(engine, project_id: int, chapter: dict, candidates:
     """章节分析发现的新伏笔；同名未消费伏笔只更新来源章节。"""
     saved = 0
     with engine.begin() as connection:
-        existing = {row["title"].strip().casefold(): row for row in connection.execute(select(
-            foreshadow.c.id, foreshadow.c.title, foreshadow.c.status).where(
+        existing = {(row["level"], row["title"].strip().casefold()): row for row in connection.execute(select(
+            foreshadow.c.id, foreshadow.c.level, foreshadow.c.title, foreshadow.c.status).where(
             foreshadow.c.project_id == project_id)).mappings().all()}
         for item in candidates:
             title = (item.get("title") or "").strip()[:200]
             if not title:
                 continue
-            key = title.casefold()
+            level = normalize_level(item.get("level"))
+            key = (level, title.casefold())
             if key in existing:
                 current = existing[key]
                 if current["status"] not in {"consumed", "abandoned"}:
                     connection.execute(update(foreshadow).where(foreshadow.c.id == current["id"]).values(
                         status="planted", planted_outline_id=chapter.get("outline_id"),
                         planted_volume_id=chapter.get("volume_id"),
+                        target_volume_id=(item.get("target_volume_id")
+                                          or chapter.get("volume_id") if level == "volume" else None),
                         planted_chapter_id=chapter.get("id"), updated_at=utcnow()))
                 continue
             connection.execute(insert(foreshadow).values(
                 project_id=project_id, title=title, category=(item.get("category") or "other")[:32],
+                level=level,
+                target_volume_id=(item.get("target_volume_id")
+                                  or chapter.get("volume_id") if level == "volume" else None),
                 status="planted", source="analysis", summary=(item.get("summary") or "")[:4000],
                 details=(item.get("details") or "")[:20000],
                 planted_outline_id=chapter.get("outline_id"), planted_volume_id=chapter.get("volume_id"),
                 planted_chapter_id=chapter.get("id"), created_at=utcnow(), updated_at=utcnow()))
-            existing[key] = {"id": 0, "title": title, "status": "planted"}
+            existing[key] = {"id": 0, "level": level, "title": title, "status": "planted"}
             saved += 1
     return saved
+
+
+def purge_expired_short(engine, project_id: int, current_chapter_number: int) -> int:
+    """短期伏笔超过 20 章仍未回收时自动销毁，关联章节链路由外键级联清理。"""
+    current = int(current_chapter_number or 0)
+    if current <= 20:
+        return 0
+    threshold = current - 20
+    with engine.begin() as connection:
+        result = connection.execute(text(
+            "DELETE FROM novel_foreshadow "
+            "WHERE project_id = :project_id AND level = 'short' "
+            "AND status IN ('planned', 'planted') "
+            "AND planted_chapter_id IN ("
+            "  SELECT id FROM novel_chapter "
+            "  WHERE project_id = :project_id AND chapter_number < :threshold"
+            ")"
+        ), {"project_id": project_id, "threshold": threshold})
+        return int(result.rowcount or 0)

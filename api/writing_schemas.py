@@ -291,6 +291,7 @@ class OutlineSuggestRequest(WritingInput):
 class OutlineForeshadow(Generated):
     title: Title
     category: str = Field(default="other", max_length=32)
+    level: Literal["short", "volume", "book"] = "volume"
     summary: Detail
     details: str = Field(default="", max_length=4000)
     payoff: str = Field(min_length=1, max_length=2000)
@@ -846,6 +847,7 @@ MiscNoteType = Literal["event", "item", "beast", "passerby", "technique", "locat
 class ForeshadowCandidate(Generated):
     title: str = Field(min_length=1, max_length=200)
     category: ForeshadowCategory = "other"
+    level: Literal["short", "volume", "book"] = "volume"
     summary: str = Field(default="", max_length=4000)
     details: str = Field(default="", max_length=20000)
     evidence: list[EntityEvidence] = Field(min_length=1, max_length=5)
@@ -859,11 +861,24 @@ class MiscNoteCandidate(Generated):
     evidence: list[EntityEvidence] = Field(min_length=1, max_length=5)
 
 
+class MergedMiscNote(Generated):
+    note_type: MiscNoteType = "event"
+    title: str = Field(min_length=1, max_length=200)
+    summary: str = Field(default="", max_length=4000)
+    details: str = Field(default="", max_length=20000)
+
+
+class VolumeMiscMerge(Generated):
+    notes: list[MergedMiscNote] = Field(default_factory=list, max_length=80)
+
+
 class ForeshadowCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     title: str = Field(min_length=1, max_length=200)
     category: ForeshadowCategory = "other"
+    level: Literal["short", "volume", "book"] | None = None
+    target_volume_id: int | None = Field(default=None, ge=1)
     summary: str = Field(default="", max_length=4000)
     details: str = Field(default="", max_length=20000)
 
@@ -872,6 +887,8 @@ class MiscNoteCreate(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     note_type: MiscNoteType = "event"
+    scope: Literal["volume", "global"] = "global"
+    volume_id: int | None = Field(default=None, ge=1)
     title: str = Field(min_length=1, max_length=200)
     summary: str = Field(default="", max_length=4000)
     details: str = Field(default="", max_length=20000)
@@ -880,7 +897,13 @@ class MiscNoteCreate(BaseModel):
 class MiscNoteUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    note_type: MiscNoteType
+    note_type: MiscNoteType | None = None
+    scope: Literal["volume", "global"] | None = None
+    volume_id: int | None = Field(default=None, ge=1)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    summary: str | None = Field(default=None, max_length=4000)
+    details: str | None = Field(default=None, max_length=20000)
+    manual_override: bool | None = None
 
 
 EntityDiscoveryReport.model_rebuild()

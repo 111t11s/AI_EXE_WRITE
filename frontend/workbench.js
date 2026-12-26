@@ -84,9 +84,9 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   creationWorkTemplatePage: 1,
   creationWorkEntityPage: {faction: 1, character: 1},
   creationWorkProjectId: null,
-  foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLoading: false,
+  foreshadowPage: null, foreshadowStatus: 'all', foreshadowCategory: 'all', foreshadowLevel: 'all', foreshadowLoading: false,
   foreshadowPane: 'foreshadows', factsPage: 1, facts: [], factsError: '',
-  miscPage: null, miscType: 'all', miscLoading: false,
+  miscPage: null, miscType: 'all', miscScope: 'all', miscLoading: false, miscVolumes: [],
   consistencyIssuePage: 1, consistencySelectedIssues: new Set(), consistencyShowReport: false, consistencyReportKey: null,
   trash: null, trashLoading: false, trashError: null, trashPage: 1, trashSelection: new Set(),
   trends: null, trendsLoading: false, trendsError: null, trendsSelection: new Map(), trendsSelectedSources: null,
@@ -2889,7 +2889,8 @@ async function loadForeshadows(page = 1) {
   render();
   try {
     state.foreshadowPage = await api(`/writing/projects/${state.project.id}/foreshadows`, {filters: {
-      page, page_size: 5, status: state.foreshadowStatus, category: state.foreshadowCategory}});
+      page, page_size: 5, status: state.foreshadowStatus, category: state.foreshadowCategory,
+      level: state.foreshadowLevel}});
   } catch (error) {
     notify(`伏笔读取失败：${error.message}`, 'error');
   } finally {
@@ -2904,12 +2905,23 @@ async function loadMisc(page = 1) {
   render();
   try {
     state.miscPage = await api(`/writing/projects/${state.project.id}/misc-notes`, {filters: {
-      page, page_size: 5, note_type: state.miscType}});
+      page, page_size: 5, note_type: state.miscType, scope: state.miscScope}});
   } catch (error) {
     notify(`杂记读取失败：${error.message}`, 'error');
   } finally {
     state.miscLoading = false;
     if (state.screen === 'project' && state.tab === 'misc') render();
+  }
+}
+
+async function loadStoryVolumes() {
+  if (!state.project || state.miscVolumes?.length) return;
+  const outline = state.outline || state.outlines?.[0];
+  if (!outline) { state.miscVolumes = []; return; }
+  try {
+    state.miscVolumes = await allRows('/outline-volumes', {outline_id: outline.id});
+  } catch {
+    state.miscVolumes = [];
   }
 }
 
@@ -2922,10 +2934,14 @@ const foreshadowCategoryFallback = {
   ability: '能力来历', world: '世界规则', prophecy: '预言征兆', debt: '人情仇恨',
   location: '地点秘密', other: '其他',
 };
+const foreshadowLevelFallback = {
+  short: '短期伏笔', volume: '卷级伏笔', book: '全书级伏笔',
+};
 const miscTypeFallback = {
   event: '关键事件', item: '独特物品', beast: '灵兽', passerby: '路人角色',
   technique: '功法技能', location: '地点场所', custom: '其他',
 };
+const miscScopeFallback = {volume: '卷级杂记', global: '全局杂记'};
 
 function storyDetail(title, body) {
   openAction({
@@ -2965,6 +2981,7 @@ function foreshadowView() {
   const page = state.foreshadowPage;
   const statuses = page?.statuses || foreshadowStatusFallback;
   const categories = page?.categories || foreshadowCategoryFallback;
+  const levels = page?.levels || foreshadowLevelFallback;
   const status = element('select', {change: event => {
     state.foreshadowStatus = event.target.value;
     state.foreshadowPage = null;
@@ -2977,16 +2994,27 @@ function foreshadowView() {
     void loadForeshadows(1);
   }}, [element('option', {value: 'all'}, '全部类别'), ...Object.entries(categories).map(([value, label]) =>
     element('option', {value, selected: value === state.foreshadowCategory}, label))]);
+  const level = element('select', {change: event => {
+    state.foreshadowLevel = event.target.value;
+    state.foreshadowPage = null;
+    void loadForeshadows(1);
+  }}, [element('option', {value: 'all'}, '全部分级'), ...Object.entries(levels).map(([value, label]) =>
+    element('option', {value, selected: value === state.foreshadowLevel}, label))]);
   const rows = page?.items?.length ? page.items.map(item => element('div', {class: 'story-row'},
     element('div', {class: 'story-main'}, element('strong', {}, item.title),
-      element('div', {class: 'story-tags'}, pill(item.category_label), pill(item.status_label, item.status === 'consumed'),
+      element('div', {class: 'story-tags'}, pill(item.level_label || foreshadowLevelFallback[item.level] || item.level || '全书级伏笔'),
+        pill(item.category_label), pill(item.status_label, item.status === 'consumed'),
+        item.target_volume_label ? pill(`目标：${item.target_volume_label}`) : null,
         item.planted_outline_label ? pill(item.planted_outline_label) : null,
         item.planted_chapter_span_label ? pill(item.planted_chapter_span_label) :
           item.planted_chapter_label ? pill(item.planted_chapter_label) : null)),
     element('div', {class: 'story-where'}, muted(`消费：${item.consumed_outline_label || '未消费'}${item.consumed_chapter_label ? ` · ${item.consumed_chapter_label}` : ''}`),
       muted(item.summary || '暂无摘要')),
     button('查看', () => storyDetail(item.title, stack(
-      element('div', {class: 'story-tags'}, pill(item.category_label), pill(item.status_label),
+      element('div', {class: 'story-tags'},
+        pill(item.level_label || foreshadowLevelFallback[item.level] || item.level || '全书级伏笔'),
+        pill(item.category_label), pill(item.status_label),
+        item.target_volume_label ? pill(`目标：${item.target_volume_label}`) : null,
         item.planted_outline_label ? pill(item.planted_outline_label) : null,
         item.planted_chapter_span_label ? pill(item.planted_chapter_span_label) :
           item.planted_chapter_label ? pill(item.planted_chapter_label) : null),
@@ -3003,6 +3031,7 @@ function foreshadowView() {
       element('div', {class: 'story-toolbar-actions'},
         element('label', {class: 'control'}, '状态', status),
         element('label', {class: 'control'}, '类别', category),
+        element('label', {class: 'control'}, '分级', level),
         button('新增伏笔', foreshadowCreateDialog, 'primary'),
         button('刷新', () => loadForeshadows(page?.page || 1), 'secondary', state.foreshadowLoading)),
     page ? storyPaging(page, loadForeshadows) : null),
@@ -3060,8 +3089,11 @@ async function deleteFact(fact) {
 function miscView() {
   const page = state.miscPage;
   const types = page?.types || miscTypeFallback;
+  const scopes = page?.scopes || miscScopeFallback;
   const typeCounts = page?.type_counts || {};
+  const scopeCounts = page?.scope_counts || {};
   const allTypeCount = Object.values(typeCounts).reduce((sum, value) => sum + Number(value || 0), 0);
+  const allScopeCount = Object.values(scopeCounts).reduce((sum, value) => sum + Number(value || 0), 0);
   const type = element('select', {change: event => {
     state.miscType = event.target.value;
     state.miscPage = null;
@@ -3069,28 +3101,41 @@ function miscView() {
   }}, [element('option', {value: 'all'}, `全部分类（${allTypeCount}）`),
     ...Object.entries(types).map(([value, label]) => element('option', {value,
       selected: value === state.miscType}, `${label}（${typeCounts[value] || 0}）`))]);
+  const scope = element('select', {change: event => {
+    state.miscScope = event.target.value;
+    state.miscPage = null;
+    void loadMisc(1);
+  }}, [element('option', {value: 'all'}, `全部范围（${allScopeCount}）`),
+    ...Object.entries(scopes).map(([value, label]) => element('option', {value,
+      selected: value === state.miscScope}, `${label}（${scopeCounts[value] || 0}）`))]);
   const rows = page?.items?.length ? page.items.map(item => element('div', {class: 'story-row'},
     element('div', {class: 'story-main'}, element('strong', {}, item.title),
-      element('div', {class: 'story-tags'}, pill(item.type_label),
+      element('div', {class: 'story-tags'}, pill(item.scope_label || miscScopeFallback[item.scope] || item.scope || '全局杂记'),
+        pill(item.type_label), item.volume_label ? pill(item.volume_label) : null,
+        item.merged_at ? pill('已归并') : null, item.manual_override ? pill('人工编辑') : null,
         item.first_chapter_label ? pill(item.first_chapter_label) : null,
         item.last_chapter_label ? pill(item.last_chapter_label) : null)),
     element('div', {class: 'story-where'}, muted(item.summary || '暂无摘要')),
     element('div', {class: 'story-row-actions'},
-      button('改分类', () => miscTypeDialog(item), 'secondary'),
+      button('编辑', () => miscTypeDialog(item), 'secondary'),
       button('查看', () => storyDetail(item.title, stack(
-        element('div', {class: 'story-tags'}, pill(item.type_label),
+        element('div', {class: 'story-tags'}, pill(item.scope_label || miscScopeFallback[item.scope] || item.scope || '全局杂记'),
+          pill(item.type_label), item.volume_label ? pill(item.volume_label) : null,
+          item.merged_at ? pill('已归并') : null, item.manual_override ? pill('人工编辑') : null,
           item.first_chapter_label ? pill(item.first_chapter_label) : null,
           item.last_chapter_label ? pill(item.last_chapter_label) : null),
         prose(item.summary || '暂无摘要'), item.details ? prose(item.details) : null,
-        muted(`来源：${item.source === 'manual' ? '手工记录' : '正文分析'}`))))))) : [];
+        muted(`来源：${item.source === 'manual' ? '手工记录' :
+          item.source === 'volume_merge' ? '卷末AI归并' : '正文分析'}`))))))) : [];
   const list = rows.length ? element('div', {class: 'story-list'}, ...rows) :
     empty('还没有杂记', state.miscLoading ? '正在读取…' : '正文一致性核对会自动整理关键事件、物品、灵兽、路人和功法。');
   return stack(
     element('section', {class: 'story-toolbar'},
       element('div', {class: 'story-toolbar-copy'}, element('strong', {}, '杂记'),
-        muted('按关键事件、物品、灵兽、路人、功法、地点和其他分类；可按类型筛选。')),
+        muted('卷级杂记每章更新，卷末自动归并全局；可查看卷级原始记录或全局长期记录。')),
       element('div', {class: 'story-toolbar-actions'},
         element('label', {class: 'control'}, '分类筛选', type),
+        element('label', {class: 'control'}, '范围', scope),
         button('新增杂记', miscCreateDialog, 'primary'),
         button('刷新', () => loadMisc(page?.page || 1), 'secondary', state.miscLoading)),
       page ? storyPaging(page, loadMisc) : null),
@@ -3100,25 +3145,47 @@ function miscView() {
 function miscTypeDialog(item) {
   const projectId = state.project.id;
   const types = state.miscPage?.types || miscTypeFallback;
-  openAction({title: '修改杂记分类', description: `把「${item.title}」归入更准确的类型。`,
-    submit: '保存分类', fields: [{name: 'note_type', label: '杂记类型', type: 'select',
-      value: item.note_type, choices: Object.entries(types).map(([value, label]) => ({value, label}))}],
+  const scopes = state.miscPage?.scopes || miscScopeFallback;
+  const volumeChoices = [{value: '', label: '全局/不指定'}].concat(
+    (state.miscVolumes || []).map(volume => ({value: String(volume.id),
+      label: `第 ${volume.volume_number} 卷 · ${volume.title}`})));
+  openAction({title: '编辑杂记', description: `修改「${item.title}」的范围、分类和内容。`,
+    submit: '保存杂记', fields: [
+      {name: 'note_type', label: '杂记类型', type: 'select', value: item.note_type,
+        choices: Object.entries(types).map(([value, label]) => ({value, label}))},
+      {name: 'scope', label: '范围', type: 'select', value: item.scope || 'global',
+        choices: Object.entries(scopes).map(([value, label]) => ({value, label}))},
+      {name: 'volume_id', label: '所属卷（卷级杂记选择）', type: 'select',
+        value: item.volume_id ? String(item.volume_id) : '', choices: volumeChoices},
+      {name: 'summary', label: '摘要', type: 'textarea', value: item.summary || '', rows: 3, maxlength: 4000},
+      {name: 'details', label: '详细内容', type: 'textarea', value: item.details || '', rows: 6, maxlength: 20000},
+    ],
     send: data => api(`/writing/projects/${projectId}/misc-notes/${item.id}`,
-      {method: 'PATCH', data}),
-    success: () => '分类已更新。',
+      {method: 'PATCH', data: {...data,
+        volume_id: data.scope === 'volume' ? Number(data.volume_id) || null : null}}),
+    success: () => '杂记已更新。',
     after: () => loadMisc(state.miscPage?.page || 1)});
 }
 
 function foreshadowCreateDialog() {
   const projectId = state.project.id;
-  openAction({title: '新增伏笔', description: '手工记录预设或自由发挥的伏笔；之后可在新建大纲时选择消费或预埋。',
+  const volumeChoices = [{value: '', label: '不指定（短期/全书级可留空）'}].concat(
+    (state.miscVolumes || []).map(volume => ({value: String(volume.id),
+      label: `第 ${volume.volume_number} 卷 · ${volume.title}`})));
+  openAction({title: '新增伏笔',
+    description: '短期伏笔 20 章内回收；卷级伏笔必须选择目标卷；全书级伏笔只能在全书前 70% 埋下。',
     submit: '保存伏笔', fields: [
       {name: 'title', label: '伏笔名称', type: 'text', required: true, maxlength: 200},
+      {name: 'level', label: '分级', type: 'select', value: 'short',
+        choices: Object.entries(foreshadowLevelFallback).map(([value, label]) => ({value, label}))},
+      {name: 'target_volume_id', label: '目标卷（卷级伏笔必选）', type: 'select', value: '',
+        choices: volumeChoices},
       {name: 'category', label: '类别', type: 'select', value: 'identity', choices: Object.entries(foreshadowCategoryFallback).map(([value, label]) => ({value, label}))},
       {name: 'summary', label: '摘要', type: 'textarea', rows: 3, maxlength: 4000},
       {name: 'details', label: '详细内容', type: 'textarea', rows: 6, maxlength: 20000},
     ],
-    send: data => post(`/writing/projects/${projectId}/foreshadows`, data),
+    send: data => post(`/writing/projects/${projectId}/foreshadows`, {
+      ...data, target_volume_id: data.level === 'volume' ? Number(data.target_volume_id) || null : null}),
     success: () => '伏笔已保存。',
     after: () => loadForeshadows(1),
   });
@@ -3126,14 +3193,21 @@ function foreshadowCreateDialog() {
 
 function miscCreateDialog() {
   const projectId = state.project.id;
+  const volumeChoices = [{value: '', label: '全局/不指定'}].concat(
+    (state.miscVolumes || []).map(volume => ({value: String(volume.id),
+      label: `第 ${volume.volume_number} 卷 · ${volume.title}`})));
   openAction({title: '新增杂记', description: '手工记录关键事件、物品、灵兽、路人和功法等长期信息。',
     submit: '保存杂记', fields: [
       {name: 'title', label: '名称', type: 'text', required: true, maxlength: 200},
       {name: 'note_type', label: '分类', type: 'select', value: 'event', choices: Object.entries(miscTypeFallback).map(([value, label]) => ({value, label}))},
+      {name: 'scope', label: '范围', type: 'select', value: 'global',
+        choices: Object.entries(miscScopeFallback).map(([value, label]) => ({value, label}))},
+      {name: 'volume_id', label: '所属卷（卷级杂记选择）', type: 'select', value: '', choices: volumeChoices},
       {name: 'summary', label: '摘要', type: 'textarea', rows: 3, maxlength: 4000},
       {name: 'details', label: '详细内容', type: 'textarea', rows: 6, maxlength: 20000},
     ],
-    send: data => post(`/writing/projects/${projectId}/misc-notes`, data),
+    send: data => post(`/writing/projects/${projectId}/misc-notes`, {
+      ...data, volume_id: data.scope === 'volume' ? Number(data.volume_id) || null : null}),
     success: () => '杂记已保存。',
     after: () => loadMisc(1),
   });
@@ -3206,7 +3280,8 @@ async function openProject(projectId, options = {}) {
     bookConsistency: null, bookConsistencyLoading: false, bookConsistencyError: null, bookConsistencyIssuePage: 1,
     healthSelected: new Set(), healthIgnored: new Set(),
     healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
-    foreshadowPane: 'foreshadows', factsPage: 1,
+    foreshadowPane: 'foreshadows', factsPage: 1, foreshadowLevel: 'all',
+    miscScope: 'all', miscVolumes: [],
     humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeOnlyAbove: true, humanizePage: 1,
     chapterReadPage: 1});
   notify();
@@ -3676,6 +3751,7 @@ async function activate(tab) {
   state.tab = tab;
   render();
   if (state.projectLoading || state.projectError) return;
+  if (['foreshadows', 'misc'].includes(tab)) await loadStoryVolumes();
   // 正文与核对要显示/匹配章节所属分卷，先把分卷索引取齐。
   if (['chapters', 'consistency'].includes(tab) && !state.volumeIndex) {
     await ensureVolumeIndex();

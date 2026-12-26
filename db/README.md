@@ -20,6 +20,7 @@ This is the new canonical structure for the novel-design workflow. The legacy XM
 - setting_expansion.py / migrate_setting_expansion.py: existing-setting expansion reports stored in app_setting_expansion. Run deployment/setting-expansion.sql as a database administrator when upgrading.
 - entity_reviews.py / migrate_entity_reviews.py: pending new character/faction reviews from consistency checks stored in app_entity_review; approving writes novel_character/novel_faction, replacing rewrites the chapter with an existing entity.
 - foreshadows.py / misc_notes.py / migrate_story_notes.py: foreshadow planting/consumption and misc notes stored in novel_foreshadow/novel_misc_note; deployment/story-notes.sql is the schema-admin migration.
+- migrate_foreshadow_misc_scope.py / deployment/foreshadow-misc-scope.sql: adds foreshadow level + target volume and misc scope/volume/merge/manual-override columns and replaces the misc unique key with a lookup index.
 - migrate_world_template.py: adds novel_world.template JSON for the structured world template; deployment/world-template.sql is the schema-admin migration.
 - migrate_foreshadow_planning.py: adds volume-level minimum foreshadows, categories, target word range and plot progression; deployment/foreshadow-planning.sql is the schema-admin migration.
 - migrate_chapter_cast.py: creates novel_chapter_character for chapter-level supporting cast allocation; deployment/chapter-cast.sql is the schema-admin migration.

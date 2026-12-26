@@ -216,6 +216,8 @@ def save_outline(engine, project_id: int, artifact: OutlineDraft, sources=(), vo
                     details = f"{details}\n【回填计划】{item.payoff}" if details else f"【回填计划】{item.payoff}"
                 insert_row(connection, foreshadow_table, project_id=project_id,
                            title=item.title.strip()[:200], category=normalize_category(item.category)[:32],
+                           level=getattr(item, "level", "volume") or "volume",
+                           target_volume_id=volume_id if getattr(item, "level", "volume") == "volume" else None,
                            status="planned", source="outline", summary=item.summary[:4000],
                            details=details[:20000], planted_outline_id=outline_id,
                            planted_volume_id=volume_id)
@@ -337,6 +339,15 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
                  consumed_chapter_id=chapter_id, status="consumed", updated_at=utcnow()))
         linked_ids.add(fid)
     for new in item.new_foreshadows:
+        if new.level == "book":
+            project_row = tables["novel_project"]
+            target_words = int(connection.scalar(select(project_row.c.target_word_count).where(
+                project_row.c.id == project_id)) or 0)
+            total_chapters = max(1, (target_words + 2999) // 3000) if target_words else max(
+                1, int(connection.scalar(select(func.max(chapter.c.chapter_number)).where(
+                    chapter.c.project_id == project_id)) or 1))
+            if number > total_chapters * 0.7:
+                raise HTTPException(409, "全书级伏笔只能在全书前 70% 预埋，当前章节已超出限制")
         details = new.details
         if new.scope:
             details = f"{details}\n【承载范围】{new.scope}" if details else f"【承载范围】{new.scope}"
@@ -345,6 +356,8 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
         fid = insert_row(
             connection, foreshadow_table, project_id=project_id, title=new.title.strip()[:200],
             category=normalize_category(new.category)[:32], status="planted", source="chapter",
+            level=getattr(new, "level", "volume") or "volume",
+            target_volume_id=volume_id if getattr(new, "level", "volume") == "volume" else None,
             summary=new.summary[:4000], details=details[:20000],
             planted_outline_id=volume.get("outline_id"), planted_volume_id=volume_id,
             planted_chapter_id=chapter_id)

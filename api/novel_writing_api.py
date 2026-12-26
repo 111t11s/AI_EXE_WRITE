@@ -1250,7 +1250,8 @@ async def with_chapter_self_check(receipt, chapter_id, content, context, payload
         candidates = [item.model_dump() for item in artifact.misc_notes]
         saved = await run_in_threadpool(
             misc_db.save_analysis_candidates, engine, project_id,
-            {"id": chapter_id}, candidates) if candidates else 0
+            {"id": chapter_id, "volume_id": context["chapter"].get("volume_id")},
+            candidates, "volume") if candidates else 0
         notes = [str(item).strip() for item in artifact.consistency_notes if str(item).strip()]
         await run_in_threadpool(merge_chapter_check_state, engine, chapter_id,
                                 self_check={"notes": notes})
@@ -1273,7 +1274,63 @@ async def with_chapter_self_check(receipt, chapter_id, content, context, payload
         else:
             receipt = receipt.model_copy(update={"warning":
                 "；".join(filter(None, [receipt.warning, note]))})
+    try:
+        removed = await run_in_threadpool(
+            foreshadow_db.purge_expired_short, engine, project_id,
+            context["chapter"].get("chapter_number") or 0)
+        if removed:
+            note = f"已自动销毁 {removed} 条超期短期伏笔"
+            if isinstance(receipt, dict):
+                receipt = {**receipt, "warning": "；".join(filter(None, [receipt.get("warning"), note]))}
+            else:
+                receipt = receipt.model_copy(update={"warning":
+                    "；".join(filter(None, [receipt.warning, note]))})
+    except Exception:
+        logger.warning("短期伏笔超期销毁失败", exc_info=True)
+    await maybe_merge_volume_misc(context, payload, user, engine)
     return receipt
+
+
+def volume_chapters_written(engine, volume_id: int) -> bool:
+    chapter = tables["novel_chapter"]
+    with engine.begin() as connection:
+        rows = connection.execute(select(chapter.c.status, chapter.c.content).where(
+            chapter.c.volume_id == volume_id)).mappings().all()
+    return bool(rows) and all(row["status"] != "planned" and str(row.get("content") or "").strip()
+                              for row in rows)
+
+
+async def maybe_merge_volume_misc(context, payload, user, engine):
+    """卷末：只在整卷章节已有正文时，自动把卷级杂记归并到全局杂记。"""
+    try:
+        project_id = context["chapter"]["project_id"]
+        volume_id = context["chapter"].get("volume_id")
+        if not volume_id or not await run_in_threadpool(volume_chapters_written, engine, volume_id):
+            return
+        if not await run_in_threadpool(misc_db.volume_needs_merge, engine, project_id, volume_id):
+            return
+        volume_notes = await run_in_threadpool(misc_db.list_volume_notes, engine, project_id, volume_id)
+        if not volume_notes:
+            return
+        global_notes = await run_in_threadpool(misc_db.list_global_notes, engine, project_id)
+        merge_context = {
+            "project": context.get("project"),
+            "volume": context.get("volume"),
+            "volume_notes": volume_notes,
+            "global_notes": global_notes,
+        }
+        emit_generation_event("status", message="本卷已完成，正在自动归并全局杂记…")
+        artifact = await generate(agents.VOLUME_MISC_MERGE, merge_context, payload)
+        result = await run_in_threadpool(
+            misc_db.save_volume_merge, engine, project_id, volume_id,
+            [item.model_dump() for item in artifact.notes])
+        if result["created"] or result["updated"] or result["skipped"]:
+            emit_generation_event("status", message=(
+                f"全局杂记已更新：新增 {result['created']} 条，更新 {result['updated']} 条"
+                + (f"，跳过 {result['skipped']} 条用户编辑" if result["skipped"] else "")))
+    except Exception as exc:  # 卷末整理不能影响正文交付
+        logger.warning("卷末全局杂记归并未完成：%s", exc)
+        emit_generation_event("status", message="卷末全局杂记归并未完成，可稍后手工重试。")
 
 
 async def with_chapter_summary(receipt, chapter_id, payload, user, engine):

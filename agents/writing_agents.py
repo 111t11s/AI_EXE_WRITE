@@ -25,7 +25,7 @@ from api.writing_schemas import (ChapterContentDraft, ChapterPlan, ChapterPlanDr
     CreationFactionDraftList, CreationCharacterDraft, CreationCharacterDraftList,
     CreationCharacterRoster, CreationDiscussionReply, CreationOutlineFlow, StageConstruction,
     CreationAllocation, CreationCalibration, CreationSeedOptionList,
-    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, CreationWorldSeedList,
+    CreationContinuationOptionList, CharacterTemplateChatReply, PlotTemplateList, WorldTemplateChatReply, FactionTemplateChatReply, ChapterSelfCheck, VolumeMiscMerge, CreationWorldSeedList,
     CreationFactionRoster, CreationCharacterOnlyRoster, CreationFactionAudit, CreationOutlineAudit,
     CreationPlotSkeleton, CreationPlotSkeletonAudit, CreationLifecyclePlan, CreationCastPlan)
 from api.chapter_shape import shape_prompt
@@ -938,7 +938,9 @@ PLAN = WritingRole(
     "summary 不要单独写“伏笔：”说明行；伏笔必须同时通过结构化字段进入伏笔表。"
     "结合 volume_characters 中角色在本卷的戏份，按 character_id 对照人物档案；只选择真正出场的角色，不编造 ID。"
     "伏笔处理：本卷已有伏笔需要继续埋设或强化时用 foreshadow_ids 引用；本章回收或解释已有伏笔时用 consume_foreshadow_ids 引用；"
-    "本章新出现、需要后续回填的线索写入 new_foreshadows（title、category、summary、details、payoff、scope），不要为了凑数每章新增。"
+    "本章新出现、需要后续回填的线索写入 new_foreshadows（title、category、level、summary、details、payoff、scope），"
+    "level 必须是 short、volume 或 book：short 在 20 章内回收；volume 在本卷卷首按比例埋下并在本卷卷中或卷末回收；"
+    "book 只允许在全书前 70% 埋下并在结局前回收。不要为了凑数每章新增。"
     "new_foreshadows 会写入伏笔表，consume_foreshadow_ids 会把对应伏笔标记为已消费；同一条伏笔不能在同一章同时埋设和回收。"
     "优先让一条伏笔跨 2—3 个章节形成“截断式埋下—强化—回收”，没有伏笔的章节保持空数组。"
     "按 volume.target_word_min/target_word_max、plot_progression 和剧情节点分配章节篇幅与进展，注意与前一章衔接，暂不写正文。"
@@ -953,7 +955,9 @@ PLAN_CHAPTER = WritingRole(
     "summary 采用截图式结构：先写“内容：”+具体场景、人物行动、冲突与结果（字数按 context.chapter_plan_summary 的 1/5—2/5 区间执行），"
     "再写 1—2 条【起：目标“…” ，阻碍“…” ，通过“…”】或【承／转／合…】；不要单独写“伏笔：”说明行。"
     "按 character_id 只选择本章真正出场的角色，不编造 ID；继续埋设或强化已有伏笔用 foreshadow_ids，回收用 consume_foreshadow_ids，"
-    "新线索写入 new_foreshadows（title、category、summary、details、payoff、scope），同一条伏笔不能在同一章既埋设又回收。"
+    "新线索写入 new_foreshadows（title、category、level、summary、details、payoff、scope），"
+    "level 必须是 short、volume 或 book：short 在 20 章内回收；volume 在本卷卷首按比例埋下并在本卷卷中或卷末回收；"
+    "book 只允许在全书前 70% 埋下并在结局前回收。同一条伏笔不能在同一章既埋设又回收。"
     "不要重复 previous_chapters 已经写过的内容，也不要把整卷剧情压进一章：本章只完成本卷剧情节点中属于它的一段推进。"
     + shape_rule,
     ChapterPlan, CHAPTER_TOOLS,
@@ -1006,10 +1010,22 @@ CHAPTER_SELF_CHECK = WritingRole(
     "输出 summary 概括本章实际发生的事实；consistency_notes 列出发现的差异点（没有则空数组），"
     "每条要具体指出正文与哪条设定/档案冲突。"
     "misc_notes 提取本章值得长期追踪的重要事件、地点、器物、人物变化、伏笔，"
+    "这些杂记会写入当前卷的卷级杂记，不应直接覆盖全局杂记；同一对象在不同卷可以各自保留卷级记录。"
     "note_type 只能从 event/item/location/passerby/technique/custom 中选，"
     "title 要可检索，summary 写事实，details 写可核对细节，evidence 引用本章原文短句。"
     "不要收录普通过渡动作或重复信息；没有重要事实就返回空 misc_notes。输出 ChapterSelfCheck。",
     ChapterSelfCheck, (),
+)
+
+VOLUME_MISC_MERGE = WritingRole(
+    "卷末杂记归并师",
+    "你在本卷最后一章完成后做一次卷末杂记整理。读取 context.volume_notes（本卷卷级杂记）和 "
+    "context.global_notes（已有全局杂记），把本卷新出现或发生变化、后续跨卷仍然有效的事实归并成全局杂记。"
+    "保留本卷原有记录，不要要求删除；已有全局杂记可以更新 summary/details，信息已被本卷证实或修正时以本卷正文为准。"
+    "不要照抄本卷所有杂记，只输出需要新增或更新的全局条目；没有需要更新的内容就返回空 notes。"
+    "note_type 只能从 event/item/beast/passerby/technique/location/custom 中选；title 要稳定可检索，"
+    "summary 写跨卷仍成立的事实，details 写本卷来源与可核对细节。输出 VolumeMiscMerge。",
+    VolumeMiscMerge, (),
 )
 
 DRAFT = WritingRole(
