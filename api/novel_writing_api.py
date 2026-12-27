@@ -78,6 +78,7 @@ from core.models import ModelProfileError, endpoint_host, resolve_profile, safe_
 
 router = APIRouter(prefix="/writing", tags=["小说写作智能体"])
 logger = get_logger("novel_writing")
+READER_GATE_MAX_RETRIES = 2
 
 
 async def read(session, table, record_id):
@@ -1347,6 +1348,54 @@ async def enforce_chapter_plan_precheck(engine, chapter_id: int) -> None:
         raise HTTPException(409, f"章前正典预检未通过：{reasons}")
 
 
+async def enforce_reader_gate(chapter_id, project_id, payload, user, engine, receipt, word_range, context):
+    """正文生成后的读者门禁：至少 3 位读者综合分 >= 8.0，未通过带反馈重写，最多重试 2 次。"""
+    from api import reader_panel_api as reader_panel
+
+    content = (context.get("chapter") or {}).get("content") or ""
+    attempts = 0
+    gate = report = None
+    while True:
+        gate, report = await reader_panel.review_chapter_gate(
+            chapter_id, project_id, payload, user, engine)
+        attempts += 1
+        passed = gate.get("passed_count") or 0
+        total = len(gate.get("reader_scores") or [])
+        emit_generation_event(
+            "status",
+            message=f"读者评审团：{passed}/{total} 位读者达到 {gate.get('threshold')} 分（第 {attempts} 次）。")
+        if gate.get("passed") or attempts > READER_GATE_MAX_RETRIES:
+            break
+        instruction = reader_panel.reader_gate_feedback(report, gate)
+        retry_payload = payload.model_copy(update={"instruction": instruction})
+        rewrite_context = await load_context(chapter_context, chapter_id, True, True)
+        rewrite_context = await attach_chapter_characters(engine, chapter_id, rewrite_context)
+        rewrite_context = await attach_project_facts(engine, rewrite_context)
+        if word_range:
+            rewrite_context["word_range"] = word_range
+        artifact = await generate(agents.DRAFT_REWRITE, rewrite_context, retry_payload)
+        content, notes = await fit_chapter_length(rewrite_context, artifact.content, word_range, retry_payload)
+        if notes:
+            emit_generation_event("status", message="；".join(notes))
+        receipt = await run_in_threadpool(
+            save_rewritten_draft, engine, chapter_id, content, rewrite_context["chapter"],
+            getattr(artifact, "character_updates", ()))
+        rewrite_context["chapter"]["content"] = content
+        context = rewrite_context
+    gate_state = {
+        "passed": bool(gate.get("passed")),
+        "passed_count": int(gate.get("passed_count") or 0),
+        "required_readers": int(gate.get("required_readers") or 3),
+        "threshold": gate.get("threshold"),
+        "attempts": attempts,
+        "reader_scores": gate.get("reader_scores") or [],
+        "failed_readers": gate.get("failed_readers") or [],
+        "summary": (report or {}).get("summary") or {},
+    }
+    await run_in_threadpool(merge_chapter_check_state, engine, chapter_id, reader_gate=gate_state)
+    return content, context, receipt, gate_state
+
+
 async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAccount, engine: Database,
     *, auto_outline=True):
     await run_in_threadpool(require_resource, engine, "novel_chapter", chapter_id, user.id)
@@ -1371,6 +1420,17 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     # body agents use ChapterContentDraft and never produce these updates.
     receipt = await run_in_threadpool(save_draft, engine, chapter_id, content, context["chapter"],
                                       getattr(artifact, "character_updates", ()), word_range=word_range)
+    if getattr(payload, "model", None) and generation_jobs.current_job_id():
+        context["chapter"]["content"] = content
+        content, context, receipt, gate = await enforce_reader_gate(
+            chapter_id, context["chapter"]["project_id"], payload, user, engine,
+            receipt, word_range, context)
+        if not gate.get("passed"):
+            raise HTTPException(
+                502,
+                f"读者评审团未通过：{gate.get('passed_count')}/{len(gate.get('reader_scores') or [])} 位读者达到 "
+                f"{gate.get('threshold')} 分，至少需要 {gate.get('required_readers')} 位；"
+                "已保留最后一次生成结果，请根据读者意见重试。")
     if word_range and not word_range["min"] <= visible_length(content) <= word_range["max"]:
         receipt = receipt.model_copy(update={"warning":
             f"正文字数 {visible_length(content)} 不在 {word_range['min']}—{word_range['max']} 区间，"

@@ -31,6 +31,8 @@ router = APIRouter(prefix="/writing", tags=["读者评审团"])
 logger = get_logger("reader_panel")
 
 CORE_READER_IDS = tuple(readers.READER_ROLES)
+READER_GATE_MIN_PASS = 3
+READER_GATE_THRESHOLD = 8.0
 
 
 async def _list_project_chapters(session, project_id):
@@ -185,6 +187,58 @@ def average_scores(reviews):
                        for row in reviews) / len(reviews), 1)
         for key in fields
     })
+
+
+def reader_overall_score(review):
+    """把一位读者的五个维度取平均，作为流程门禁的“读者评分”。"""
+    scores = (review or {}).get("scores") or {}
+    values = [float(scores.get(key) or 0) for key in ReaderScores.model_fields]
+    return round(sum(values) / len(values), 1) if values else 0.0
+
+
+def reader_gate_result(report):
+    """至少 3 位读者综合评分 >= 8.0 才算正文门禁通过。"""
+    scores = []
+    for item in (report or {}).get("readers") or []:
+        overall = reader_overall_score(item.get("review") or {})
+        scores.append({"reader_id": item.get("reader_id"), "reader_name": item.get("reader_name"),
+                       "overall": overall, "passed": overall >= READER_GATE_THRESHOLD})
+    passed_count = sum(1 for row in scores if row["passed"])
+    return {
+        "passed": passed_count >= READER_GATE_MIN_PASS,
+        "passed_count": passed_count,
+        "required_readers": READER_GATE_MIN_PASS,
+        "threshold": READER_GATE_THRESHOLD,
+        "reader_scores": scores,
+        "failed_readers": list((report or {}).get("failed_readers") or []),
+    }
+
+
+def reader_gate_feedback(report, gate):
+    """把未通过评审转成给正文重写编辑的具体返工要求。"""
+    lines = [
+        f"读者评审团未通过：平均分达到 {gate['threshold']} 的读者 {gate['passed_count']}/"
+        f"{len(gate['reader_scores']) or 0} 位，至少需要 {gate['required_readers']} 位。"
+    ]
+    summary = (report or {}).get("summary") or {}
+    if summary.get("overall_verdict"):
+        lines.append(f"评审总评：{summary['overall_verdict']}")
+    for issue in (summary.get("top_issues") or [])[:6]:
+        chapter = f"第{issue.get('chapter_number')}章 " if issue.get("chapter_number") else ""
+        lines.append(
+            f"{issue.get('severity') or 'P1'} {chapter}{issue.get('area') or ''}："
+            f"{issue.get('problem') or ''} 建议：{issue.get('suggestion') or ''}")
+    for action in (summary.get("priority_actions") or [])[:4]:
+        lines.append(f"优先修改：{action}")
+    return "\n".join(lines)[:1900]
+
+
+async def review_chapter_gate(chapter_id, project_id, payload, user, engine):
+    """正文门禁专用：只评审当前一章，返回门禁结果和完整读者报告。"""
+    request = ReaderPanelRequest(chapter_ids=[chapter_id], model=payload.model,
+                                 thinking=getattr(payload, "thinking", None))
+    report = await _run_reader_panel(project_id, [chapter_id], request, user, engine)
+    return reader_gate_result(report), report
 
 
 def _fallback_summary(reviews, failed):

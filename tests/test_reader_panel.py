@@ -4,8 +4,10 @@ import asyncio
 from types import SimpleNamespace
 
 from api import reader_panel_api as panel
+from api import novel_writing_api as writing
 from api.reader_schemas import (ReaderDropOff, ReaderIssue, ReaderPanelRequest, ReaderPanelSummary,
                                 ReaderReview, ReaderScores)
+from api.writing_schemas import ChapterContentDraft, DraftReceipt, DraftRequest
 
 
 MATERIAL = {
@@ -81,3 +83,80 @@ def test_reader_panel_aggregates_six_roles(monkeypatch):
     assert calls == ["reader_review"] * 6
     assert result["average_scores"]["comprehension"] == 7
     assert result["summary"]["priority_actions"] == ["压缩日常"]
+
+
+def _gate_report(values):
+    return {"readers": [
+        {"reader_id": f"r{index}", "reader_name": f"读者{index}",
+         "review": {"scores": {"comprehension": value, "opening": 8, "retention": 8,
+                               "payoff": 8, "freshness": 8}}}
+        for index, value in enumerate(values)
+    ], "failed_readers": []}
+
+
+def test_reader_gate_requires_three_readers_at_eight():
+    passed = panel.reader_gate_result(_gate_report([8.5, 8.4, 7.0, 9.0, 6.0, 7.0]))
+    assert passed["passed"] is True and passed["passed_count"] == 3
+    failed = panel.reader_gate_result(_gate_report([8.5, 8.4, 7.0, 6.0, 7.0, 7.0]))
+    assert failed["passed"] is False and failed["passed_count"] == 2
+
+
+def test_reader_gate_feedback_contains_concrete_issues():
+    report = {
+        "readers": [], "failed_readers": [],
+        "summary": {"overall_verdict": "节奏拖沓。", "top_issues": [{
+            "severity": "P0", "area": "pacing", "chapter_number": 2,
+            "problem": "重复发现残片。", "suggestion": "改为清晨新事件。"}],
+            "priority_actions": ["删掉重复发现。"]},
+    }
+    gate = panel.reader_gate_result(_gate_report([7.0, 7.0, 7.0, 7.0, 7.0, 7.0]))
+    feedback = panel.reader_gate_feedback(report, gate)
+    assert "未通过" in feedback and "重复发现残片" in feedback and "删掉重复发现" in feedback
+
+
+def test_reader_gate_retries_with_feedback(monkeypatch):
+    failed = panel.reader_gate_result(_gate_report([7.0, 7.0, 7.0, 7.0, 7.0, 7.0]))
+    passed = panel.reader_gate_result(_gate_report([8.5, 8.5, 8.5, 8.5, 8.5, 8.5]))
+    calls = {"review": 0, "rewrite": 0}
+
+    async def fake_review(*_args, **_kwargs):
+        calls["review"] += 1
+        if calls["review"] == 1:
+            return failed, {"summary": {"overall_verdict": "有问题", "top_issues": [],
+                                        "priority_actions": ["压缩节奏"]}, "failed_readers": []}
+        return passed, {"summary": {"overall_verdict": "通过", "top_issues": [],
+                                    "priority_actions": []}, "failed_readers": []}
+
+    async def fake_load(*_args, **_kwargs):
+        return {"chapter": {"id": 1, "content": "旧正文"}}
+
+    async def fake_attach(*args):
+        return args[-1]
+
+    async def fake_generate(_role, _context, payload):
+        calls["rewrite"] += 1
+        assert "压缩节奏" in payload.instruction
+        return ChapterContentDraft(content="新正文" * 40)
+
+    async def fake_fit(_context, content, *_args):
+        return content, []
+
+    def fake_save(*_args):
+        return DraftReceipt(chapter_id=1, word_count=3, warning="")
+
+    def fake_merge(*_args, **kwargs):
+        return kwargs.get("reader_gate")
+
+    monkeypatch.setattr(panel, "review_chapter_gate", fake_review)
+    monkeypatch.setattr(writing, "load_context", fake_load)
+    monkeypatch.setattr(writing, "attach_chapter_characters", fake_attach)
+    monkeypatch.setattr(writing, "attach_project_facts", fake_attach)
+    monkeypatch.setattr(writing, "generate", fake_generate)
+    monkeypatch.setattr(writing, "fit_chapter_length", fake_fit)
+    monkeypatch.setattr(writing, "save_rewritten_draft", fake_save)
+    monkeypatch.setattr(writing, "merge_chapter_check_state", fake_merge)
+    content, context, receipt, gate = asyncio.run(writing.enforce_reader_gate(
+        1, 7, DraftRequest(model="test", target_characters=2000), SimpleNamespace(id=1), None,
+        DraftReceipt(chapter_id=1, word_count=2), None, {"chapter": {"content": "旧正文"}}))
+    assert content == "新正文" * 40 and context["chapter"]["content"] == "新正文" * 40
+    assert receipt.chapter_id == 1 and gate["passed"] is True and calls == {"review": 2, "rewrite": 1}
