@@ -474,6 +474,14 @@ async def plot_skeleton(request: StageChatRequest, user: CurrentAccount) -> dict
     return result.model_dump(mode="json")
 
 
+@router.post("/plot-skeleton/stream", summary="实时生成宏观三阶段剧情骨架（SSE）")
+async def plot_skeleton_stream(request: StageChatRequest, user: CurrentAccount):
+    """与 /plot-skeleton 同一业务，但把模型分片实时推给新小说阶段 2 的骨架区域。"""
+    return generation_response(
+        lambda: plot_skeleton(request, user),
+        message="正在连接模型，准备生成剧情骨架…")
+
+
 @router.post("/plot-skeleton/audit", summary="检查剧情骨架的阶段结构、节点内容与伏笔完整性")
 async def plot_skeleton_audit(request: PlotSkeletonAuditRequest, user: CurrentAccount) -> dict:
     from api.novel_writing_api import generate

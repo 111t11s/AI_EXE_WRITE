@@ -1,5 +1,5 @@
 import {authenticatedFetch, getAuthToken, resolveApiBaseUrl, setAuthToken} from './api-client.js';
-import {createGenerationView, watchGeneration} from './generation-stream.js';
+import {createGenerationView, postGeneration, watchGeneration} from './generation-stream.js';
 
 const API_BASE_URL = resolveApiBaseUrl(window.AITXT_CONFIG?.apiBaseUrl);
 const $ = (id) => document.getElementById(id);
@@ -11430,6 +11430,7 @@ async function openNewNovelWorkbench() {
   newNovelPlotSkeletonAuditError = '';
   newNovelPlotSkeletonToken += 1;
   newNovelPlotSkeletonAuditToken += 1;
+  resetNewNovelPlotSkeletonProcess();
   newNovelStage4Tab = 'skeleton';
   newNovelFlowVersion = 5;
   newNovelConstructionTab = 'world';
@@ -11895,6 +11896,8 @@ let newNovelPlotSkeletonAudit = null;
 let newNovelPlotSkeletonBusy = false;
 let newNovelPlotSkeletonError = '';
 let newNovelPlotSkeletonToken = 0;
+let newNovelPlotSkeletonProcess = {text: '', thinking: '', open: false};
+let newNovelPlotSkeletonProcessTimer = 0;
 let newNovelPlotSkeletonAuditBusy = false;
 let newNovelPlotSkeletonAuditError = '';
 let newNovelPlotSkeletonAuditToken = 0;
@@ -11943,7 +11946,55 @@ function clearNewNovelPlotSkeleton() {
   newNovelPlotSkeletonBusy = false;
   newNovelPlotSkeletonError = '';
   newNovelPlotSkeletonToken += 1;
+  resetNewNovelPlotSkeletonProcess();
   newNovelStage4Tab = 'skeleton';
+}
+
+function resetNewNovelPlotSkeletonProcess() {
+  newNovelPlotSkeletonProcess = {text: '', thinking: '', open: false};
+  if (newNovelPlotSkeletonProcessTimer) {
+    clearTimeout(newNovelPlotSkeletonProcessTimer);
+    newNovelPlotSkeletonProcessTimer = 0;
+  }
+}
+
+function scheduleNewNovelPlotSkeletonRender() {
+  if (newNovelPlotSkeletonProcessTimer) return;
+  newNovelPlotSkeletonProcessTimer = setTimeout(() => {
+    newNovelPlotSkeletonProcessTimer = 0;
+    if (state.screen === 'new-novel') render();
+  }, 120);
+}
+
+function newNovelPlotSkeletonReasoning() {
+  return newNovelPlotSkeletonProcess.thinking || '';
+}
+
+function newNovelPlotSkeletonStreamOutput(label = '模型输出') {
+  const process = newNovelPlotSkeletonProcess;
+  const thinking = newNovelPlotSkeletonReasoning();
+  return element('div', {class: 'new-novel-skeleton-process-output'},
+    element('div', {class: 'new-novel-skeleton-process-label'}, label),
+    thinking ? element('details', {class: 'new-novel-skeleton-thinking',
+      open: Boolean(newNovelPlotSkeletonBusy)},
+      element('summary', {}, '思考过程'),
+      element('pre', {class: 'new-novel-skeleton-process-text'}, thinking)) : null,
+    element('pre', {class: 'new-novel-skeleton-process-text'},
+      process.text || '正在等待模型输出…'));
+}
+
+function newNovelPlotSkeletonProcessPanel() {
+  if (!newNovelPlotSkeletonProcess.open) return null;
+  return element('section', {class: 'new-novel-skeleton-process'},
+    element('div', {class: 'new-novel-flow-head'},
+      element('div', {class: 'new-novel-flow-heading'},
+        element('strong', {}, '骨架融合过程'),
+        muted('模型原始输出与思考过程；仅用于查看，不改变当前骨架。')),
+      actions(button('收起', () => {
+        newNovelPlotSkeletonProcess.open = false;
+        render();
+      }, 'secondary'))),
+    newNovelPlotSkeletonStreamOutput('最终模型输出'));
 }
 
 function newNovelPlotSkeletonPassed() {
@@ -12632,6 +12683,7 @@ async function refreshNewNovelPlotSkeleton() {
   const requestToken = ++newNovelPlotSkeletonToken;
   newNovelPlotSkeletonBusy = true;
   newNovelPlotSkeletonError = '';
+  resetNewNovelPlotSkeletonProcess();
   newNovelPlotSkeletonAudit = null;
   newNovelPlotSkeletonAuditBusy = false;
   newNovelPlotSkeletonAuditError = '';
@@ -12646,9 +12698,22 @@ async function refreshNewNovelPlotSkeleton() {
       role: 'user',
       content: '请根据已选世界观、作品基础和多个剧情模板（完整剧情/开头模板/过渡模板/副本探索模板），先融合拼装前期/中期/后期三阶段宏观剧情骨架；开头模板用于开局钩子，过渡模板用于阶段衔接，副本模板用于独立探索段；先不用填入具体角色/势力名称。',
     }];
-    const data = await post('/novel-assistant/plot-skeleton', newNovelStagePayload('world', messages));
+    const data = await postGeneration(`${API_BASE_URL}/novel-assistant/plot-skeleton/stream`,
+      newNovelStagePayload('world', messages), (event, chunk) => {
+        if (requestToken !== newNovelPlotSkeletonToken) return;
+        if (event === 'delta') {
+          newNovelPlotSkeletonProcess.text += chunk.text || '';
+          scheduleNewNovelPlotSkeletonRender();
+        } else if (event === 'thinking') {
+          newNovelPlotSkeletonProcess.thinking += chunk.text || '';
+          scheduleNewNovelPlotSkeletonRender();
+        }
+      });
     if (requestToken !== newNovelPlotSkeletonToken) return;
     newNovelPlotSkeleton = data;
+    if (!newNovelPlotSkeletonProcess.text) {
+      newNovelPlotSkeletonProcess.text = JSON.stringify(data, null, 2);
+    }
     newNovelStageSummaries.world = {
       summary: data.summary || '',
       key_points: Array.isArray(data.key_points) ? data.key_points : [],
@@ -12660,6 +12725,7 @@ async function refreshNewNovelPlotSkeleton() {
   } finally {
     if (requestToken === newNovelPlotSkeletonToken) {
       newNovelPlotSkeletonBusy = false;
+      newNovelPlotSkeletonProcess.open = false;
       render();
       scheduleNewNovelAutoSave();
       if (newNovelPlotSkeleton) void refreshNewNovelPlotSkeletonAudit();
@@ -13136,7 +13202,10 @@ function newNovelPlotSkeletonBlock() {
     return element('section', {class: 'new-novel-skeleton-panel'},
       element('div', {class: 'new-novel-flow-head'}, element('div', {class: 'new-novel-flow-heading'},
         element('strong', {}, '剧情骨架（宏观三阶段）'), muted('正在根据模板、角色与对话生成…'))),
-      element('div', {class: 'new-novel-flow-empty'}, muted('正在生成前期/中期/后期三阶段剧情骨架…')));
+      element('div', {class: 'new-novel-skeleton-live'},
+        element('div', {class: 'new-novel-flow-empty'},
+          muted('正在生成前期/中期/后期三阶段剧情骨架；下面实时显示模型输出。')),
+        newNovelPlotSkeletonStreamOutput('模型输出（实时）')));
   }
   const skeleton = newNovelPlotSkeleton;
   const audit = newNovelPlotSkeletonAudit;
@@ -13165,6 +13234,7 @@ function newNovelPlotSkeletonBlock() {
         node.summary ? element('p', {class: 'new-novel-skeleton-node-summary'}, node.summary) : null))),
     newNovelPlotSkeletonFindingsCard(newNovelPlotSkeletonPhaseFindings(phase.phase))));
   const ending = skeleton?.ending;
+  const hasProcess = Boolean(newNovelPlotSkeletonProcess.text || newNovelPlotSkeletonProcess.thinking);
   return element('section', {class: 'new-novel-skeleton-panel'},
     element('div', {class: 'new-novel-flow-head'},
       element('div', {class: 'new-novel-flow-heading'},
@@ -13174,11 +13244,16 @@ function newNovelPlotSkeletonBlock() {
             : newNovelPlotSkeletonAuditBusy ? '正在审查阶段结构…' : '等待阶段审查')
           : newNovelPlotSkeletonError ? `生成失败：${newNovelPlotSkeletonError}` : '等待生成')),
       actions(
+        hasProcess ? button('骨架融合过程', () => {
+          newNovelPlotSkeletonProcess.open = !newNovelPlotSkeletonProcess.open;
+          render();
+        }, 'secondary') : null,
         button(skeleton ? '重新生成' : '生成剧情骨架', () => void refreshNewNovelPlotSkeleton(),
           skeleton ? 'secondary' : 'primary', newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy),
         skeleton ? button(newNovelPlotSkeletonAuditBusy ? '审查中…' : '重新验证',
           () => void refreshNewNovelPlotSkeletonAudit(), 'secondary',
           newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy) : null)),
+    newNovelPlotSkeletonProcessPanel(),
     newNovelPlotSkeletonError ? muted(`剧情骨架生成失败：${newNovelPlotSkeletonError}`) : null,
     newNovelPlotSkeletonAuditError ? muted(`阶段审查失败：${newNovelPlotSkeletonAuditError}`) : null,
     element('div', {class: 'new-novel-skeleton-template-note', title: plotNames.join('、')},
@@ -14750,6 +14825,7 @@ function applyNewNovelDraftPayload(payload = {}) {
   newNovelRosterBusy = false;
   newNovelOutlineBusy = false;
   newNovelPlotSkeletonBusy = false;
+  resetNewNovelPlotSkeletonProcess();
   newNovelPlotSkeletonAuditBusy = false;
   newNovelPlotSkeletonError = '';
   newNovelPlotSkeletonAuditError = '';
