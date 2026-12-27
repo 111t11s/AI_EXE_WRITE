@@ -105,6 +105,8 @@ const initialState = () => ({projects: [], project: null, libraryOwner: 'all', w
   healthFilter: {level: 'all', kind: 'all', q: '', from: '', to: '', unhandled: true},
   humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeStrength: 'standard',
   humanizeThreshold: savedHumanizeThreshold(), humanizeOnlyAbove: true, humanizePage: 1,
+  readerReport: null, readerCheckedAt: null, readerLoading: false, readerError: null,
+  readerPage: 1, readerSubmitting: false, readerJobId: null,
   lastTask: null,
   preferences: null, healthSnapshots: [], healthDiff: null,
   modelOptions: [], modelChoice: '', modelSystemDefault: '',
@@ -601,7 +603,7 @@ function openLibrary() {
 }
 
 const projectRouteTabs = ['overview', 'characters', 'workshop', 'chapters', 'outline', 'health',
-  'bookconsistency', 'humanize', 'foreshadows', 'misc', 'consistency'];
+  'bookconsistency', 'humanize', 'reader', 'foreshadows', 'misc', 'consistency'];
 
 function parseAppRoute(pathname = location.pathname) {
   const parts = pathname.replace(/^\/+|\/+$/g, '').split('/').filter(Boolean)
@@ -1145,6 +1147,8 @@ const TASK_FLOWS = {
   draft_chapter: ['读取上下文', '生成正文', '校验', '保存'],
   batch_draft: ['准备', '逐章生成', '汇总'],
   review: ['读取正文', '审读', '汇总报告'],
+  reader_panel: ['读取章节', '读者独立评审', '汇总建议'],
+  reader_review: ['只读章节', '独立评审', '输出意见'],
   consistency: ['读取章节', '抽取事实', '核对', '生成报告'],
   consistency_repair: ['读取问题', '修复正文', '校验', '保存'],
   consistency_stage: ['读取章节', '抽取事实', '保存'],
@@ -1662,6 +1666,13 @@ function renderTaskResult(job, result) {
   if (job.kind === 'draft') state.reviews.delete(job.resource_id);
   const content = [];
   if (job.kind === 'review') content.push(reviewView(result));
+  else if (job.kind === 'reader_panel') {
+    content.push(readerSummaryView(result));
+    content.push(actions(button('打开读者评审团', () => {
+      stopProgress();
+      void openProject(job.project_id, {preserveView: true, tab: 'reader'});
+    }, 'primary')));
+  }
   else if (job.kind === 'chapter_conformance') content.push(chapterConformanceView(result));
   else if (job.kind === 'consistency') {
     content.push(consistencyReportView(result));
@@ -3283,6 +3294,8 @@ async function openProject(projectId, options = {}) {
     foreshadowPane: 'foreshadows', factsPage: 1, foreshadowLevel: 'all',
     miscScope: 'all', miscVolumes: [],
     humanizeRows: null, humanizeLoading: false, humanizeSelected: new Set(), humanizeOnlyAbove: true, humanizePage: 1,
+    readerReport: null, readerCheckedAt: null, readerLoading: false, readerError: null,
+    readerPage: 1, readerSubmitting: false, readerJobId: null,
     chapterReadPage: 1});
   notify();
   renderLibrary();
@@ -3327,7 +3340,7 @@ function selectedRow(label, sub, isCurrent, click) {
 }
 
 function hero(project, compact = false) {
-  const pageNames = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', consistency: '一致性核对'};
+  const pageNames = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', reader: '读者评审团', consistency: '一致性核对'};
   const heroActions = element('div', {class: 'actions hero-actions'},
     button('导出小说', exportDialog, 'secondary', state.busy || state.projectLoading || Boolean(state.projectError)),
     importedBook() ? null : mutationButton(project.is_public ? '取消发布' : '发布书籍', togglePublication, 'secondary',
@@ -3361,13 +3374,14 @@ const projectPages = [
   ['health', '全书体检', '筛选检查项并逐条处理'],
   ['bookconsistency', '全书一致性', '书级覆盖、问题生命周期与正典状态'],
   ['humanize', 'AI 消痕', '批量扫描并改写 AI 痕迹'],
+  ['reader', '读者评审团', '多位读者独立评审并汇总修改建议'],
   ['foreshadows', '伏笔档案', '预埋、消费与来源章节'],
   ['misc', '杂记', '事件、物品、灵兽、路人与功法'],
 ];
 const projectPageIcons = {
   overview: '⌂', characters: '◉', workshop: '◇', chapters: '✎', health: '✚',
   humanize: '✦', foreshadows: '⚑', misc: '✧', outline: '▤', consistency: '✓',
-  bookconsistency: '◎',
+  bookconsistency: '◎', reader: '◉',
 };
 
 function renderProjectNavigation() {
@@ -3655,7 +3669,7 @@ function renderView() {
   $('workspace').classList.toggle('project-workspace', state.screen === 'project' && Boolean(state.project));
   const topline = $('workspace').querySelector('.topline');
   topline.hidden = taskScreen || state.screen === 'new-novel' || (state.screen === 'project' && !state.project);
-  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', foreshadows: '伏笔档案', misc: '杂记'};
+  const pageTitles = {overview: '作品概览', workshop: '创作工作台', characters: '角色档案', outline: '章节大纲', chapters: '正文创作', consistency: '一致性核对', health: '全书体检', bookconsistency: '全书一致性', humanize: 'AI 消痕', reader: '读者评审团', foreshadows: '伏笔档案', misc: '杂记'};
   $('topline-title').textContent = state.screen === 'new-novel' ? '新建小说' : state.screen === 'faction-templates' ? '势力模板' : state.screen === 'world-templates' ? '世界观模板' : state.screen === 'plot-templates' ? '剧情模板' : state.screen === 'templates' ? '角色模板库' : state.screen === 'project' ?
     (state.project ? (pageTitles[state.tab] || '创作空间') : '项目书架') : state.screen === 'trends' ? '文件选题' : state.screen === 'document-report' ? '历史选题' : state.screen === 'setting-report' ? '设定补全' : state.screen === 'workshop' ? '创作工作台' : state.screen === 'approvals' ? '审批中心' : state.screen === 'trash' ? '回收站' : '任务进度';
   $('topline-back').hidden = state.screen !== 'project' || !state.project || state.tab === 'overview';
@@ -3736,6 +3750,7 @@ function renderView() {
   else if (state.tab === 'health') content = healthPage();
   else if (state.tab === 'bookconsistency') content = bookConsistencyView();
   else if (state.tab === 'humanize') content = humanizePage();
+  else if (state.tab === 'reader') content = readerPanelView();
   else if (state.tab === 'characters') content = characterView();
   else if (state.tab === 'consistency') content = consistencyView();
   else if (state.tab === 'foreshadows') content = foreshadowView();
@@ -3762,6 +3777,7 @@ async function activate(tab) {
   if (tab === 'health' && !state.healthReport && !state.healthLoading) await loadHealthReport();
   if (tab === 'bookconsistency' && !state.bookConsistency && !state.bookConsistencyLoading) await loadBookConsistency();
   if (tab === 'humanize' && !state.humanizeRows && !state.humanizeLoading) await loadHumanizeScan();
+  if (tab === 'reader' && !state.readerReport && !state.readerLoading) await loadReaderPanel();
   if (tab === 'characters' && !state.characterLoading) await loadCharacters();
   if (tab === 'consistency' && !state.consistencyPage && !state.consistencyLoading) await loadConsistencyChapters();
   if (tab === 'foreshadows' && !state.foreshadowLoading) await loadForeshadows(state.foreshadowPage?.page || 1);
@@ -8933,6 +8949,184 @@ async function downloadHealthReport(format = 'md') {
   link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 3000);
   notify(`已导出 ${format === 'json' ? 'JSON' : 'Markdown'} 报告。`);
+}
+
+const readerScoreLabels = {comprehension: '能看懂', opening: '开篇吸引', retention: '追读意愿',
+  payoff: '情绪回报', freshness: '新鲜感'};
+const readerAreaLabels = {comprehension: '理解', continuity: '连续性', character: '角色', world: '设定',
+  plot: '剧情', pacing: '节奏', market: '市场', emotion: '情绪'};
+
+function readerScorePills(scores) {
+  const data = scores || {};
+  return Object.entries(readerScoreLabels).map(([key, label]) =>
+    pill(`${label} ${Number(data[key] ?? 0)}`));
+}
+
+function readerIssueCard(issue, showRoles = false) {
+  return element('div', {class: 'report-issue'},
+    element('div', {class: 'health-issue-head'},
+      pill(issue.severity || 'P2', issue.severity === 'P0'),
+      pill(readerAreaLabels[issue.area] || issue.area || '问题'),
+      issue.chapter_number ? pill(`第 ${issue.chapter_number} 章`) : null,
+      showRoles && (issue.supporting_roles || []).length
+        ? pill(issue.supporting_roles.join(' / ')) : null),
+    prose(issue.problem || issue.reader_impact || ''),
+    issue.evidence ? muted(`证据：${issue.evidence}`) : null,
+    issue.suggestion ? prose(`建议：${issue.suggestion}`) : null);
+}
+
+function readerSummaryView(report) {
+  const summary = report.summary || {};
+  const strengths = summary.top_strengths || [];
+  const actions = summary.priority_actions || [];
+  const disagreements = summary.reader_disagreements || [];
+  return stack(
+    panel('评审总览', stack(
+      element('div', {class: 'hero-meta'}, ...readerScorePills(report.average_scores)),
+      prose(summary.overall_verdict || '读者评审已完成。'),
+      (report.failed_readers || []).length
+        ? muted(`未完成评审：${report.failed_readers.map(row => row.reader_name || row.reader_id).join('、')}`)
+        : null,
+      ...(summary.top_issues || []).map(issue => readerIssueCard(issue, true)),
+      strengths.length ? details(['最值得保留的优点', strengths.join('；')]) : null,
+      actions.length ? details(['如果只改几件事', actions.join('；')]) : null,
+      disagreements.length ? details(['读者分歧', disagreements.join('；')]) : null)),
+    '评审只给建议，不修改正文。每条问题进入读者详情后可核对原文引文。');
+}
+
+function readerDetailView(row) {
+  const review = row.review || {};
+  const issues = review.issues || [];
+  const drops = review.drop_off_points || [];
+  const suggestions = review.top_suggestions || [];
+  return panel(`读者意见 · ${row.reader_name || row.reader_id}`,
+    stack(
+      element('div', {class: 'hero-meta'},
+        pill(review.can_follow ? '能跟上主线' : '主线不清楚', !review.can_follow),
+        ...readerScorePills(review.scores)),
+      prose(review.verdict || ''),
+      review.strongest_hook ? details(['最强钩子', review.strongest_hook]) : null,
+      drops.length ? stack(
+        element('h3', {class: 'reader-subhead'}, '弃读点'),
+        ...drops.map(row => element('div', {class: 'report-issue'},
+          element('div', {class: 'health-issue-head'}, pill(`第 ${row.chapter_number || '?'} 章`)),
+          prose(row.reason || ''), muted(`证据：${row.evidence || ''}`)))) : null,
+      issues.length ? stack(
+        element('h3', {class: 'reader-subhead'}, '问题'),
+        ...issues.map(issue => readerIssueCard({
+          severity: issue.severity, area: issue.area, chapter_number: issue.chapter_number,
+          problem: issue.reader_impact, evidence: issue.quote, suggestion: issue.suggestion,
+        }))) : muted('没有额外问题。'),
+      suggestions.length ? details(['具体建议', suggestions.join('；')]) : null),
+    '这是该读者独立阅读后给出的意见。');
+}
+
+async function loadReaderPanel() {
+  if (!state.project || state.readerLoading) return;
+  const projectId = state.project.id;
+  state.readerLoading = true;
+  state.readerError = null;
+  render();
+  try {
+    const data = await api(`/writing/projects/${projectId}/reader-panel`);
+    if (!state.project || state.project.id !== projectId) return;
+    state.readerReport = data.report || null;
+    state.readerCheckedAt = data.checked_at || null;
+    state.readerPage = 1;
+  } catch (error) {
+    if (state.project?.id === projectId) state.readerError = error.message;
+  } finally {
+    state.readerLoading = false;
+    if (state.project?.id === projectId) render();
+  }
+}
+
+async function pollReaderPanel(jobId, projectId) {
+  for (let attempt = 0; attempt < 180; attempt += 1) {
+    await new Promise(resolve => setTimeout(resolve, 4000));
+    if (!state.project || state.project.id !== projectId) return;
+    try {
+      const job = await api(`/generation-jobs/${jobId}`);
+      if (job.status === 'completed') {
+        state.readerJobId = null;
+        notify('读者评审团已完成。');
+        await loadReaderPanel();
+        return;
+      }
+      if (job.status === 'failed') {
+        state.readerJobId = null;
+        notify(`读者评审团失败：${job.error?.message || job.message || '生成失败'}`, 'error');
+        render();
+        return;
+      }
+    } catch (error) {
+      state.readerJobId = null;
+      render();
+      return;
+    }
+  }
+  state.readerJobId = null;
+  render();
+}
+
+async function startReaderPanel(limit) {
+  if (!state.project || state.readerSubmitting || state.readerJobId || readOnlyProject()) return;
+  const projectId = state.project.id;
+  state.readerSubmitting = true;
+  render();
+  try {
+    const job = await post(`/writing/projects/${projectId}/reader-panel/tasks`,
+      {chapter_limit: limit});
+    recordJob(job);
+    state.readerJobId = job.id;
+    notify(`读者评审团已开始，正在独立阅读前 ${limit} 章。`);
+    void pollReaderPanel(job.id, projectId);
+  } catch (error) {
+    notify(`读者评审团提交失败：${error.message}`, 'error');
+  } finally {
+    state.readerSubmitting = false;
+    render();
+  }
+}
+
+function readerPanelView() {
+  const report = state.readerReport;
+  const busy = state.readerLoading || state.readerSubmitting || Boolean(state.readerJobId)
+    || state.busy || readOnlyProject();
+  const bar = element('div', {class: 'hero-meta'},
+    button('评审前三章', () => void startReaderPanel(3), 'primary', busy),
+    button('评审前五章', () => void startReaderPanel(5), 'secondary', busy),
+    button('刷新报告', loadReaderPanel, 'secondary', state.readerLoading || state.busy),
+    state.readerJobId ? pill('评审中', true) : null);
+  if (state.readerLoading && !report) {
+    return panel('读者评审团', stack(muted('正在读取最近一次评审报告…'), bar));
+  }
+  if (state.readerError && !report) {
+    return panel('读者评审团', stack(prose(`报告读取失败：${state.readerError}`), bar));
+  }
+  if (!report) {
+    return panel('读者评审团', stack(
+      muted('还没有读者评审报告。评审只读小说正文和角色适合看到的设定，不修改正文。'),
+      bar,
+      muted('默认会评审当前作品已有的前三章或前五章；没有正文的章节不会被选中。')));
+  }
+  const readers = report.readers || [];
+  const totalPages = Math.max(1, readers.length + 1);
+  const pageNo = Math.min(Math.max(1, Number(state.readerPage) || 1), totalPages);
+  const range = (report.chapter_numbers || []).length
+    ? `第 ${report.chapter_numbers[0]}—${report.chapter_numbers[report.chapter_numbers.length - 1]} 章` : '未记录范围';
+  const pages = [
+    element('div', {class: 'hero-meta'},
+      pill(`评审范围：${range}`), pill(`读者 ${readers.length} 位`),
+      report.failed_readers?.length ? pill(`失败 ${report.failed_readers.length} 位`, true) : null,
+      report.generated_at ? pill(`生成于 ${String(report.generated_at).slice(0, 16).replace('T', ' ')}`) : null),
+    localPaging(pageNo, totalPages, page => { state.readerPage = page; render(); }),
+  ].filter(Boolean);
+  const content = pageNo === 1 ? readerSummaryView(report) : readerDetailView(readers[pageNo - 2]);
+  return stack(
+    panel('读者评审团', stack(bar, ...pages)),
+    content,
+    pageNo === 1 ? null : localPaging(pageNo, totalPages, page => { state.readerPage = page; render(); }));
 }
 
 async function loadHealthReport() {

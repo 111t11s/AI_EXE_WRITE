@@ -1,0 +1,83 @@
+"""读者评审团：阅读范围隔离、汇总与固定平均分。"""
+
+import asyncio
+from types import SimpleNamespace
+
+from api import reader_panel_api as panel
+from api.reader_schemas import (ReaderDropOff, ReaderIssue, ReaderPanelRequest, ReaderPanelSummary,
+                                ReaderReview, ReaderScores)
+
+
+MATERIAL = {
+    "project": {"title": "测试书", "genre": "都市异能", "tone": "悬疑", "premise": "查旧案"},
+    "world": {"summary": "世界摘要", "rules": "雾中不能回头"},
+    "characters": [{"name": "沈青", "age": "24", "appearance": "无鞘短刀"}],
+    "outline": {"summary": "旧案大纲"},
+    "volume": {"title": "第一卷"},
+    "plot_beats": [{"title": "节点一"}],
+    "facts": [{"name": "旧灯", "value": "未登记"}],
+    "chapters": [{"chapter_number": 1, "title": "雾夜", "content": "正文"}],
+    "continuity_chapters": [{"chapter_number": 1, "title": "雾夜", "content": "正文",
+                             "plan_contract": {"must_not_repeat": ["旧灯"]}}],
+}
+
+
+def test_reader_scopes_do_not_leak_internal_material():
+    passerby = panel.role_context(MATERIAL, "passerby")
+    assert "outline" not in passerby and "world" not in passerby and "facts" not in passerby
+    assert "characters" not in passerby
+    lore = panel.role_context(MATERIAL, "lore")
+    assert lore["world"]["summary"] == "世界摘要"
+    continuity = panel.role_context(MATERIAL, "continuity")
+    assert continuity["facts"][0]["name"] == "旧灯"
+    assert continuity["chapters"][0]["plan_contract"]["must_not_repeat"] == ["旧灯"]
+    editor = panel.role_context(MATERIAL, "editor")
+    assert editor["outline"]["summary"] == "旧案大纲"
+
+
+def test_reader_average_scores():
+    rows = [
+        {"review": {"scores": {"comprehension": 6, "opening": 7, "retention": 5,
+                               "payoff": 4, "freshness": 5}}},
+        {"review": {"scores": {"comprehension": 8, "opening": 7, "retention": 9,
+                               "payoff": 6, "freshness": 5}}},
+    ]
+    average = panel.average_scores(rows)
+    assert average.comprehension == 7 and average.retention == 7
+
+
+def test_reader_panel_aggregates_six_roles(monkeypatch):
+    review = ReaderReview(
+        can_follow=True,
+        verdict="能看懂，但开头铺垫偏长。",
+        scores=ReaderScores(comprehension=7, opening=6, retention=6, payoff=5, freshness=4),
+        drop_off_points=[ReaderDropOff(chapter_number=1, evidence="风灯", reason="日常过多")],
+        issues=[ReaderIssue(severity="P1", area="pacing", chapter_number=1, quote="风灯",
+                            reader_impact="读者可能弃读", suggestion="压缩日常")],
+        top_suggestions=["压缩日常"],
+    )
+    calls = []
+
+    async def fake_load(_project_id, _chapter_ids, _engine):
+        return MATERIAL
+
+    async def fake_child(**kwargs):
+        calls.append(kwargs["kind"])
+        return review.model_dump(mode="json")
+
+    async def fake_generate(role, context, payload):
+        assert "reviews" in context
+        return ReaderPanelSummary(overall_verdict="整体能读懂，节奏需压缩。",
+                                  top_issues=[], top_strengths=["钩子明确"],
+                                  priority_actions=["压缩日常"], reader_disagreements=[])
+
+    monkeypatch.setattr(panel, "_load_material", fake_load)
+    monkeypatch.setattr(panel, "run_child", fake_child)
+    monkeypatch.setattr(panel, "generate", fake_generate)
+    result = asyncio.run(panel._run_reader_panel(
+        7, [1], ReaderPanelRequest(chapter_limit=1), SimpleNamespace(id=1), None))
+    assert result["project_title"] == "测试书"
+    assert len(result["readers"]) == 6
+    assert calls == ["reader_review"] * 6
+    assert result["average_scores"]["comprehension"] == 7
+    assert result["summary"]["priority_actions"] == ["压缩日常"]

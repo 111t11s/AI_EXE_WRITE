@@ -29,6 +29,7 @@ MAX_TEXT = 250_000
 # 与前端任务分类保持一致：把细分任务类型归到页面上的分类。
 CATEGORY_KINDS = {"worldbuilding", "outline", "characters", "draft", "plan", "review", "consistency", "topics", "analysis", "setting", "trends", "templates"}
 KIND_CATEGORY = {"character_progress": "characters", "batch_draft": "draft", "consistency_repair": "consistency",
+                 "reader_panel": "review", "reader_review": "review",
                  "character_template": "templates", "character_template_batch": "templates",
                  "character_template_extend": "templates", "plot_template": "templates",
                  "plot_template_batch": "templates", "faction_template": "templates",

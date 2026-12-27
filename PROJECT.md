@@ -63,7 +63,7 @@
         │  HTTP + Bearer token
         ▼
 FastAPI app (main.py)
-  ├── /api/v1/*        26 个 router：CRUD、写作、一致性、任务、审批、模板库、创作工作台、选题…
+├── /api/v1/*        27 个 router：CRUD、写作、一致性、读者评审团、任务、审批、模板库、创作工作台、选题…
   ├── /                frontend/ 静态文件（no-cache）
         │
         ├── api/* 服务层 ────► db/* 数据层（SQLAlchemy Core，无 ORM）──► MySQL 8
@@ -97,7 +97,7 @@ FastAPI app (main.py)
 
 | 路径 | 说明 |
 |---|---|
-| `main.py` | 应用入口：26 个 router 装配、lifespan（迁移补列、任务恢复、回收站清理）、`uvicorn.run` |
+| `main.py` | 应用入口：27 个 router 装配、lifespan（迁移补列、任务恢复、回收站清理）、`uvicorn.run` |
 | `README.md` | **功能变更日志**，120 条左右按时间追加的功能说明，也含部分部署指引 |
 | `docs/outline-plan.md` | 大纲生成改造设计：开书拆分、方向/骨架/需求单/分配、分期与验收（P0 已落地） |
 | `数据架构新.md` | ⚠️ **已严重过时**的历史设计稿（说 10 张表、根表 `novel_book`），与代码不符，只作溯源参考，见 §16 |
@@ -156,7 +156,7 @@ FastAPI app (main.py)
 
 ### 5.1 路由装配
 
-`main.py:116-141` 依次挂载 26 个 router，统一前缀 `/api/v1`（`CRUD_PREFIX`，定义在 `api/novel_contracts.py:12`）。路径前缀：
+`main.py:116-143` 依次挂载 27 个 router，统一前缀 `/api/v1`（`CRUD_PREFIX`，定义在 `api/novel_contracts.py:12`）。路径前缀：
 
 | 前缀 | router | 主要用途 |
 |---|---|---|
@@ -170,7 +170,7 @@ FastAPI app (main.py)
 | `/world-templates` | `world_template_api` | 世界观模板库：对话整理世界规则、力量代价、地理与限制，`/analyze/batch/tasks` 批量分析（并行拆子任务，同批最多 5 并发）、列表、保存、删除 |
 | `/faction-templates` | `faction_template_api` | 势力模板库：对话整理势力目标/理念/资源/结构/历史/敌友/冲突、成员名单 `members`、立场 `alignment` 与行事方式 `behavior`，`/analyze/batch/tasks` 批量分析（并行拆子任务，同批最多 5 并发）、列表、保存、删除；保存后按同作品角色模板自动双向同步成员与角色势力栏，成员档案可点击跳转角色模板，作品筛选 |
 | `/creation-plans` | `creation_plan_api` | 创作工作台：计划/世界观种子；`CreationPlanReceipt` 返回新建阶段构造 `stage_constructs`；`POST /creation-plans/{plan_id}/adopt-stage-constructs` 在首次打开新建流程项目时从阶段构造生成世界观种子/当前世界，并导入未定稿的势力/角色实体，跳过 9 张种子卡；实体草稿列表/保存/删除；保存逐题草稿、逐步生成种子选项、后台生成种子（`creation_world_seed`）、按上一卷生成续接方向、势力（`creation_factions`）、角色（`creation_characters`）、剧情分配（`creation_allocation`，含定稿实体覆盖校验）、按分配生成单卷大纲（`creation_outline`/`creation_outline_batch`，工作台简报严格校验失败不落库）、前10章校准（`creation_calibration`）、单实体重写、讨论（`creation_entity_discuss`）、定稿/解锁、版本回退 |
-| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）（共用 `/writing` 前缀，靠各自子路径区分） |
+| `/writing/*` | `novel_writing_api` + `novel_consistency_api` + `novel_import_api` + `story_notes_api` + `project_stats_api` + `outline_plan_api` + 角色进展/档案 + `reader_panel_api` | 全部生成接口、伏笔杂记、统计、TXT 导入（`/writing/imports`、`/writing/imports/preview`）、大纲规划（`/writing/projects/{id}/outline-plan/{ledger,directions,requirements,skeleton,brief,metrics,draft}`、`/writing/projects/{id}/outline-plan/{directions,skeleton,requirements,brief}/tasks`（任务式规划）、`/writing/projects/{id}/outline-plan/directions/{regenerate,adopt}/tasks`、`/writing/volumes/{id}/cast/{factions,characters}/tasks`、`/writing/projects/{id}/outline-plan/cast/{factions,characters}/tasks`（大纲前预生成）、`/writing/projects/{id}/outline-plan/cast/{unbound,cleanup}`）；读者评审团 `POST /writing/projects/{id}/reader-panel/tasks`、`GET /writing/projects/{id}/reader-panel`（6 个只读读者 + 1 个汇总编辑；报告保存在最近一次 `reader_panel` 任务 result 中） |
 | `/projects/*` | `project_trash_api` | 回收站查看/恢复/彻底删除 |
 | `/public/projects` | `public_library_api` | 公共书库（**免登录**） |
 | `/document-topics` | `document_topics_api` | 文件选题、设定补全、历史 |
@@ -448,6 +448,16 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - **落库后闭环**：`save_draft()` 先校验章节计划未变；`CHAPTER_SUMMARY` 生成 300–500 字事后摘要、登记最多 8 条硬事实、对照已登记事实写 `fact_conflicts`；`CHAPTER_SELF_CHECK` 读取完整正文及事实、前章、卷资料，再查设定/人物/前文冲突，将重要事件写入杂记并把差异保存到 `check_state.self_check`；单章级再运行 `discover_chapter_entities()`，只读本章验证新角色/势力证据并自动写入档案（杂记仍由自校验负责）；第 1 章在存在文风基准时回填校准段落；完整一致性核对通过 `schedule_auto_consistency()` 在批次/阈值/增量策略下另行发起（§9.0）。摘要/自校验/实体发现失败只加提示或日志，不丢正文；自动一致性任务失败只影响该任务。
 - **后续独立任务**：人物进展（批量时每章正文保存后自动分析，单章需另启动）、审读、去 AI 味、全书体检、体检修复、一致性修复均独立于初稿保存；完整一致性自动任务在批量结束或单章变更累计达到阈值后发起，并优先做增量重查，但不阻塞正文任务；重写/润色/续写用 `target_characters` 控制篇幅，健康修复/去 AI 味/一致性修复以保留原情节与篇幅为原则。
 
+### 8.5 读者评审团
+
+项目级只读评审：`POST /writing/projects/{id}/reader-panel/tasks` 提交后，父任务为 6 个读者角色各起一个 `reader_review` 子任务（并行、不占账号 3 并发），再由 `ReaderPanelEditor` 汇总。6 个角色分别是路人读者、老书虫读者、角色共情读者、设定考据读者、连续性读者、平台编辑读者。
+
+- 角色材料隔离：路人读者只看标题/题材和正文；角色读者才看人物档案；设定考据看世界、力量规则、人物；连续性读者额外看章节契约、人物档案和事实词典；平台编辑看作品基础、大纲/分卷和正文。普通读者不接收作者内部生成提示词。
+- 每个读者独立输出 `ReaderReview`：`can_follow`、`verdict`、五维分数（理解/开篇/追读/回报/新鲜感）、弃读点、最强钩子、问题（严重度/领域/章节/引文/读者影响/建议）和具体建议；每条问题必须带正文证据。
+- 汇总输出 `ReaderPanelSummary`：总体判断、去重后的 top_issues、优点、优先动作、读者分歧；保留 `failed_readers`，单个读者失败不拖垮整团；汇总模型失败时按问题严重度兜底，不丢六份独立意见。
+- 评审结果不写章节、不改正文；报告保存在最近一次 `reader_panel` 任务 result 中，`GET /writing/projects/{id}/reader-panel` 读取最近一次成功报告与任务字段时间。默认评审前 5 个已有正文的章节，请求可传 `chapter_limit`（1—20）或精确 `chapter_ids`；也支持只跑 `reader_ids` 中的部分角色。
+- 前端项目页签「读者评审团」（`/project/{id}/reader`）：总览评分、共识问题、优点/优先动作/读者分歧，分页查看每个读者意见；可评审前三章/前五章并轮询刷新。评审只读、不自动落修改任务。
+
 ---
 
 ## 9. 一致性核对与修复
@@ -679,7 +689,7 @@ description: <中文一句话>
   - 任务中心 → 全部任务 + 各分类，计数来自 `state.taskMeta.counts.category`；顶部的种类/生成状态/日期三项筛选在同一行，条件收进下拉浮层，种类与状态可多选（`state.taskCategoryFilter` / `state.taskStatusFilter` 两个 Set，空集 = 全部），日期为预设单选（`state.taskDatePreset`：今天/昨天/近 7 天/近 30 天/全部/自定义）。
   - 审批中心 → 待审批（带总数）。
   - 项目书架 → 子菜单区隐藏，主内容区由 `libraryView()` 承载书封卡片网格，旧的 `#library-block` 永久隐藏（`renderSectionMenu()` 固定 `hidden = true`，保留 ID 供 JS 兼容）。
-- **作品页二级导航**（`renderProjectNavigation`，位于主内容区顶部）：项目切换器 + 9 个页面入口（作品概览、角色档案、创作工作台、正文创作、全书体检、全书一致性、AI 消痕、伏笔档案、杂记），横向排列；起点皮肤隐藏图标、只保留文字，选中项为红色下划线。说明保留在按钮 `title` 中；全书体检/AI 消痕的顶栏标题补齐为对应页面名。9 个入口均可正常切换（导入作品隐藏全书体检/全书一致性/AI 消痕）；伏笔档案/杂记的下拉兜底常量 `foreshadowStatusFallback`、`foreshadowCategoryFallback`、`miscTypeFallback` 已在 `workbench.js` 补齐，首帧不再因 ReferenceError 停在上一页。
+- **作品页二级导航**（`renderProjectNavigation`，位于主内容区顶部）：项目切换器 + 10 个页面入口（作品概览、角色档案、创作工作台、正文创作、全书体检、全书一致性、AI 消痕、读者评审团、伏笔档案、杂记），横向排列；起点皮肤隐藏图标、只保留文字，选中项为红色下划线。说明保留在按钮 `title` 中；全书体检/AI 消痕/读者评审团的顶栏标题补齐为对应页面名。10 个入口均可正常切换（导入作品隐藏全书体检/全书一致性/AI 消痕）；伏笔档案/杂记的下拉兜底常量 `foreshadowStatusFallback`、`foreshadowCategoryFallback`、`miscTypeFallback` 已在 `workbench.js` 补齐，首帧不再因 ReferenceError 停在上一页。
 - **书架页**：`state.project` 为空时主区渲染 `libraryView()`（书封卡片网格 + 创作工作台/草稿箱/导入/回收站/刷新）；点顶部「项目书架」调用 `openLibrary()` 清空当前作品回到该页，书架页隐藏 `.topline`；打开作品后主区换成 `hero + xxxView()`。
 - **前端 clean URL 路由**：`parseAppRoute()` / `routePathForState()` / `applyAppRoute()`，默认 `/` 归一到 `/library`；支持 `/project/{id}/{tab}`、`/tasks`、`/tasks/progress/{jobId}`、`/approvals`、`/templates/{characters|plots|worlds|factions}`、`/files/{compose|history|setting}`、`/trash`、`/new-novel`。`render()` 在 `routeReady` 后通过 `syncBrowserRoute()` 把当前状态 push 到地址栏，`popstate` 重新应用路由；初始加载按路由决定是否打开作品，非项目路由不会额外加载 remembered project（`loadLibrary(..., {openTarget:false})`）。服务端 `core/static.py` 对未知无扩展名路径回退 `index.html`，但 `/api/`、`/docs` 与带扩展名资源仍正常 404。
 - `/new-novel` 隐藏 `.topline`（避免与页面自有标题重复并腾出内容高度）；`.new-novel-center` 把 `.new-novel-scroll` 与 `.new-novel-create-bar` 分成上下两部分。最终流程为**作品基础（1）→ 阶段构造（2）**：阶段构造内含「世界观与剧情 / 融合骨架 / 势力与角色 / 生命周期」四个页签；世界观最多 3 个且只能有 1 个主世界观，其余为带借鉴维度的辅助世界观；剧情模板多选；作品基础 + 世界观 + 多剧情模板融合为总体骨架后，根据骨架节点自动匹配势力与角色并生成生命周期（前期/前中期/中后期/贯穿全文）。阶段 2 使用 `.new-novel-page.chat-stage` 隐藏右栏并占用更宽工作区；旧的四阶段页面代码保留为兼容路径但不再作为新流程入口。
@@ -691,7 +701,7 @@ description: <中文一句话>
 
 - 全局 `const state = initialState()` + 少量模块级变量；**所有视图从 state 同步读**。
 - 全量重绘：`render()` 包装 `renderView()`，按 `state.screen`（12 种）与 `state.tab` 分派到 `xxxView()`，`view.replaceChildren(...)` 整体替换 `#view`。DOM 引用不保留；但同一「项目+tab」内重绘会保留 `#workspace` 和 `.chapter-list` 的滚动位置（异步加载期间把目标位置挂起，内容高度恢复后再落位），切换项目/页面时重置到顶部。项目页按一屏处理，`#workspace` 在 1528×694 下不应溢出（项目页 `scrollbar-gutter:auto`），内容超出时用分页而不是隐藏滚动条：作品概览分 3 页（概览 / 参数与偏好 / 创作路线）；全书体检每页 2 条结论；AI 消痕每页 2 章；伏笔档案内分「伏笔档案 / 设定与事实词典」页签（分别 5 / 3 条一页）；杂记 5 条一页；角色档案 3 位一页；正文页左栏 3 章一页、正文约 270 字一页。`notify` 默认 3 秒 toast，`#activity` 为固定浮层，状态条不再挤压页面或触发跳顶。
-- **clean URL 路由**：`parseAppRoute()` / `routePathForState()` / `applyAppRoute()` 支持 `/library`、`/project/{id}/{tab}`（tab 取 `projectRouteTabs`：`overview/characters/workshop/chapters/outline/health/bookconsistency/humanize/foreshadows/misc/consistency`，缺省 `overview`）、`/tasks`、`/tasks/progress/{jobId}`、`/approvals`、`/trash`、`/new-novel`、`/templates/{characters|plots|worlds|factions}`、`/files/{compose|history|setting}`；`syncBrowserRoute()` 在 `render()` 后同步地址栏，`popstate` 重新应用路由，刷新/前进/后退可恢复页面；未知路径回退项目书架。
+- **clean URL 路由**：`parseAppRoute()` / `routePathForState()` / `applyAppRoute()` 支持 `/library`、`/project/{id}/{tab}`（tab 取 `projectRouteTabs`：`overview/characters/workshop/chapters/outline/health/bookconsistency/humanize/reader/foreshadows/misc/consistency`，缺省 `overview`）、`/tasks`、`/tasks/progress/{jobId}`、`/approvals`、`/trash`、`/new-novel`、`/templates/{characters|plots|worlds|factions}`、`/files/{compose|history|setting}`；`syncBrowserRoute()` 在 `render()` 后同步地址栏，`popstate` 重新应用路由，刷新/前进/后退可恢复页面；未知路径回退项目书架。
 - 竞态守卫：`key(name)` / `current(name, token)`，异步回包前检查 token 是否过期。
 - 加一个新页面要同步改：`initialState()`、`renderView()` 分派、`activate()`/加载函数、顶部导航与子菜单（见 §11.2）、`projectPages` 导航；页面级功能还必须绑定 clean URL 路由（`parseAppRoute()`/`routePathForState()`/`applyAppRoute()`，见 §11.2）——漏一处就是空白页或死入口。创作工作台现在同时是「新书入口」和项目内主页面：顶部栏/书架的空按钮叫「创作工作台」，项目导航里 `workshop` 替换了原来的「章节大纲」入口；大纲页仍可通过工作台的「返回大纲」访问。
 - 新建小说入口进入 `new-novel` 页（`openNewNovelWorkbench()`）：两阶段固定高度、面板内部滚动、无页面级滚动条；左侧仅显示作品基础与阶段构造；阶段构造顶部可选世界观/剧情模板（完整剧情/开头模板/过渡模板/副本探索模板均可选），内部四个页签分别展示世界观与剧情模板、融合骨架（可生成/审查/返工/编辑节点）、势力与角色（自动匹配、可调整模板、确认主角）和生命周期规划（按前期/前中期/中后期/贯穿全文分组）。阶段构造完成后创建作品并进入创作工作台；草稿 `flow_version=5` 保存 `plot_skeleton`/`plot_skeleton_audit`/`lifecycle_plan`/`faction_roster`/`character_roster` 等，旧草稿映射到阶段 1/2。
@@ -715,7 +725,8 @@ description: <中文一句话>
 - 势力分类展示与编辑：势力模板卡片/详情/创建总结、角色档案的势力树与「新建势力」表单、创作工作台的势力草稿卡片/候选/编辑表单、新建小说阶段 2 的关键势力卡片都会显示或选择 `alignment`（绝对正义/结果正义/中立/利己之恶/绝对邪恶）与 `behavior`（守序/务实/混乱，可留空）；旧数据或未设置时显示「未标注」。
 - 导入的书籍在书架卡片与作品头部显示「导入」标识（`novel_project.imported_from`），**只开放阅读**：`importedBook()` 让 `mutationButton` 全部返回 null，旧一致性页签隐藏；后端 `api/import_guard.py` 在任务启动、CRUD 写入、保存正文三处统一拒绝（409，自动一致性任务同样被拒绝），拆解任务 `kind="analysis"` 放行，移入回收站/导出仍可用。
 - 章节规划弹窗的「本次规划章数」留空按分卷字数预算，填写则按指定章数逐章规划（自建作品的续写 N 章用它）；导入作品被上面的限制拦住，不走这条路径。
-- **AI 消痕是独立页签**（`projectPages` 的 `humanize`）：进入即调 `GET /writing/projects/{id}/ai-tells` 整本扫描（确定性、不调模型），按每千字密度降序列出章节；**默认只显示「痕迹条数 > 3」的章节**（阈值可改、记在本机 `localStorage`，取消勾选可看全部），可勾选后「批量消痕（≤20 章）」或单章「消痕」；批量走 `POST /writing/projects/{id}/humanize/tasks`（kind=`humanize_batch`）：和批量正文一样**每章一个 `humanize` 子任务**（任务中心各占一行、父任务页显示逐章进度），串行执行、单章失败只跳过该章，回执给每章改前/改后处数与改动条数。导入作品不显示该页签。\r\n- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「AI 修复」（`POST /writing/projects/{id}/health/fixes/tasks`，按章把结论交给 `HEALTH_FIX` 角色改写，回执notes 写改了哪里）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上，前提是 `load_health_chapters` 选中了 `id`）、或「标记已处理」（存本机 `localStorage`，不动作品数据）；批量勾选后也能一次提交 AI 修复；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
+- **AI 消痕是独立页签**（`projectPages` 的 `humanize`）：进入即调 `GET /writing/projects/{id}/ai-tells` 整本扫描（确定性、不调模型），按每千字密度降序列出章节；**默认只显示「痕迹条数 > 3」的章节**（阈值可改、记在本机 `localStorage`，取消勾选可看全部），可勾选后「批量消痕（≤20 章）」或单章「消痕」；批量走 `POST /writing/projects/{id}/humanize/tasks`（kind=`humanize_batch`）：和批量正文一样**每章一个 `humanize` 子任务**（任务中心各占一行、父任务页显示逐章进度），串行执行、单章失败只跳过该章，回执给每章改前/改后处数与改动条数。导入作品不显示该页签。
+- **读者评审团是独立页签**（`projectPages` 的 `reader`，路由 `/project/{id}/reader`）：`readerPanelView()` 读取最近一次成功报告，展示六位读者平均分、共识问题、优点、优先动作与分歧，分页查看每位读者意见；「评审前三章/前五章」通过 `POST /writing/projects/{id}/reader-panel/tasks` 发起父任务，页面轮询到完成自动刷新。评审只读，不自动改章节。\r\n- **全书体检是独立页签**（`projectPages` 的 `health`）：顶部工具条的「全书体检」只负责切页，不再把报告嵌在正文页。页面里可按级别/检查项/章节区间/关键词筛选，检查项胶囊本身就是筛选按钮；每条结论可「AI 修复」（`POST /writing/projects/{id}/health/fixes/tasks`，按章把结论交给 `HEALTH_FIX` 角色改写，回执notes 写改了哪里）、跳转到对应章节（`chapter_id` 由 `build_health_report` 补在 findings 上，前提是 `load_health_chapters` 选中了 `id`）、或「标记已处理」（存本机 `localStorage`，不动作品数据）；批量勾选后也能一次提交 AI 修复；「保存快照并对比 / 导出 Markdown / 导出 JSON / 重新体检 / 刷新历史」都在这一页。
 - 正文创作顶部工具条依次是「全书体检」「拆解所选章节」「生成/文风基准」「批量生成正文」；章节操作行有「减弱 AI 痕迹」（`humanizeDialog()`：先调 `GET /chapters/{id}/ai-tells` 显示当前处数，再按力度提交 `.../humanize/tasks`，回执展示前后对比与逐条改动）；体检已是独立页签（`healthPage()`），正文页工具条的「全书体检」只负责切页arkdown / 导出 JSON / 刷新历史」，历史快照列表内嵌展示。
 - 正文生成前会按上一章实际摘要刷新当前章节契约（`contract.must_not_repeat`），并注入 `character_constraints`（年龄、外貌、随身武器、能力边界）；契约/规划/场景以通用术语为准。章节右栏顶部用「章节规划 / 事后摘要」两个按钮展示；「章节规划」弹窗展示结构化 theme / 章节契约（前章承接、本章主题、下章钩子）/ 出场角色（实际出场与未出场提及）/ 场景与短对白，不展示角色/伏笔/章节内部 ID；旧章节无 `plan` 时回退显示原摘要。操作行有「生成事后摘要」按钮（`POST /writing/chapters/{id}/summary/tasks`），完成后自动刷新章节列表；审读结果里先列机器检查（`check.level === 'fix'` 显示"必须处理"）。
 - 正文标题区会显示「大纲：第 N 卷」标签（`chapterVolume()` 经 `state.volumeIndex` 反查），点击调 `openOutlineVolume()` 跳到该卷大纲；分卷索引由 `ensureVolumeIndex()` 懒加载，进入正文页时自动补齐。
@@ -781,8 +792,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 932 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 941 例）。
+- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 935 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 944 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 - **测试生成账号约定**：端到端、全流程、批量生成测试统一使用已有账号名为 `admin` 的账号及其自己的项目，不再注册临时普通账号；`is_admin` 权限是否启用由环境决定。若启用管理员权限，它也只能只读查看其他账号的小说，不能用 admin 修改他人作品来跑生成。admin 密码不写入仓库/脚本/日志，由用户提供或复用已授权会话。
 
@@ -796,7 +807,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 932 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 935 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。
