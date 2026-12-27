@@ -276,7 +276,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-flow-scroll::-webkit-scrollbar{display:none}
 .new-novel-flow-empty{justify-content:center;align-items:center;color:#8a8378;font-size:.72rem;text-align:center}
 .new-novel-roster-scroll{display:flex;flex-direction:column;gap:6px}
-.new-novel-roster-card{display:grid;flex:none;gap:4px;padding:8px 9px;border:1px solid #e7ddcc;border-radius:8px;background:#fffdf8}
+.new-novel-roster-card{display:grid;flex:none;gap:2px;padding:6px 8px;border:1px solid #e7ddcc;border-radius:8px;background:#fffdf8}
 .new-novel-roster-card.selected{border-color:#d8261c;background:#fff8f7;box-shadow:0 0 0 1px #d8261c22}
 .new-novel-roster-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
 .new-novel-roster-name{display:flex;align-items:center;gap:5px;min-width:0}
@@ -310,6 +310,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-roster-line b,.new-novel-flow-line b{color:#8a7d6b;font-weight:600}
 .new-novel-roster-card .actions{justify-content:flex-end;margin-top:2px}
 .new-novel-roster-card .button{min-height:26px;padding:3px 9px;font-size:.68rem}
+.new-novel-roster-collapse{min-width:0}
+.new-novel-roster-collapse>summary{display:flex;align-items:center;gap:5px;min-height:20px;color:#8a7d6b;font-size:.68rem;cursor:pointer;user-select:none}
+.new-novel-roster-collapse>summary::marker{color:#b6a894}
+.new-novel-roster-collapse[open]>summary{color:#5c5042;font-weight:650}
+.new-novel-roster-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;min-width:0;flex:none}
+@media(max-width:760px){.new-novel-roster-grid{grid-template-columns:1fr}}
 .new-novel-flow-node{display:grid;flex:none;gap:3px;padding:8px 9px;border:1px solid #e5d9c6;border-radius:8px;background:#fff}
 .new-novel-flow-node-start{border-left:3px solid #d8261c}
 .new-novel-flow-node-end{border-left:3px solid #3d7a5c}
@@ -557,6 +563,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,
 .new-novel-stage4-tabs{display:flex;gap:8px;flex:none;flex-wrap:wrap}
 .new-novel-stage4-tabs .button{min-height:30px;padding:4px 14px;font-size:.78rem}
 .new-novel-skeleton-panel{display:grid;gap:10px;min-width:0}
+.new-novel-cast-tabs{display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
+.new-novel-cast-tabs .button{min-height:30px;padding:4px 14px;font-size:.76rem}
+.new-novel-cast-section{min-width:0;min-height:0}
+.new-novel-cast-section[hidden]{display:none}
+.new-novel-cast-pager{display:flex;align-items:center;justify-content:space-between;gap:8px;flex:none;min-height:24px}
+.new-novel-cast-pager .muted{font-size:.68rem}
+.new-novel-cast-pager .button{min-height:22px;padding:2px 8px;font-size:.68rem}
 .new-novel-skeleton-live{display:grid;gap:8px;min-width:0}
 .new-novel-skeleton-live .new-novel-skeleton-process-text{max-height:170px}
 .new-novel-skeleton-process{display:grid;gap:8px;min-width:0;padding:9px 11px;border:1px solid #e7ddcc;border-radius:10px;background:#fffdf8}
