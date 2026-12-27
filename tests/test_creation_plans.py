@@ -240,6 +240,8 @@ def test_creation_characters_task_saves_autobiographies(novel, monkeypatch):
         headers=novel["headers"]["writer"]).json()["items"]
     assert len(items) == 4
     assert len(items[0]["draft"]["autobiography"]) >= 600
+    assert sum(bool(item["draft"].get("is_protagonist")) for item in items) == 1
+    assert items[0]["draft"]["is_protagonist"] is True
     plan = novel["client"].get(f"/api/v1/creation-plans/{plan['id']}",
                                headers=novel["headers"]["writer"]).json()
     assert plan["stage"] == "characters"

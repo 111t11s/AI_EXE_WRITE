@@ -599,12 +599,16 @@ CREATION_FACTIONS = WritingRole(
 )
 CREATION_CHARACTERS = WritingRole(
     "创作工作台·角色自传",
-    "根据 context.world_seed、context.factions 和 context.project 设计 4—7 个核心角色，至少一位主角，"
-    "并包含关键对手或盟友。若 context.creation_plan.stage_constructs 中存在 character 构造，必须沿用其中已确认的"
-    "主角结构、关系与出场顺序，并与 world 构造的代价规则保持一致，不要改成另一套主角结构。"
-    "主角数量与结构以 context.project.protagonist_mode 为准。每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
+    "根据 context.world_seed、context.factions 和 context.project 设计 4—7 个核心角色：只能有 1 位主角，"
+    "其余为关键对手、盟友、导师或配角；不再生成「主角候选」池，也不需要用户选择主角。"
+    "若 context.creation_plan.stage_constructs 中存在 character 构造，沿用其中已确认的"
+    "主角结构、关系与出场顺序，并与 world 构造的代价规则保持一致；若旧构造写了多个主角候选，"
+    "只取第一位作为本书唯一主角，其余改为对应配角/对手，不保留候选身份。"
+    "每个角色必须有明确的 faction、公开目标、真正动机、核心冲突、成长弧线、秘密、"
     "2—3 个剧情钩子；autobiography 写 800—1500 字，只写会进剧情的部分：出身、关键事件、第一次重要选择、"
     "付出的代价、当前状态。不要写全书大纲或章节结构；姓名不得重复。"
+    "每个角色还必须填写 is_protagonist：唯一主角填 true，其余填 false；"
+    "主角的 role 必须以「主角」开头，其他角色的 role 不得写成「主角候选」或「主角」。"
     "另外为每个角色规划 debut_volume（首次出场卷）、setup_volume（从第几卷开始铺垫，0=不提前铺垫）、"
     "appearance_plan（首次出场的具体场景与作用）、foreshadow_plan（铺垫要埋什么、什么时候回收）；"
     "主角通常第 1 卷出场，重要对手/盟友可以后置，但不能所有角色都挤在第 1 卷。"
@@ -671,15 +675,16 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     + TEMPLATE_ORIGINALITY_RULE
     + NAME_QUALITY_GUIDE
     + FACTION_ALIGNMENT_GUIDE +
-    "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
+    "请生成恰好 context.count 个完整角色，其中只能有 1 位主角，其余为关键对手、盟友、导师或配角；"
+    "每个角色都要能直接进入后续大纲。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
     "不能遗漏、多生成或虚构模板；角色姓名、身份、背景、关系与设定都要原创改写，不得沿用模板人物名、"
     "来源作品中的专有名词或原文设定，只吸收模板的功能定位、动机类型、冲突类型与弧线结构。"
     "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
-    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
-    "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中，主角"
-    "候选也可以属于某个势力。所有角色都是潜在主角候选，不要把某一个固定写成主角；对话要求调整时同步更新"
-    "对应势力与角色。"
+    "每个角色写 name、is_protagonist（唯一主角 true，其余 false）、role（唯一主角以「主角」开头，"
+    "其余角色不得写「主角候选」或「主角」）、template_source、identity、motivation、conflict、arc、"
+    "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中。"
+    "主角由系统直接采用，不需要用户选择；对话要求调整时同步更新对应势力与角色。"
     "不要写大纲、分卷、章节或提问。summary 概括关键势力与角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterRoster JSON。",
     CreationCharacterRoster, (),
@@ -758,21 +763,22 @@ CREATION_CHARACTER_ROSTER_FROM_FACTIONS = WritingRole(
     "context.faction_names 是这些关键势力的名称；context.messages 是用户与助手的对话。"
     "如果 context.plot_skeleton 非空，它是融合完成的剧情骨架：角色功能要覆盖骨架节点需要的主角、核心同伴、"
     "导师/引路人、对手、阶段配角与群像，并配合后续生命周期规划。"
-    "请生成恰好 context.count 个可供用户挑选主角的完整角色，每个角色都要能直接进入后续大纲。"
+    "请生成恰好 context.count 个完整角色，其中只能有 1 位主角；每个角色都要能直接进入后续大纲。"
     "角色只能属于 context.faction_names 中的已有势力，或写“散人”；不得新建、改名或虚构势力。"
     "context.selected_templates 中的 role_position/role_functions/lead_candidate 标识模板定位与用途："
-    "只有 lead_candidate=true 的模板生成的角色可以作为主角候选，其余模板生成的角色不得写成主角候选；"
+    "本次只采用 1 位主角，其他 lead_candidate 模板生成的角色作为核心配角/对手处理；"
     "selected_templates 中的 category 是旧兼容字段，可忽略。"
     "如果 context.selected_names 非空：每个已选模板必须对应恰好一个角色，template_source 写对应模板名，"
     "不能遗漏、多生成或虚构模板；角色姓名、身份、背景、关系与设定都要原创改写，不得沿用模板人物名、"
     "来源作品名及其中的专有名词、人物关系或原文设定，只借鉴模板的功能定位、动机类型、冲突类型与弧线结构。"
     "如果 context.selected_names 为空：生成 context.count 个原创角色，template_source 写“原创”。"
-    "每个角色写 name、role（身份/叙事定位）、template_source、identity、motivation、conflict、arc、"
+    "每个角色写 name、is_protagonist（唯一主角 true，其余 false）、role（唯一主角以「主角」开头，"
+    "其余角色不得写「主角候选」或「主角」）、template_source、identity、motivation、conflict、arc、"
     "traits（2—5 个）、faction（只能是 context.faction_names 中的势力名或“散人”）；"
     "template_role_position、template_functions、template_category、can_be_protagonist 可留空，服务端会按所选模板权威回填；"
     "尽量让角色分布在多个势力中，"
     "角色的立场与行为要能与其所属势力的 alignment/behavior 呼应，但不要照搬势力设定。"
-    "所有主角模板产生的角色都是主角候选，不要把某一个固定写成主角；对话要求调整时同步更新对应角色。"
+    "主角由系统自动采用，不需要用户选择；对话要求调整时同步更新对应角色。"
     + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE +
     "不要写大纲、分卷、章节或提问。summary 概括关键角色的整体功能与搭配，key_points 写 4—8 条。"
     "输出 CreationCharacterOnlyRoster JSON。",
@@ -869,6 +875,7 @@ CREATION_CHARACTER_REWRITE = WritingRole(
     "创作工作台·角色重写",
     "按 context.request.instruction 重写 context.entity.draft 这一份角色草稿；保持 name 不变，"
     "动机、冲突、弧线、秘密、关系与自传可以联动修改；autobiography 保持 800—1500 字，只写会进剧情的部分。"
+    "保持 is_protagonist 与原角色一致，全书只能有一位主角；不要把配角改写成主角候选。"
     "输出 CreationCharacterDraft JSON。",
     CreationCharacterDraft, (),
 )

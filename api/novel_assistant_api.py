@@ -15,6 +15,7 @@ from db.models import WorldTemplate
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
 from api.database import Database, transaction
 from api.generation_stream import generation_response
+from api.character_protagonist import normalize_single_protagonist
 from api.novel_originality import check_original_result, template_avoid_names, template_source_groups
 from api import generation_jobs
 from api.account_api import CurrentAccount
@@ -387,9 +388,7 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
             if name:
                 template_info[name] = item
         if not selected_names or not selected:
-            raise HTTPException(422, "请至少选择 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择")
-        if not any(template_lead_candidate(item) for item in selected):
-            raise HTTPException(422, "至少需要选择 1 个标记为「可作主角候选」的角色模板，主角只能从主角候选模板产生的角色中选择")
+            raise HTTPException(422, "请至少选择 1 个角色模板，系统会自动确定 1 位主角")
         count = len(selected_names)
         if len(selected) != count:
             raise HTTPException(422, "角色模板数据不一致，请重新选择角色模板")
@@ -415,12 +414,11 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
                 item.template_functions = [str(value) for value in (template.get("role_functions") or [])
                                            if str(value).strip()]
                 item.can_be_protagonist = template_lead_candidate(template)
-            if not any(item.can_be_protagonist for item in result.characters):
-                raise ValueError("模型没有生成主角候选模板对应的角色")
 
         result = await _generate_checked(agents.CREATION_CHARACTER_ROSTER_FROM_FACTIONS, context,
                                          WritingInput(model=request.model), label="关键角色",
                                          validator=validate_characters)
+        normalize_single_protagonist(result.characters, prefer_lead_candidate=True)
         return result.model_dump(mode="json")
 
     count = len(request.selected_names) if request.selected_names else 16
@@ -433,6 +431,7 @@ async def character_roster(request: StageChatRequest, user: CurrentAccount):
     context["faction_count"] = len(request.faction_names) if request.faction_names else 4
     result = await _generate_checked(agents.CREATION_CHARACTER_ROSTER, context,
                                      WritingInput(model=request.model), label="关键势力与角色")
+    normalize_single_protagonist(result.characters, prefer_lead_candidate=True)
     return result.model_dump(mode="json")
 
 

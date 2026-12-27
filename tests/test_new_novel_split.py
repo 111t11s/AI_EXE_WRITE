@@ -213,7 +213,7 @@ def test_faction_roster_rejects_copied_template_names_and_retries(novel, monkeyp
     assert "势力模板甲" in contexts[0]["avoid_template_names"]
 
 
-def test_character_roster_requires_protagonist_template(novel, monkeypatch):
+def test_character_roster_auto_selects_one_protagonist_without_lead_template(novel, monkeypatch):
     payload = {
         "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
         "roster_mode": "characters_only",
@@ -223,13 +223,47 @@ def test_character_roster_requires_protagonist_template(novel, monkeypatch):
         "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
         "messages": [{"role": "user", "content": "生成关键角色"}],
     }
-    called = []
-    monkeypatch.setattr(agents, "generate", lambda *a, **k: called.append(1))
+    monkeypatch.setattr(agents, "generate", lambda *a, **k: CreationCharacterOnlyRoster(
+        characters=[CreationRosterCharacter(
+            name="沈砚", role="引路人", template_source="配角模板甲", faction="灯楼")],
+        summary="系统自动确定唯一主角。", key_points=[]))
     response = novel["client"].post("/api/v1/novel-assistant/character-roster",
                                     json=payload, headers=novel["headers"]["writer"])
-    assert response.status_code == 422
-    assert "主角" in response.json()["detail"]
-    assert not called
+    assert response.status_code == 200, response.text
+    character = response.json()["characters"][0]
+    assert character["is_protagonist"] is True
+    assert character["can_be_protagonist"] is True
+    assert character["role"].startswith("主角")
+
+
+def test_character_roster_collapses_multiple_candidates(novel, monkeypatch):
+    payload = {
+        "stage": "character", "title": "归墟灯", "genre": "东方玄幻",
+        "roster_mode": "characters_only",
+        "selected_names": ["剑士模板", "盾卫模板"],
+        "selected_templates": [
+            {"name": "剑士模板", "role_position": "主角", "lead_candidate": True},
+            {"name": "盾卫模板", "role_position": "主角", "lead_candidate": True},
+        ],
+        "factions": [FACTION_LAMP], "faction_names": ["灯楼"],
+        "messages": [{"role": "user", "content": "生成关键角色"}],
+    }
+    monkeypatch.setattr(agents, "generate", lambda *a, **k: CreationCharacterOnlyRoster(
+        characters=[
+            CreationRosterCharacter(name="沈砚", role="主角候选·剑士", template_source="剑士模板", faction="灯楼"),
+            CreationRosterCharacter(name="顾晚", role="主角候选·盾卫", template_source="盾卫模板", faction="散人"),
+        ],
+        summary="模型一度给出两个主角候选。", key_points=[]))
+    response = novel["client"].post("/api/v1/novel-assistant/character-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    characters = response.json()["characters"]
+    assert sum(bool(item["is_protagonist"]) for item in characters) == 1
+    assert sum(bool(item["can_be_protagonist"]) for item in characters) == 1
+    protagonist = next(item for item in characters if item["is_protagonist"])
+    others = [item for item in characters if not item["is_protagonist"]]
+    assert protagonist["role"] == "主角·剑士"
+    assert "主角候选" not in others[0]["role"]
 
 
 def test_character_roster_allows_explicit_lead_candidate_for_core_role(novel, monkeypatch):

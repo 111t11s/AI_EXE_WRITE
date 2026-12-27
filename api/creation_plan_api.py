@@ -13,6 +13,7 @@ from agents import writing_agents as agents
 from agents.llm_streaming import THINKING_MODE, emit_generation_event
 from api import batch_jobs, generation_jobs
 from api.account_api import CurrentAccount
+from api.character_protagonist import normalize_single_protagonist
 from api.database import Database, transaction
 from api.novel_tables import tables
 from api.ownership import require_resource
@@ -614,6 +615,7 @@ async def character_candidates(plan_id: int, payload: WritingInput, user: Curren
     context = {"project": project, "world_seed": seed, "factions": factions,
                "creation_plan": plan, **await _template_context(engine, user.id, plan)}
     artifact = await _generate(agents.CREATION_CHARACTERS, context, payload)
+    normalize_single_protagonist(artifact.characters, prefer_lead_candidate=True)
     return {"candidates": [item.model_dump(mode="json") for item in artifact.characters]}
 
 
@@ -647,6 +649,7 @@ async def start_characters(plan_id: int, payload: WritingInput, user: CurrentAcc
                    "creation_plan": plan, **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在根据世界观与势力生成角色自传…")
         artifact = await _generate(agents.CREATION_CHARACTERS, context, payload)
+        normalize_single_protagonist(artifact.characters, prefer_lead_candidate=True)
         rows = await run_in_threadpool(
             creation_db.replace_entities, engine, user.id, plan_id, "character",
             [item.model_dump(mode="json") for item in artifact.characters])

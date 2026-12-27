@@ -1329,6 +1329,7 @@ class CreationCharacterDraft(Generated):
     """角色自传草稿：只写会进剧情的部分，不写完整履历。"""
 
     name: str = Field(min_length=1, max_length=80)
+    is_protagonist: bool = False
     debut_volume: int = Field(default=1, ge=1, le=20)
     setup_volume: int = Field(default=0, ge=0, le=20)
     appearance_plan: str = Field(default="", max_length=800)
@@ -1395,9 +1396,10 @@ class CreationDiscussionReply(Generated):
 
 
 class CreationRosterCharacter(Generated):
-    """角色生成阶段：用户从这些角色中选择一个主角，其余进入大纲成为配角。"""
+    """角色生成阶段：系统只采用一位主角，其余角色直接进入大纲成为配角。"""
 
     name: str = Field(min_length=1, max_length=80)
+    is_protagonist: bool = False
     role: str = Field(default="", max_length=120)
     template_source: str = Field(default="", max_length=160)
     template_category: str = Field(default="", max_length=20)
