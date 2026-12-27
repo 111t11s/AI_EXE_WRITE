@@ -37,6 +37,18 @@ def _events(summary: str) -> list[str]:
     return result[:6]
 
 
+def planned_contract(theme: str, previous: str = "", next: str = "") -> dict:
+    """章节规划阶段立即写入的最小契约，不依赖第二次模型调用。"""
+    theme = _short(theme, 2000)
+    return {
+        "previous": _short(previous, 2000),
+        "current": theme,
+        "next": _short(next, 2000),
+        "goal": theme,
+        "prefilled": True,
+    }
+
+
 def _plan(row) -> dict:
     value = row.get("plan") if row else None
     if isinstance(value, dict):
@@ -85,6 +97,11 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
             chapter_table.c.chapter_number < chapter["chapter_number"])
             .order_by(chapter_table.c.chapter_number.desc()).limit(1)).mappings().first()
         previous = dict(previous) if previous else None
+        next_row = connection.execute(select(chapter_table).where(
+            chapter_table.c.project_id == project_id,
+            chapter_table.c.chapter_number > chapter["chapter_number"])
+            .order_by(chapter_table.c.chapter_number.asc()).limit(1)).mappings().first()
+        next_row = dict(next_row) if next_row else None
         progress_rows = [dict(row) for row in connection.execute(
             select(character_progress.c.character_id, character_progress.c.current_state,
                    character_progress.c.actions, chapter_table.c.chapter_number)
@@ -97,10 +114,50 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
     for row in progress_rows:
         latest_progress.setdefault(row["character_id"], row)
     cast_ids = {row["id"] for row in cast}
-    entry_state = [{
-        "character_id": row["id"], "name": row["name"],
-        "current_state": _short(latest_progress.get(row["id"], {}).get("current_state"), 500),
-    } for row in cast if row["id"] in cast_ids]
+    previous_plan = _plan(previous)
+    previous_theme = _short(previous_plan.get("theme") or (previous or {}).get("summary"), 500)
+    next_plan = _plan(next_row)
+    next_theme = _short(next_plan.get("theme") or (next_row or {}).get("summary"), 500)
+    previous_actions = {}
+    for item in previous_plan.get("cast") or []:
+        name = str((item or {}).get("name") or "").strip()
+        action = _short((item or {}).get("action"), 500)
+        if name and action:
+            previous_actions[name] = action
+    current_actions = {}
+    for item in chapter_plan.get("cast") or []:
+        name = str((item or {}).get("name") or "").strip()
+        action = _short((item or {}).get("action"), 500)
+        if name and action:
+            current_actions[name] = action
+    planned_states = {}
+    for item in plan_contract.get("entry_state") or []:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        state = _short(item.get("current_state"), 500)
+        if name and state:
+            planned_states[name] = state
+    entry_state = []
+    actual_state_count = 0
+    for row in cast:
+        if row["id"] not in cast_ids:
+            continue
+        state = _short(latest_progress.get(row["id"], {}).get("current_state"), 500)
+        if state:
+            actual_state_count += 1
+        elif planned_states.get(row["name"]):
+            state = planned_states[row["name"]]
+        elif previous_actions.get(row["name"]):
+            state = f"上一章规划动作：{previous_actions[row['name']]}"
+        elif previous_theme:
+            state = f"前章未直接出场；上一章规划：{previous_theme}"
+        elif current_actions.get(row["name"]):
+            state = f"本章首次出场：{current_actions[row['name']]}"
+        else:
+            state = "本章首次出场，尚无前章进展。"
+        entry_state.append({"character_id": row["id"], "name": row["name"],
+                            "current_state": state})
 
     theme = chapter_plan.get("theme") or chapter.get("summary", "")
     limitations = []
@@ -110,12 +167,14 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         limitations.append("本章没有分配出场角色，人物状态核对范围为空。")
     if not volume:
         limitations.append("本章未绑定分卷，分卷目标和剧情节点不可用。")
-    if not any(item.get("current_state") for item in entry_state):
-        limitations.append("缺少本章之前的人物正文进展，进入状态无法核实。")
+    if not entry_state:
+        limitations.append("本章没有可核对的出场角色进入状态。")
+    elif actual_state_count == 0:
+        limitations.append("人物进入状态来自章节规划，尚无本章之前的正文进展可核对。")
     if not foreshadow_rows:
         limitations.append("本章没有关联伏笔。")
     if not plan_contract:
-        limitations.append("本章契约尚未生成，当前由主题和场景推导。")
+        limitations.append("本章契约当前由章节规划推导，尚未经过契约师细化。")
 
     volume_data = {
         "id": volume["id"], "volume_number": volume.get("volume_number"),
@@ -133,9 +192,9 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
         "project": {key: project.get(key) for key in
                     ("id", "title", "genre", "setting", "tone", "premise", "protagonist_goal")} if project else None,
         "theme": _short(theme, 300),
-        "previous": _short(plan_contract.get("previous"), 1200),
-        "current": _short(plan_contract.get("current"), 1200),
-        "next": _short(plan_contract.get("next"), 1200),
+        "previous": _short(plan_contract.get("previous") or previous_theme, 1200),
+        "current": _short(plan_contract.get("current") or theme, 1200),
+        "next": _short(plan_contract.get("next") or next_theme, 1200),
         "goal": _short(plan_contract.get("goal") or theme, 1200),
         "must_events": (plan_contract.get("must_events") or _events(theme))[:10],
         "forbidden_events": (plan_contract.get("forbidden_events") or [])[:10],
@@ -163,7 +222,8 @@ def build_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
             "summary": _short(previous.get("summary"), 600),
             "ending": _short(previous.get("content", "")[-800:] if previous else "", 800),
         } if previous else None,
-        "source": "ai_derived_chapter_contract" if plan_contract else "derived_from_chapter_plan",
+        "source": ("planned_contract_prefill" if plan_contract.get("prefilled")
+                   else "ai_derived_chapter_contract") if plan_contract else "derived_from_chapter_plan",
         "confirmed": False,
         "limitations": limitations,
     }

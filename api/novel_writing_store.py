@@ -22,6 +22,7 @@ from db.foreshadow_chapters import foreshadow_chapter
 from api.writing_schemas import CharacterReceipt
 from api.character_profiles import format_profile
 from api.character_progress import replace_progress
+from api.chapter_contract import planned_contract
 
 
 CHARACTER_LABELS = {"protagonist": "主角", "important": "重要配角", "supporting": "配角"}
@@ -311,10 +312,28 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
     chapter = tables["novel_chapter"]
     theme = clean_chapter_summary(getattr(item, "theme", ""))
     chapter_summary = theme or clean_chapter_summary(item.summary)
+    previous_row = connection.execute(select(chapter.c.id, chapter.c.plan, chapter.c.summary).where(
+        chapter.c.project_id == project_id,
+        chapter.c.chapter_number < number).order_by(chapter.c.chapter_number.desc()).limit(1)).mappings().first()
+    next_row = connection.execute(select(chapter.c.plan, chapter.c.summary).where(
+        chapter.c.project_id == project_id,
+        chapter.c.chapter_number > number).order_by(chapter.c.chapter_number.asc()).limit(1)).mappings().first()
+
+    def plan_theme(row):
+        if not row:
+            return ""
+        raw = row.get("plan")
+        if isinstance(raw, (str, bytes, bytearray)) and raw:
+            try:
+                raw = json.loads(raw)
+            except (TypeError, ValueError):
+                raw = {}
+        return str((raw.get("theme") if isinstance(raw, dict) else "") or row.get("summary") or "").strip()
+
     plan_payload = {
         "version": 1,
         "theme": theme,
-        "contract": {},
+        "contract": planned_contract(theme, plan_theme(previous_row), plan_theme(next_row)),
         "cast": [entry.model_dump() for entry in getattr(item, "cast", [])],
         "scenes": [entry.model_dump() for entry in getattr(item, "scenes", [])],
     }
@@ -376,6 +395,20 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
         connection.execute(insert(foreshadow_chapter).values(
             foreshadow_id=fid, chapter_id=chapter_id, sort_order=1))
         linked_ids.add(fid)
+    if previous_row:
+        previous_plan = previous_row.get("plan")
+        if isinstance(previous_plan, (str, bytes, bytearray)) and previous_plan:
+            try:
+                previous_plan = json.loads(previous_plan)
+            except (TypeError, ValueError):
+                previous_plan = {}
+        if isinstance(previous_plan, dict) and isinstance(previous_plan.get("contract"), dict):
+            previous_contract = previous_plan["contract"]
+            if not previous_contract.get("next") and theme:
+                previous_contract["next"] = theme
+                json_columns = legacy_json_columns(connection, chapter.name)
+                connection.execute(update(chapter).where(chapter.c.id == previous_row["id"]).values(
+                    **storage_values({"plan": previous_plan}, json_columns)))
     return entry
 
 

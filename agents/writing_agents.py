@@ -1090,6 +1090,8 @@ DRAFT = WritingRole(
     "小说正文作者",
     "按已保存的章节标题、一句话主题、章节契约、出场角色动作和场景规划写一章中文正文；"
     "chapter.plan.theme 是本章主题，chapter.plan.contract 是必须兑现的前章承接、本章目标和下章钩子，"
+    "chapter.plan.contract.entry_state 是本章开始时各角色已经成立的状态，正文必须从该状态接续，不能让角色凭空知道后文信息；"
+    "chapter.plan.contract.foreshadows 是本章关联伏笔，按状态完成埋设、强化或回收，不得改成无关事件；"
     "chapter.plan.cast 区分实际出场与被提及，chapter.plan.scenes 是场景顺序和短对白参考。"
     "character_constraints 是人物硬约束：年龄、外貌、随身武器是否有鞘、能力边界等不得改写；"
     "chapter.plan.contract.must_not_repeat 列出上一章已经完成的事件，本章不得再次首次发现、首次获得或重复演绎；"
@@ -1108,6 +1110,7 @@ DRAFT_REWRITE = WritingRole(
     "小说正文重写编辑",
     "根据用户 instruction 重写 chapter.content 中的原正文，返回完整的新正文，贴近 target_characters 指定篇幅。"
     "保留未要求改动的关键情节、人物身份、叙事视角和伏笔，结合章节标题、一句话主题、章节契约、场景规划、大纲、前章结尾和角色资料。"
+    "chapter.plan.contract.entry_state 是本章开始时各角色已经成立的状态，chapter.plan.contract.foreshadows 是本章关联伏笔；重写时不得破坏这些约束。"
     "遵守世界规则与 volume_characters 中的本卷戏份，改善节奏、对话和描写；不要脱离原稿另写故事。"
     "character_constraints 是人物硬约束，年龄、外貌、随身武器与能力边界不得改写；"
     "chapter.plan.contract.must_not_repeat 列出上一章已完成事件，不得重复首次发现或首次获得。"

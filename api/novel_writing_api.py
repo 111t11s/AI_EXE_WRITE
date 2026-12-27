@@ -1155,9 +1155,50 @@ async def generate_chapter_contract(chapter_id: int, project_id: int, payload, e
         raise HTTPException(502, "章节契约智能体未返回合法契约")
     if _VISIBLE_ID_RE.search(artifact.model_dump_json()):
         raise HTTPException(502, "章节契约文本中不能出现角色/伏笔/章节等内部 ID")
+    contract = artifact.model_dump()
+    derived = await run_in_threadpool(build_chapter_contract, engine, project_id, chapter_id)
+    for key in ("previous", "current", "next", "goal", "must_events", "forbidden_events",
+                "reader_learns", "exit_state", "must_not_repeat", "emotion_target"):
+        if not contract.get(key) and derived.get(key):
+            contract[key] = derived[key]
+    contract["entry_state"] = derived.get("entry_state") or contract.get("entry_state") or []
+    contract["foreshadows"] = derived.get("foreshadows") or contract.get("foreshadows") or []
     await run_in_threadpool(merge_chapter_plan, engine, chapter_id,
-                            contract=artifact.model_dump())
+                            contract=contract)
     return artifact
+
+
+def prefill_chapter_contract(engine, project_id: int, chapter_id: int) -> dict:
+    """把章节规划/相邻章节可推导的契约字段立即写入 plan，正文生成失败时也能约束。"""
+    plan = load_chapter_plan(engine, chapter_id)
+    if not plan.get("theme"):
+        return {}
+    contract = plan.get("contract") if isinstance(plan.get("contract"), dict) else {}
+    derived = build_chapter_contract(engine, project_id, chapter_id)
+    changed = False
+    for key in ("previous", "current", "next", "goal", "must_events", "forbidden_events",
+                "reader_learns", "exit_state", "must_not_repeat", "emotion_target",
+                "entry_state", "foreshadows"):
+        if not contract.get(key) and derived.get(key):
+            contract[key] = derived[key]
+            changed = True
+    if not contract.get("prefilled"):
+        contract["prefilled"] = True
+        changed = True
+    if changed:
+        merge_chapter_plan(engine, chapter_id, contract=contract)
+    return contract
+
+
+def prefill_volume_contracts(engine, project_id: int, volume_id: int) -> None:
+    """章节规划开始时先回填本卷已有章节，兼容旧计划/中断续写。"""
+    chapter = tables["novel_chapter"]
+    with engine.connect() as connection:
+        ids = [row[0] for row in connection.execute(
+            select(chapter.c.id).where(chapter.c.project_id == project_id,
+                                       chapter.c.volume_id == volume_id)).all()]
+    for chapter_id in ids:
+        prefill_chapter_contract(engine, project_id, chapter_id)
 
 
 async def refresh_chapter_contract_for_draft(chapter_id, project_id, payload, engine):
@@ -1165,6 +1206,7 @@ async def refresh_chapter_contract_for_draft(chapter_id, project_id, payload, en
     plan = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     if not plan.get("theme"):
         return None
+    await run_in_threadpool(prefill_chapter_contract, engine, project_id, chapter_id)
     try:
         return await generate_chapter_contract(chapter_id, project_id, payload, engine)
     except Exception as exc:
@@ -1192,6 +1234,8 @@ async def write_chapter_plan(volume_id: RowId, payload: ChapterPlanRequest, user
     if payload.start_chapter > 2**32 - 80:
         raise HTTPException(422, "章节规划起始章号超出允许范围")
     project_id = await run_in_threadpool(task_project, engine, "novel_outline_volume", volume_id, user.id)
+    if hasattr(engine, "connect"):
+        await run_in_threadpool(prefill_volume_contracts, engine, project_id, volume_id)
     try:
         next_number = await run_in_threadpool(next_free_chapter_number, engine, project_id)
     except Exception:
@@ -1404,6 +1448,10 @@ async def write_draft(chapter_id: RowId, payload: DraftRequest, user: CurrentAcc
     if int(context["chapter"].get("chapter_number") or 0) > 1:
         await refresh_chapter_contract_for_draft(
             chapter_id, context["chapter"]["project_id"], payload, engine)
+        context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
+    else:
+        await run_in_threadpool(prefill_chapter_contract, engine,
+                                context["chapter"]["project_id"], chapter_id)
         context["chapter"]["plan"] = await run_in_threadpool(load_chapter_plan, engine, chapter_id)
     context = await attach_chapter_characters(engine, chapter_id, context)
     context = await attach_project_facts(engine, context)
