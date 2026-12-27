@@ -11,7 +11,7 @@ from threading import get_ident
 
 from fastapi import APIRouter, HTTPException, Query, Response
 from fastapi.encoders import jsonable_encoder
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from starlette.responses import StreamingResponse
 
 from agents.llm_streaming import GENERATION_EVENTS
@@ -440,9 +440,20 @@ class JobStore:
                 job.publish("error", job.error)
                 raise
             except Exception as exc:
+                if isinstance(exc, HTTPException):
+                    message = exc.detail
+                    status = exc.status_code
+                elif isinstance(exc, ValidationError):
+                    details = "；".join(
+                        f"{'.'.join(str(part) for part in error.get('loc', ()))} {error.get('msg', '')}".strip()
+                        for error in exc.errors()[:3])
+                    message = f"模型输出字段校验未通过：{details[:400]}。请重试或调整需求。"
+                    status = 500
+                else:
+                    message = "生成过程异常，请核对保存结果后重试。"
+                    status = 500
                 job.status = "failed"
-                job.error = {"message": exc.detail if isinstance(exc, HTTPException) else "生成过程异常，请核对保存结果后重试。",
-                             "status": exc.status_code if isinstance(exc, HTTPException) else 500}
+                job.error = {"message": message, "status": status}
                 job.message = (job.error["message"] or "")[:500]
                 job.publish("error", job.error)
                 logger.warning("后台生成未完成：任务=%s，异常类型=%s", job.id, type(exc).__name__)

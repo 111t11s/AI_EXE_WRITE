@@ -898,6 +898,7 @@ CREATION_ALLOCATION = WritingRole(
     "character_arcs（只能使用 context.characters 中已有角色，写清阶段、变化与代价）、"
     "faction_goals（只能使用 context.factions 中已有势力，写清推进目标、阻碍与结果）、must_events。"
     "context 中每一个定稿势力和每一个定稿角色都必须至少进入一卷，不能遗漏，也不能新增未定稿实体；角色弧线与势力目标要跨卷推进，不能每卷重复同一状态；前卷结尾必须给后卷留下具体压力。"
+    "每卷 character_arcs 最多 30 项、faction_goals 最多 12 项；角色和势力较多时请分散到不同卷，不要把全部实体堆在最后一卷。"
     "不要新增角色、势力或世界观规则；word_budget/target_word_min/target_word_max/chapter_min/chapter_max/"
     "chapter_target 保持 0，由服务端按总字数与比例回填。输出 CreationAllocation JSON。",
     CreationAllocation, (),

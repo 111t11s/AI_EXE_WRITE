@@ -379,6 +379,21 @@ def allocation_artifact():
     ])
 
 
+def test_allocation_volume_accepts_many_arcs_and_goals():
+    volume = CreationVolumePlan(
+        volume_number=3, title="第三卷", goal="收束灵脉旧案", main_conflict="多方争夺",
+        climax="灵脉井公开暴走", ending_hook="旧约重启", pacing="多线收束",
+        character_arcs=[CreationCharacterArc(character=f"角色{index}", stage="前中期",
+                                             change="完成各自选择", cost="付出代价")
+                        for index in range(30)],
+        faction_goals=[CreationFactionGoal(faction=f"势力{index}", goal="争夺灵脉井",
+                                           obstruction="旧约限制", result="暂时控制")
+                       for index in range(12)],
+        must_events=["灵脉井异动"])
+    assert len(volume.character_arcs) == 30
+    assert len(volume.faction_goals) == 12
+
+
 def prepare_locked_plan(novel, monkeypatch):
     plan = novel["client"].get(
         f"/api/v1/creation-plans/projects/{novel['project']}",

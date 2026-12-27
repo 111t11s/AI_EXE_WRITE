@@ -1684,8 +1684,10 @@ class CreationVolumePlan(Generated):
     climax: str = Field(min_length=2, max_length=800)
     ending_hook: str = Field(min_length=2, max_length=600)
     pacing: str = Field(default="", max_length=600)
-    character_arcs: list[CreationCharacterArc] = Field(min_length=1, max_length=6)
-    faction_goals: list[CreationFactionGoal] = Field(min_length=1, max_length=6)
+    # 定稿角色/势力较多时，模型可能把多头角色/势力集中到同一卷；
+    # 这里保留上限但不因超过 6 个而让整次剧情分配失败。
+    character_arcs: list[CreationCharacterArc] = Field(min_length=1, max_length=30)
+    faction_goals: list[CreationFactionGoal] = Field(min_length=1, max_length=12)
     must_events: list[Annotated[str, Field(min_length=2, max_length=300)]] = Field(default_factory=list, max_length=6)
     stages: list[CreationVolumeStage] = Field(default_factory=list, max_length=4)
     # 由服务端按总字数/比例回填，模型输出 0 即可。
