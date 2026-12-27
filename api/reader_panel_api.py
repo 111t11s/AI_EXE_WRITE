@@ -16,6 +16,7 @@ from agents.llm_streaming import emit_generation_event
 from api import generation_jobs
 from api.account_api import CurrentAccount
 from api.batch_jobs import run_child
+from api.database import transaction
 from api.novel_crud_api import Database
 from api.novel_writing_api import (all_context_rows, attach_project_facts, chapter_context,
                                    generate, load_context)
@@ -291,7 +292,7 @@ async def start_reader_panel(project_id: int, payload: ReaderPanelRequest,
 @router.get("/projects/{project_id}/reader-panel", response_model=ReaderPanelLatest,
             summary="读取最近一次读者评审团报告")
 async def latest_reader_panel(project_id: int, user: CurrentAccount, engine: Database):
-    await run_in_threadpool(require_readable, engine, "novel_project", project_id, user)
+    await run_in_threadpool(_require_project_readable, engine, project_id, user)
     latest = await run_in_threadpool(job_db.latest_result, engine, project_id, "reader_panel")
     if not latest or not isinstance(latest.get("result"), dict):
         return {"checked_at": None, "report": None}
@@ -299,3 +300,8 @@ async def latest_reader_panel(project_id: int, user: CurrentAccount, engine: Dat
         "checked_at": str(latest.get("checked_at") or ""),
         "report": latest["result"],
     }
+
+
+def _require_project_readable(engine, project_id, user):
+    with transaction(engine) as connection:
+        require_readable(connection, "novel_project", project_id, user)
