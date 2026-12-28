@@ -820,6 +820,7 @@ Claude/Grok 模型注册与账号主模型弹窗：
 
 创建小说势力名从固定常用名池获取（版本串 `plot-granularity-20261228`）：
 - 新增 `agents/faction_structures.py` 的 `COMMON_FACTION_NAMES` 与 `common_faction_names()`：按玄幻/仙侠/武侠/历史/西幻/都市异能/娱乐圈/悬疑/灵异/盗墓/末世/科幻/游戏/军事/竞技/校园/言情/二次元/种田/都市现实/洪荒等题材提供固定常用势力名列表，未匹配题材回退通用列表。
+- 再从当前势力模板库已收录的热门网络小说补充 `WEBNOVEL_FACTION_NAMES`：含斗破苍穹、斗罗大陆、遮天、完美世界、武动乾坤、大主宰、凡人修仙传、剑来、大奉打更人、雪中悍刀行、庆余年、诡秘之主、全职高手、盗墓笔记、三体、道诡异仙、牧神记、赤心巡天等来源的读者熟悉组织名；每题材由 8 个扩为 16 个（8 个基础常用名 + 8 个热门小说补充名），共 22 组、352 条记录、276 个不重复名称。
 - 新建小说关键势力构造 `faction-roster` 的上下文注入 `common_faction_names`；无论是否选择势力模板，生成结果的 `name` 都必须来自该列表，模板只提供功能与结构，不能自创名称或沿用模板名；模型返回名单外名称时校验失败并自动重试一次。
 - 创作工作台势力候选/草稿、世界构建蓝图提示词同步要求从常用名池取势力名；章节实体发现仍不自动新增势力。
 - 测试：`tests/test_new_novel_split.py`、`tests/test_new_novel_flow.py`、`tests/test_worldbuilding_generation.py`、`tests/test_creation_plans.py`。

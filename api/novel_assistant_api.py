@@ -248,6 +248,7 @@ STAGE_LABELS = {"world": "世界观与大纲构造", "faction": "关键势力构
 
 
 def _stage_context(request: NovelWorkRequest, label: str) -> dict:
+    avoid_names = template_avoid_names(request)
     return {
         "stage": label,
         "title": request.title,
@@ -264,7 +265,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "requirements": request.requirements,
         "adaptation_mode": request.adaptation_mode,
         "faction_structure_guide": faction_structure_guide(request.genre),
-        "common_faction_names": common_faction_names(request.genre),
+        "common_faction_names": common_faction_names(request.genre, avoid=avoid_names),
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
         "auxiliary_world_templates": request.auxiliary_world_templates,
@@ -280,7 +281,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "start": request.start,
         "end": request.end,
         "messages": [message.model_dump() for message in getattr(request, "messages", [])],
-        "avoid_template_names": template_avoid_names(request),
+        "avoid_template_names": avoid_names,
         "same_source_groups": template_source_groups(request),
     }
 
