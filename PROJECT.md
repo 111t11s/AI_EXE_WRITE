@@ -279,7 +279,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | `POST /novel-assistant/plot-skeleton/rework` | 只重写指定阶段，其余阶段保持不变 |
 | `POST /novel-assistant/cast-plan` | AI 根据融合骨架、模板库候选分析需要的势力/角色模板，输出顶层选中的模板与每个节点需要的势力/角色数量及预期模板；校验模板名、节点覆盖、数量一致与主角候选 |
 | `POST /novel-assistant/lifecycle-plan` | 根据骨架、势力清单和角色清单生成生命周期规划；每个势力/角色只能归入前期/前中期/中后期/贯穿全文，名称必须与输入一一对应 |
-| `POST /novel-assistant/faction-roster` / `faction-audit` | 基于主世界观、骨架上下文与势力模板生成关键势力并做体系检查；关键势力含 `structure` 树形组织架构，题材参考由 `agents/faction_structures.py` 注入；关键势力名默认从该题材固定常用名池 `COMMON_FACTION_NAMES` + 热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 选取（每题材 16 个），模板只提供功能/结构，不得用模型自创名或模板原名 |
+| `POST /novel-assistant/faction-roster` / `faction-audit` | 基于主世界观、骨架上下文与势力模板生成关键势力并做体系检查；关键势力含 `structure` 树形组织架构，题材参考由 `agents/faction_structures.py` 注入；关键势力名默认从该题材固定常用名池 `COMMON_FACTION_NAMES` + 热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 选取（除历史外每题材 16 个；历史分组暂清空并回退通用池），模板只提供功能/结构，不得用模型自创名或模板原名 |
 | `POST /novel-assistant/character-roster` | `roster_mode=characters_only` 时基于骨架、关键势力和角色模板生成角色；至少 1 个 `lead_candidate=true` 角色模板 |
 | `POST /novel-assistant/outline-flow` / `outline-audit` | 旧客户端保留的大纲生成与结构原创性审查接口 |
 | `POST /novel-assistant/drafts` / `GET/PUT/DELETE /novel-assistant/drafts/{id}` | 创建/读取/更新/删除新建小说草稿 |
@@ -480,7 +480,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 **单章结束（正文生成后的即时阶段）**
 
 - 初稿（含批量逐章）、重写、润色、续写保存成功后，先运行 `CHAPTER_SELF_CHECK`，再运行 `discover_chapter_entities()`。
-- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色写入 `app_entity_review` 并自动写入档案；不再自动新增势力，也不处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。势力名单在开书/关键势力构造阶段一次确定，初始名称从 `agents/faction_structures.py` 的题材常用名池 `COMMON_FACTION_NAMES` 与热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 中选取（每题材 16 个），后续正文、卷纲、生命周期规划和实体发现只能引用已有势力；正文中的官署、商铺、作坊、临时机构、部门只作为场景或杂记，不进入势力树。手工新增/维护势力仍通过势力档案接口进行。
+- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色写入 `app_entity_review` 并自动写入档案；不再自动新增势力，也不处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。势力名单在开书/关键势力构造阶段一次确定，初始名称从 `agents/faction_structures.py` 的题材常用名池 `COMMON_FACTION_NAMES` 与热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 中选取（除历史外每题材 16 个；历史分组暂清空，读取时回退通用池），后续正文、卷纲、生命周期规划和实体发现只能引用已有势力；正文中的官署、商铺、作坊、临时机构、部门只作为场景或杂记，不进入势力树。手工新增/维护势力仍通过势力档案接口进行。
 - 这两个步骤都不发起大纲完整核对；失败只记 warning/日志，不影响正文。
 
 **大纲完整核对的自动触发**

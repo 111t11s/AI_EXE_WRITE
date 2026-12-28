@@ -36,7 +36,7 @@ def roster_payload():
 
 def test_common_faction_names_are_fixed_by_genre():
     assert common_faction_names("东方玄幻", 4) == ["青云宗", "天剑门", "万剑阁", "丹霞谷"]
-    assert "锦衣卫" in common_faction_names("历史权谋", 8)
+    assert common_faction_names("历史权谋", 2) == ["青云宗", "天机阁"]
     assert common_faction_names("未知题材", 2) == ["青云宗", "天机阁"]
 
 
