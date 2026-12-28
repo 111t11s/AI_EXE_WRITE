@@ -13,6 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from db.models import WorldTemplate
 
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
+from agents.faction_structures import faction_structure_guide
 from api.database import Database, transaction
 from api.generation_stream import generation_response
 from api.character_protagonist import normalize_single_protagonist
@@ -262,6 +263,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "outline_notes": request.outline_notes,
         "requirements": request.requirements,
         "adaptation_mode": request.adaptation_mode,
+        "faction_structure_guide": faction_structure_guide(request.genre),
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
         "auxiliary_world_templates": request.auxiliary_world_templates,

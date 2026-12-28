@@ -337,6 +337,8 @@ FACTION_TEMPLATE_CHAT = WritingRole(
     "（可多个；没有则返回空数组；只写有把握的公开设定）。faction_type 只能是"
     "「宗门、家族、王朝、组织、商盟、军队、其他」。"
     + FACTION_ALIGNMENT_GUIDE +
+    "structure 必须写成 2—3 层树形文本，使用 ├─/└─，节点写“机构/岗位（负责什么、管谁、怎么处理）”，"
+    "至少覆盖决策、执行、规则、资源、外联或暗线中的三类；不能只写组织名称列表。"
     "势力必须有可执行的目标、资源、组织结构和外部冲突；analysis 写 3—5 句结构分析。"
     "只写有把握的公开设定或用户已确认的信息，不编造原文；信息不足时保留已有字段并追问关键问题。"
     "输出 FactionTemplateChatReply。",
@@ -589,9 +591,12 @@ CREATION_FACTIONS = WritingRole(
     "如果 context.creation_plan.stage_constructs 存在，势力必须落实其中 world/character 构造已确认的势力生态与冲突，"
     "不要引入与已确认设定矛盾的阵营。"
     "每个势力写：alignment（势力立场）、behavior（行事方式，可留空）、当前目标（具体、可被剧情推进）、"
+    "structure（用 2—3 层树形文本写决策层、核心机构、执行岗位及职能，├─/└─ 缩进；至少覆盖决策、执行、规则、资源、外联或暗线中的三类；"
+    "每个节点写“机构/岗位（负责什么、管谁、怎么处理）”，8—25 行，不能只写组织名称列表）、"
     "history（按时间顺序写 3—5 个关键节点，说明每次改变了什么）、"
     "resources、internal_conflicts、current_pressure、与其他势力的 relations、2—3 个可直接使用的剧情钩子。"
     + NAME_QUALITY_GUIDE + FACTION_ALIGNMENT_GUIDE +
+    "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
     "各势力的立场要有差异，不要全部写成中立或同一立场。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
     "输出 CreationFactionDraftList JSON。",
@@ -704,9 +709,13 @@ CREATION_FACTION_ROSTER = WritingRole(
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/功法/物品改用新的原创名称并改写具体设定；"
     "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词。"
+    "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
     + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
+    "还必须写 structure：用 2—3 层树形文本写决策层、核心机构、执行岗位及职能，├─/└─ 缩进；"
+    "至少覆盖决策、执行、规则、资源、外联或暗线中的三类；每个节点写“机构/岗位（负责什么、管谁、怎么处理）”，"
+    "8—25 行，不能只写组织名称列表，也不能写成大段散文。"
     "power_rank 是势力在本书同一尺度下的相对力量梯队（如顶级/一流/二流/三流或更贴合题材的等级标签），"
     "所有势力必须使用同一套可比较的尺度；base_power 写基础力量来源与规模（人数、军队、常规战力、地盘、资源、财富、情报等），"
     "必须与 power_rank 相称，不能出现地位高但基础力量明显不匹配且无解释的情况。"
@@ -867,6 +876,7 @@ CREATION_FACTION_REWRITE = WritingRole(
     "创作工作台·势力重写",
     "按 context.request.instruction 重写 context.entity.draft 这一份势力草稿；保持 name 不变，"
     "目标、历史、资源、矛盾、关系、钩子与 alignment/behavior 可以联动修改，但不要写成角色或剧情大纲。"
+    "structure 必须保留树形组织架构：用 ├─/└─ 写 2—3 层，节点写清机构/岗位与职能；如果原稿没有 structure，就按当前势力设定补全。"
     + FACTION_ALIGNMENT_GUIDE +
     "输出 CreationFactionDraft JSON。",
     CreationFactionDraft, (),
@@ -884,7 +894,8 @@ CREATION_ENTITY_DISCUSS = WritingRole(
     "创作工作台·实体讨论",
     "围绕 context.entity 这一份势力或角色草稿与用户讨论；结合 context.world_seed、context.factions "
     "和 context.messages 回答用户的问题。只有用户要求修改，或讨论中发现了必须修正的矛盾时，才在 draft 中返回"
-    "修改后的完整草稿（保持 name 不变；势力写目标/历史/资源/矛盾/关系/钩子/alignment/behavior，角色写动机/冲突/弧线/秘密/关系/"
+    "修改后的完整草稿（保持 name 不变；势力写目标/历史/资源/矛盾/关系/钩子/alignment/behavior/structure（树形组织架构与职能），"
+    "角色写动机/冲突/弧线/秘密/关系/"
     "800—1500 字自传），不要只返回改动片段；不需要修改时 draft 返回 null。"
     "reply 用中文直接回应用户，questions 最多 3 个真正需要用户决定的问题；不要写全书大纲或章节安排。"
     "输出 CreationDiscussionReply JSON。",

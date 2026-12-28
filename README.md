@@ -793,3 +793,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 章节规划保存时立即写入最小契约：前章承接、本章主题（一句话大纲）、下章钩子、目标和预填标记；同卷下一章保存时回填上一章的“下章钩子”。
 - “人物进入状态”在缺少正文进展时从上一章规划的出场动作或当前章规划推断；契约师后续生成失败也不会丢失这些预填值。
 - 正文生成提示词明确要求从 `entry_state` 接续、按 `foreshadows` 处理本章伏笔；正文生成前会把预填契约写入当前章节计划。
+
+势力构建接入树形组织架构（版本串 `faction-structure-tree-20261228`）：
+- 新建小说关键势力、创作工作台势力草稿/候选/重写、势力模板对话都新增/强化 `structure` 字段：用 2—3 层 `├─/└─` 树形文本写决策层、核心机构、执行岗位与职能。
+- 新增 `agents/faction_structures.py`：按题材（玄幻/仙侠/武侠/历史/西幻/都市异能/都市现实/娱乐圈/悬疑/灵异/盗墓/末世/科幻/游戏/军事/校园/言情/竞技/二次元/种田/洪荒）提供势力架构参考并注入生成上下文；只借层级与部门功能，名称原创。
+- 新建小说关键势力卡片详情、创作工作台势力详情、势力模板详情统一用等宽 `pre` 展示组织树；编辑表单可修改 `structure`；旧数据没有该字段时正常显示。
+- 验证：`pytest tests/test_faction_structures.py tests/test_creation_plans.py tests/test_new_novel_split.py tests/test_faction_alignment.py tests/test_faction_templates.py tests/test_template_links.py -q` 70 passed。

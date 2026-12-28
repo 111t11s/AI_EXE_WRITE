@@ -10,6 +10,7 @@ from sqlalchemy import func, insert, select, update
 from starlette.concurrency import run_in_threadpool
 
 from agents import writing_agents as agents
+from agents.faction_structures import faction_structure_guide
 from agents.llm_streaming import THINKING_MODE, emit_generation_event
 from api import batch_jobs, generation_jobs
 from api.account_api import CurrentAccount
@@ -556,6 +557,7 @@ async def faction_candidates(plan_id: int, payload: WritingInput, user: CurrentA
     seed = _require_seed(plan)
     project = await run_in_threadpool(_project, engine, plan["project_id"], user.id)
     context = {"project": project, "world_seed": seed, "creation_plan": plan,
+               "faction_structure_guide": faction_structure_guide(project.get("genre")),
                **await _template_context(engine, user.id, plan)}
     artifact = await _generate(agents.CREATION_FACTIONS, context, payload)
     return {"candidates": [item.model_dump(mode="json") for item in artifact.factions]}
@@ -585,6 +587,7 @@ async def start_factions(plan_id: int, payload: WritingInput, user: CurrentAccou
 
     async def operation():
         context = {"project": project, "world_seed": seed, "creation_plan": plan,
+                   "faction_structure_guide": faction_structure_guide(project.get("genre")),
                **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在根据世界观种子设计势力与历史…")
         artifact = await _generate(agents.CREATION_FACTIONS, context, payload)
@@ -684,6 +687,7 @@ async def start_entity_rewrite(plan_id: int, entity_id: int, payload: WritingInp
 
     async def operation():
         context = {"project": project, "world_seed": seed, "entity": entity,
+                   "faction_structure_guide": faction_structure_guide(project.get("genre")),
                    "creation_plan": plan, **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message=f"正在重写{entity['name']}…")
         artifact = await _generate(role, context, payload)
@@ -782,6 +786,7 @@ async def start_entity_discussion(plan_id: int, entity_id: int, payload: Creatio
             creation_db.list_messages, engine, user.id, entity_id)
         context = {"project": project, "world_seed": seed, "factions": factions,
                    "entity": entity, "messages": history, "creation_plan": plan,
+                   "faction_structure_guide": faction_structure_guide(project.get("genre")),
                    **await _template_context(engine, user.id, plan)}
         emit_generation_event("status", message="正在结合草稿与讨论记录回答…")
         artifact = await _generate(agents.CREATION_ENTITY_DISCUSS, context, payload)

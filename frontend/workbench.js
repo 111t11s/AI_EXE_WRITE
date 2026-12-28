@@ -145,6 +145,14 @@ const muted = (text) => element('p', {class: 'muted'}, text);
 const rule = () => element('hr', {class: 'rule'});
 const actions = (...items) => element('div', {class: 'actions'}, ...items);
 const stack = (...items) => element('div', {class: 'stack'}, ...items);
+
+function factionStructureTree(structure) {
+  const text = String(structure || '').trim();
+  if (!text) return null;
+  return element('div', {class: 'faction-structure-block'},
+    element('h4', {}, '组织架构'),
+    element('pre', {class: 'faction-structure-tree'}, text));
+}
 const key = (name) => (sequence[name] = (sequence[name] ?? 0) + 1);
 const current = (name, token) => sequence[name] === token;
 
@@ -6236,7 +6244,8 @@ function factionTemplateDetail(item) {
     templateDetailSection('理念与规矩', item.doctrine),
     templateDetailSection('资源', item.resources),
     templateDetailSection('地盘', item.territory),
-    templateDetailSection('组织结构', item.structure),
+    templateDetailSection('组织结构', item.structure
+      ? element('pre', {class: 'faction-structure-tree'}, item.structure) : null),
     templateDetailSection('历史', item.history),
     templateDetailSection('盟友', item.allies),
     templateDetailSection('敌人', item.enemies),
@@ -7230,6 +7239,8 @@ function creationEntityFields(entity) {
       {name: 'behavior', label: '行事方式（可选）', type: 'select', value: draft.behavior || '',
         choices: factionChoiceOptions(factionBehaviors)},
       {name: 'goal', label: '当前目标', type: 'textarea', rows: 2, value: draft.goal || ''},
+      {name: 'structure', label: '组织架构（树形文本，├─/└─ 缩进）', type: 'textarea', rows: 8,
+        maxlength: 3000, value: draft.structure || ''},
       {name: 'history', label: '部分历史（按时间顺序）', type: 'textarea', rows: 4, value: draft.history || ''},
       {name: 'resources', label: '资源', type: 'textarea', rows: 2, value: draft.resources || ''},
       {name: 'internal_conflicts', label: '内部矛盾', type: 'textarea', rows: 2, value: draft.internal_conflicts || ''},
@@ -7564,13 +7575,17 @@ function creationEntityPanel(kind) {
 function creationEntityDetailContent(entity, kind) {
   const draft = entity.draft || {};
   const section = (label, value) => value
-    ? element('div', {}, element('h4', {}, label), prose(String(value)))
+    ? element('div', {}, element('h4', {}, label),
+      label === '组织架构'
+        ? element('pre', {class: 'faction-structure-tree'}, String(value))
+        : prose(String(value)))
     : null;
   const relationText = (draft.relations || []).map(item =>
     `${item.target || ''}（${item.relation || ''}）：${item.summary || ''}`).join('；');
   const fields = kind === 'faction'
     ? [
         ['立场', draft.alignment], ['行事方式', draft.behavior], ['目标', draft.goal],
+        ['组织架构', draft.structure],
         ['历史', draft.history], ['资源', draft.resources],
         ['内部冲突', draft.internal_conflicts], ['当前压力', draft.current_pressure],
         ['关系', relationText], ['钩子', (draft.hooks || []).join('；')],
@@ -13656,6 +13671,8 @@ function editNewNovelFaction(faction) {
         value: faction.special_power || ''},
       {name: 'special_limit', label: '特殊力量的代价 / 限制（没有填“无”）', type: 'textarea', rows: 2, maxlength: 800,
         value: faction.special_limit || ''},
+      {name: 'structure', label: '组织架构（树形文本，├─/└─ 缩进）', type: 'textarea', rows: 8,
+        maxlength: 3000, value: faction.structure || ''},
       {name: 'goal', label: '当前目标', type: 'textarea', rows: 2, maxlength: 500, value: faction.goal || ''},
       {name: 'resources', label: '资源', type: 'textarea', rows: 2, maxlength: 500, value: faction.resources || ''},
       {name: 'conflict', label: '核心冲突', type: 'textarea', rows: 2, maxlength: 500, value: faction.conflict || ''},
@@ -13710,7 +13727,7 @@ function newNovelRosterFactionCard(faction, interactive = true, collapsible = tr
         element('strong', {}, faction.name || '未命名势力'),
         faction.template_source ? element('span', {class: 'pill'}, `模板：${faction.template_source}`) : null),
       topActions.length ? actions(...topActions) : null),
-    collapsible ? null : detailLines);
+    collapsible ? null : [ ...detailLines, factionStructureTree(faction.structure) ]);
 }
 
 const NEW_NOVEL_AUDIT_LABELS = {basic_power: '基础力量', special_power: '特殊力量',

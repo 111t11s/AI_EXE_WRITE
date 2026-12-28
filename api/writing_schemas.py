@@ -1313,6 +1313,7 @@ class CreationFactionDraft(Generated):
     alignment: FactionAlignment = ""
     behavior: FactionBehavior = ""
     goal: str = Field(min_length=2, max_length=600)
+    structure: str = Field(default="", max_length=3000)
     history: str = Field(min_length=30, max_length=2000)
     resources: str = Field(default="", max_length=800)
     internal_conflicts: str = Field(default="", max_length=600)
@@ -1424,6 +1425,7 @@ class CreationRosterFaction(Generated):
     special_power: str = Field(default="", max_length=800)
     special_limit: str = Field(default="", max_length=800)
     goal: str = Field(default="", max_length=500)
+    structure: str = Field(default="", max_length=3000)
     resources: str = Field(default="", max_length=500)
     conflict: str = Field(default="", max_length=500)
     relation: str = Field(default="", max_length=500)
@@ -1917,7 +1919,7 @@ class FactionTemplateDraft(Generated):
     doctrine: str = Field(default="", max_length=800)
     resources: str = Field(default="", max_length=800)
     territory: str = Field(default="", max_length=800)
-    structure: str = Field(default="", max_length=1000)
+    structure: str = Field(default="", max_length=3000)
     history: str = Field(default="", max_length=1200)
     allies: str = Field(default="", max_length=600)
     enemies: str = Field(default="", max_length=600)

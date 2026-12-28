@@ -1769,3 +1769,7 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
 /* 状态条固定浮层：不挤占项目页一屏内容 */
 .workspace > #activity{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);z-index:21;margin:0;max-width:min(560px,calc(100vw - 32px));box-shadow:0 8px 24px #25302826}
 .dialog.stage-detail-dialog.new-novel-content-dialog{width:min(960px,calc(100% - 32px));}
+.faction-structure-block{margin-top:10px}
+.faction-structure-block h4{margin:0 0 5px;font-size:.75rem;color:var(--green)}
+.faction-structure-tree{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fbf7ee;color:#3b352c;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:.68rem;line-height:1.55;white-space:pre;overflow:auto;max-height:280px;scrollbar-width:none}
+.faction-structure-tree::-webkit-scrollbar{display:none}
