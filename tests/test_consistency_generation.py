@@ -221,7 +221,7 @@ def test_chapter_discovery_updates_archive_without_touching_misc(selection, monk
         misc_titles = {row[0] for row in connection.execute(text(
             "SELECT title FROM novel_misc_note WHERE project_id=:project"), {"project": data["project"]})}
     assert "舟客" in character_names
-    assert "新渡口势力" in faction_names
+    assert "新渡口势力" not in faction_names
     assert "渡口旧票" not in misc_titles
 
 

@@ -446,7 +446,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - **提示词顺序**：角色任务 → 输出格式（正文纯文本；其余严格 JSON）→ 网文基础技能（按初稿/重写/续写/润色取文件）→ `prose-writing` 技能（重写/润色/字数修复追加 `revision.md`）→ 黄金三章技能（仅全书第 1–3 章）→ 资料 JSON → 文风基准 → **语态锚**（初稿用上一章结尾最后 800 字，续写用本章末尾 800 字，放在 prompt 最后）。初稿角色还内置去 AI 腔规则。
 - **模型与工具**：请求可选模型 ID 和 `thinking`；正文智能体可经 MCP 工具读取章节/分卷/剧情节点，最多 3 轮；正文允许旧版 `{"content": ...}` JSON 兼容解析。
 - **篇幅控制**：分卷有预算时按 `target_word_min/max ÷ 分卷章节数` 折算 `word_range`；没有分卷预算时用 `target_characters` 生成 ±10% 的区间。DRAFT 只接收 `word_range`，必须落在区间内，生成后最多 2 次 `DRAFT_LENGTH_FIX`。
-- **落库后闭环**：`save_draft()` 先校验章节计划未变；`CHAPTER_SUMMARY` 生成 300–500 字事后摘要、登记最多 8 条硬事实、对照已登记事实写 `fact_conflicts`；`CHAPTER_SELF_CHECK` 读取完整正文及事实、前章、卷资料，再查设定/人物/前文冲突，将重要事件写入杂记并把差异保存到 `check_state.self_check`；单章级再运行 `discover_chapter_entities()`，只读本章验证新角色/势力证据并自动写入档案（杂记仍由自校验负责）；第 1 章在存在文风基准时回填校准段落；完整一致性核对通过 `schedule_auto_consistency()` 在批次/阈值/增量策略下另行发起（§9.0）。摘要/自校验/实体发现失败只加提示或日志，不丢正文；自动一致性任务失败只影响该任务。
+- **落库后闭环**：`save_draft()` 先校验章节计划未变；`CHAPTER_SUMMARY` 生成 300–500 字事后摘要、登记最多 8 条硬事实、对照已登记事实写 `fact_conflicts`；`CHAPTER_SELF_CHECK` 读取完整正文及事实、前章、卷资料，再查设定/人物/前文冲突，将重要事件写入杂记并把差异保存到 `check_state.self_check`；单章级再运行 `discover_chapter_entities()`，只读本章验证新角色证据并自动写入档案；势力名单在开书阶段固定，实体发现不再自动新增势力（杂记仍由自校验负责）；第 1 章在存在文风基准时回填校准段落；完整一致性核对通过 `schedule_auto_consistency()` 在批次/阈值/增量策略下另行发起（§9.0）。摘要/自校验/实体发现失败只加提示或日志，不丢正文；自动一致性任务失败只影响该任务。
 - **后续独立任务**：人物进展（批量时每章正文保存后自动分析，单章需另启动）、审读、去 AI 味、全书体检、体检修复、一致性修复均独立于初稿保存；完整一致性自动任务在批量结束或单章变更累计达到阈值后发起，并优先做增量重查，但不阻塞正文任务；重写/润色/续写用 `target_characters` 控制篇幅，健康修复/去 AI 味/一致性修复以保留原情节与篇幅为原则。
 
 ### 8.5 读者评审团
@@ -480,7 +480,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 **单章结束（正文生成后的即时阶段）**
 
 - 初稿（含批量逐章）、重写、润色、续写保存成功后，先运行 `CHAPTER_SELF_CHECK`，再运行 `discover_chapter_entities()`。
-- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色/势力写入 `app_entity_review` 并自动写入可落库的档案；不再处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。
+- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色写入 `app_entity_review` 并自动写入档案；不再自动新增势力，也不处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。势力名单在开书/关键势力构造阶段一次确定，后续正文、卷纲、生命周期规划和实体发现只能引用已有势力；正文中的官署、商铺、作坊、临时机构、部门只作为场景或杂记，不进入势力树。手工新增/维护势力仍通过势力档案接口进行。
 - 这两个步骤都不发起大纲完整核对；失败只记 warning/日志，不影响正文。
 
 **大纲完整核对的自动触发**
@@ -588,7 +588,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 - 修复前校验 `chapter_fingerprints`：核对之后被改过的章节拒绝覆盖。
 - 一个问题涉及多章时，全部成功且原文校验通过才一并保存；成功后正文状态回 `draft`，并清除该章人物进展。
 - 审批项 `app_consistency_approval`：采纳后保持 `pending`，**修复成功自动转 `approved`，失败退回 `pending`**（`api/novel_consistency_api.py:1197-1208`）。
-- 正文生成后的单章阶段会运行实体发现：引文逐字校验通过的新角色/势力写入 `app_entity_review`，能在当前世界观落库的通过 `auto_approve_pending()` 自动写入档案，其余保留待审；杂记由 `CHAPTER_SELF_CHECK` 写入。自动完整一致性任务不再重复执行实体发现，手工一致性接口保留兼容执行。
+- 正文生成后的单章阶段会运行实体发现：引文逐字校验通过的新角色写入 `app_entity_review`，能在当前世界观落库的通过 `auto_approve_pending()` 自动写入档案，其余保留待审；新势力候选不再自动入库，势力名单保持开书阶段固定；杂记由 `CHAPTER_SELF_CHECK` 写入。自动完整一致性任务不再重复执行实体发现，手工一致性接口保留兼容执行。
 
 ---
 

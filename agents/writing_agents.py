@@ -58,9 +58,18 @@ NAME_QUALITY_GUIDE = (
     "不要为了显得独特或高级牺牲辨识度。"
     "势力名优先用读者熟悉的组织后缀（宗、门、派、阁、楼、堂、行会、商会、军、司、院、盟、王庭等）配一个具体易懂的核心词，"
     "如青岚宗、镇北军、四海商会、百草堂、明镜司、听雨楼；"
+    "不要把普通商铺/作坊名（如“XX铺”“XX号”“XX记”“XX坊”）或泛行政科室名（如“提刑司”“军器监”“工部”）当作全书核心势力名；"
+    "正文需要这类地点或下属部门时，把它们写成场景地点、机构部门或杂记，不要扩成独立势力；"
+    "核心势力必须有独立名号、明确立场和可持续的剧情目标。"
     "角色名使用常见姓氏和顺口、自然、符合时代与身份的名字；地名、功法、物品名同样优先常用词和清晰意象。"
     "名字可以暗示身份、资源、立场或一种可理解的象征，但不要用晦涩暗语替代信息。"
     "生成后逐项自查：第一次读到的读者能否立刻分辨这是人名、势力名、地名还是物品名，并大致感到它属于什么题材和气质。"
+)
+FACTION_NAMES_LOCKED_GUIDE = (
+    "势力名单锁定规则：本书势力名单在开书/关键势力构造阶段一次确定，后续正文、卷纲、生命周期规划和实体发现只能使用已有势力名，"
+    "不得自动新增、改名、合并或造同义势力；正文出现的官署、商铺、作坊、临时机构和部门，只能作为地点、场景或杂记，不进入势力档案。"
+    "常规卷纲不得创建新势力；如确实需要新组织，只能作为已有势力的下属部门/地方分支来写。"
+    "只有用户主动在势力档案中手动新增时，才允许新建势力。"
 )
 POWER_SYSTEM_ARCHETYPES = (
     "常用力量体系原型：灵气修仙（炼气/筑基/金丹/元婴）、斗气玄幻、西幻魔法、武道炼体、"
@@ -554,10 +563,12 @@ OUTLINE_REQUIREMENTS = WritingRole(
     "小说卷纲策划（角色与势力需求）",
     "根据 ledger（已有角色、已有势力、上一卷状态）与本卷阶段骨架，列出本卷需要的角色槽位和势力。"
     "角色槽位用 slot 写职能（如反派、引路人、盟友、见证者），count 写需要几位，function 写他们具体推动哪一步，"
-    "faction 只能填 ledger 中已有势力名或需求单里准备新建的势力名，没有合适归属就留空，"
+    "faction 只能填 ledger 中已有势力名，没有合适归属就留空，"
     "stages 写这些角色主要出场的阶段序号，traits 写必须记住的特征或限制。"
-    "势力优先复用已有势力（mode=reuse，name 用原名）；确实需要新势力时 mode=new，本卷最多 2 个，"
-    "并写清 faction_type、alignment、behavior、goal 与 relation（和主角/已有势力的关系）。"
+    "势力名单已锁定：本卷不得生成 mode=new，所有势力需求必须 mode=reuse 且 name 用 ledger 原名；"
+    "需要新机构时，只能把它写成已有势力的下属部门、地方分支或场景地点，不新建势力。"
+    "如果 ledger 中没有合适势力，对应势力需求留空。"
+    + FACTION_NAMES_LOCKED_GUIDE
     + FACTION_ALIGNMENT_GUIDE +
     "不要生成主角，不要为了凑数新增角色；没有需要的角色槽位就返回空数组。输出 CastRequirements JSON。",
     CastRequirements, (),
@@ -617,6 +628,7 @@ CREATION_FACTIONS = WritingRole(
     "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
     "各势力的立场要有差异，不要全部写成中立或同一立场。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
+    + FACTION_NAMES_LOCKED_GUIDE +
     "输出 CreationFactionDraftList JSON。",
     CreationFactionDraftList, (),
 )
@@ -709,6 +721,7 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中。"
     "主角由系统直接采用，不需要用户选择；对话要求调整时同步更新对应势力与角色。"
     "不要写大纲、分卷、章节或提问。summary 概括关键势力与角色的整体功能与搭配，key_points 写 4—8 条。"
+    + FACTION_NAMES_LOCKED_GUIDE +
     "输出 CreationCharacterRoster JSON。",
     CreationCharacterRoster, (),
     )
@@ -728,7 +741,8 @@ CREATION_FACTION_ROSTER = WritingRole(
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/功法/物品改用新的原创名称并改写具体设定；"
     "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词。"
     "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
-    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE + POWER_SYSTEM_TERM_GUIDE +
+    + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE
+    + FACTION_NAMES_LOCKED_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "还必须写 structure：用 2—3 层树形文本写决策层、核心机构、执行岗位及职能，├─/└─ 缩进；"
@@ -1422,17 +1436,18 @@ TREND_ANALYST = WritingRole(
 
 ENTITY_DISCOVERY = WritingRole(
     "正文实体审核员",
-    "读取用户选中的已保存章节，找出正文中首次出现、但不在已有角色和势力名单中的专名。"
-    "只报正文明确写出、能逐字引用的角色或势力；已存在角色/势力、泛称、头衔、地名、组织代称不要报。"
-    "每个候选必须给出 chapter_id 和原文 quote；角色尽量给出定位、简介、目标、所属势力，势力尽量给出类型、目标、领袖、领地、优劣和关系。"
-    "势力候选若能判断，也写 alignment（立场）与 behavior（行事方式），取值见 Schema；判断不了就留空。"
+    "读取用户选中的已保存章节，找出正文中首次出现、但不在已有角色名单中的专名。"
+    "势力名单已锁定，本任务不发现新势力；只报正文明确写出、能逐字引用的新角色。"
+    "已存在角色、泛称、头衔、地名、组织代称、官署、商铺、作坊、临时机构和部门都不要报；"
+    "factions 必须返回空数组；character.faction_name 只能填 existing_factions 中已有的势力名或留空。"
+    "每个角色候选必须给出 chapter_id 和原文 quote，并尽量给出定位、简介、目标与所属势力。"
     "同时从正文中整理杂记：按关键事件、独特物品、灵兽、路人、功法、地点、其他分类；"
     "note_type 必须逐个判断：事件写采取行动、发生冲突或关系变化；物品写可持有、可交易的实体；"
     "灵兽写非人生物；路人写只承担场面功能的无名或临时人物；功法写可学习的技能体系；地点写可进入的空间；"
     "只有确实无法归入前六类时才用 custom，不要把所有杂记都归为其他。"
     "只记录正文明确出现且能引用原文的内容；已有杂记不要按同义重复。"
     "不要新增或改写伏笔：伏笔已在大纲或章节规划阶段落表，本任务不负责伏笔发现。"
-    "这是待审核候选，不是已确认设定；不要修改正文，不要补写没有出现的人物或势力。"
+    "这是待审核候选，不是已确认设定；不要修改正文，不要补写没有出现的人物。"
     "输出 EntityDiscoveryReport JSON。",
     EntityDiscoveryReport, (),
 )

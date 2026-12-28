@@ -810,3 +810,10 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 剧情模板、新建小说剧情骨架、大纲流程图与章节规划统一补 L0 读者承诺、Arc 篇章、StoryThread 线程与节点字段；章节规划补 `parent_node_id`/`arc_id`/`chapter_function`/`thread_ids`，场景补目标/对抗/信息差/转折/退出与可选节拍。
 - 剧情模板库新增 `promise`/`story_threads`/`arcs` 存储列（`deployment/plot-granularity.sql` + `db/migrate_plot_granularity.py`），节点展示线程/篇章/节点层级；新建小说骨架展示读者承诺、线程与篇章。
 - 校验：剧情骨架检查节点/篇章/线程引用闭合；相关测试 `tests/test_plot_granularity.py tests/test_plot_templates.py tests/test_plot_skeleton.py tests/test_new_novel_flow.py tests/test_new_novel_split.py tests/test_chapter_plan_structured.py tests/test_chapter_plan_stepwise.py tests/test_chapter_plan_numbers.py` 共 51 passed。
+
+势力名单固定（版本串 `plot-granularity-20261228`）：
+- 势力名单在开书/关键势力构造阶段一次确定；后续正文、卷纲、生命周期规划与章节实体发现只能引用已有势力，不再自动新增、改名或合并。
+- `ENTITY_DISCOVERY` 只发现新角色与杂记，`factions` 固定返回空数组；`validate_discovery()` 不再把势力候选写入审批/正式档案。手工新增/维护势力仍通过势力档案接口进行。
+- 势力命名提示补充：普通官署、商铺、作坊、临时机构与部门只能作为场景/杂记，不作为核心势力名；核心势力必须有独立名号、立场和剧情目标。
+- 验证项目《更鼓旧档》已清理 5 个章节自动生成的杂势力记录，保留 4 个开书势力：更漏司、明镜司、焚档司、长明会；原记录备份在 `.tmp-pw/verify-novel-removed-factions.json`（不提交）。
+- 相关测试：`tests/test_consistency_generation.py`、`tests/test_entity_reviews.py`。

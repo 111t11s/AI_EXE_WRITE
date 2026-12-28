@@ -649,7 +649,6 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
     # 别名/称谓不算新角色，否则「陈哥」会被重复建档。
     existing_characters |= {str(alias).strip().casefold() for alias in context.get("character_aliases") or []
                             if str(alias).strip()}
-    existing_factions = {row["name"].strip().casefold() for row in context.get("faction", [])}
     items, seen = [], set()
     misc_notes = []
 
@@ -675,17 +674,8 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
         items.append({"entity_type": "character", "chapter_id": evidence[0]["chapter_id"],
                       "name": name, "details": details, "evidence": evidence})
 
-    for candidate in report.factions:
-        name = candidate.name.strip()[:160]
-        if not name or name.casefold() in existing_factions:
-            continue
-        evidence = evidence_for(candidate)
-        if not evidence or (("faction", name.casefold()) in seen):
-            continue
-        seen.add(("faction", name.casefold()))
-        details = candidate.model_dump(exclude={"evidence", "name"}, mode="json")
-        items.append({"entity_type": "faction", "chapter_id": evidence[0]["chapter_id"],
-                      "name": name, "details": details, "evidence": evidence})
+    # 势力名单在开书阶段确定，章节实体发现不再自动新增势力。
+    # 正文中的官署、商铺、临时机构只进入杂记/场景，不进入势力档案。
 
     for candidate in report.misc_notes:
         title = candidate.title.strip()[:200]
@@ -697,7 +687,6 @@ def validate_discovery(report: EntityDiscoveryReport, context) -> tuple[list[dic
             "details": candidate.details, "evidence": evidence,
         })
 
-    items.sort(key=lambda item: 0 if item["entity_type"] == "faction" else 1)
     return items, misc_notes
 
 
