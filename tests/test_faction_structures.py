@@ -1,4 +1,5 @@
 from agents.faction_structures import GENERAL_GUIDE, faction_structure_guide
+from api.creation_plan_api import _stage_construct_faction_draft
 from api.writing_schemas import CreationFactionDraft, CreationRosterFaction
 
 
@@ -19,3 +20,12 @@ def test_faction_schemas_keep_tree_structure():
         structure=tree)
     roster = CreationRosterFaction(name="青岚宗", structure=tree)
     assert draft.structure == tree and roster.structure == tree
+
+
+def test_new_novel_stage_keeps_faction_structure():
+    tree = "总堂\n└─ 执法堂（门规/取证）"
+    draft = _stage_construct_faction_draft({
+        "name": "界面验证总堂", "goal": "守住城邦资源", "structure": tree,
+        "base_power": "三百人", "special_limit": "远距离传输受限",
+    })
+    assert draft["structure"] == tree

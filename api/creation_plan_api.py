@@ -442,6 +442,7 @@ def _stage_construct_faction_draft(item: dict) -> dict:
         "alignment": item.get("alignment") or "",
         "behavior": item.get("behavior") or "",
         "goal": goal,
+        "structure": _clip_text(item.get("structure"), 3000),
         "history": history[:2000],
         "resources": _clip_text(item.get("resources"), 800),
         "internal_conflicts": _clip_text(item.get("conflict"), 600),
