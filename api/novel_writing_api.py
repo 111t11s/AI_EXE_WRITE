@@ -40,7 +40,8 @@ from api.novel_writing_store import (character_name_key, clean_chapter_summary, 
 from api.novel_writing_store import (save_characters, save_rewritten_draft, save_character_progress,
                                      save_continued_draft, load_chapter_check_state,
                                      merge_chapter_check_state, load_chapter_plan, merge_chapter_plan,
-                                     supplement_plan_cast_characters)
+                                     supplement_plan_cast_characters, chapter_plan_usage_for_project,
+                                     chapter_plan_uniqueness_problem)
 from api.novel_tables import tables
 from api.outline_plan import (attach_cast_to_volume, brief_plot_progression, brief_violation_hint,
                               expand_cast_slots, load_plan_brief, update_plan_brief,
@@ -1015,15 +1016,19 @@ async def write_outline(project_id: RowId, payload: OutlineRequest, user: Curren
 PLAN_ATTEMPTS = 2
 
 
-async def plan_single_chapter(context, index, total, start_chapter, previous, payload, hint=""):
+async def plan_single_chapter(context, index, total, start_chapter, previous, payload,
+                              engine, project_id, hint=""):
     """只规划一章；返回 (item, problem)，problem 为 None 表示通过校验。"""
     request = payload
     if hint:
         request = payload.model_copy(update={
             "instruction": f"{payload.instruction}\n上一次输出未通过校验：{hint}".strip()})
+    number = start_chapter + index - 1
+    usage = await run_in_threadpool(chapter_plan_usage_for_project, engine, project_id, number)
     chapter_context = {
         **context,
-        "chapter_plan": {"index": index, "total": total, "chapter_number": start_chapter + index - 1},
+        "chapter_plan": {"index": index, "total": total, "chapter_number": number,
+                         "used_titles": usage["titles"], "used_themes": usage["recent_themes"]},
         "previous_chapters": previous,
     }
     try:
@@ -1034,6 +1039,10 @@ async def plan_single_chapter(context, index, total, start_chapter, previous, pa
         return None, "章节标题为空"
     if not clean_chapter_summary(item.summary).strip():
         return None, "章节规划摘要为空"
+    uniqueness = chapter_plan_uniqueness_problem(
+        item.title, clean_chapter_summary(item.theme or ""), usage)
+    if uniqueness:
+        return None, uniqueness
     if item.theme:
         problem = chapter_plan_theme_problem(item.theme)
     else:
@@ -1073,13 +1082,14 @@ def missing_chapter_numbers(engine, volume_id, total):
 async def plan_chapter_operation(context, index, total, first_number, previous, payload, engine,
                                  project_id, volume_id, number):
     """单章规划子任务：生成 → 校验（最多重试）→ 保存；失败只返回说明。"""
-    item, problem = await plan_single_chapter(context, index, total, first_number, previous, payload)
+    item, problem = await plan_single_chapter(context, index, total, first_number, previous, payload,
+                                              engine, project_id)
     for attempt in range(2, PLAN_ATTEMPTS + 1):
         if item is not None:
             break
         emit_generation_event("status", message=f"第 {number} 章未通过校验（{problem}），正在重试（第 {attempt} 次）…")
         item, problem = await plan_single_chapter(context, index, total, first_number, previous, payload,
-                                                  hint=problem or "")
+                                                  engine, project_id, hint=problem or "")
     if item is None:
         raise HTTPException(502, f"第 {number} 章：{problem or '模型没有返回可用规划'}")
     try:

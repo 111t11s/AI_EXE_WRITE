@@ -79,19 +79,20 @@ def test_plan_prefills_contract_and_character_entry_state(novel):
     cast = [ChapterPlanCast(character_id=character, name="顾临舟", presence="present",
                             importance="protagonist", action="潜入旧城")]
     chapter1 = _plan(title="旧城密信", cast=cast)
-    chapter2 = _plan(title="旧盟线索", theme=_theme(), cast=cast)
+    second_theme = "旧盟线索浮现，主角发现军师另有布置，决定反向试探，牵出新的交易与对手"
+    chapter2 = _plan(title="旧盟线索", theme=second_theme, cast=cast)
     receipt = writing.save_chapter_plan(
         novel["engine"], project, novel["volume"], 1, ChapterPlanDraft(chapters=[chapter1, chapter2]))
     first_id, second_id = [entry.chapter_id for entry in receipt.chapters]
     first_plan = load_chapter_plan(novel["engine"], first_id)
     second_plan = load_chapter_plan(novel["engine"], second_id)
     assert first_plan["contract"]["current"] == _theme()
-    assert first_plan["contract"]["next"] == _theme()
+    assert first_plan["contract"]["next"] == second_theme
     assert first_plan["contract"]["prefilled"] is True
     assert second_plan["contract"]["previous"] == _theme()
     first_contract = build_chapter_contract(novel["engine"], project, first_id)
     assert first_contract["current"] == _theme()
-    assert first_contract["next"] == _theme()
+    assert first_contract["next"] == second_theme
     assert first_contract["entry_state"][0]["current_state"] == "本章首次出场：潜入旧城"
     second_contract = build_chapter_contract(novel["engine"], project, second_id)
     assert second_contract["previous"] == _theme()
@@ -100,7 +101,7 @@ def test_plan_prefills_contract_and_character_entry_state(novel):
     writing.merge_chapter_plan(novel["engine"], first_id, contract={})
     filled = writing.prefill_chapter_contract(novel["engine"], project, first_id)
     assert filled["current"] == _theme()
-    assert filled["next"] == _theme()
+    assert filled["next"] == second_theme
 
 
 def test_contract_agent_is_a_separate_call(novel, monkeypatch):

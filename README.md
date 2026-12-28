@@ -799,3 +799,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 新增 `agents/faction_structures.py`：按题材（玄幻/仙侠/武侠/历史/西幻/都市异能/都市现实/娱乐圈/悬疑/灵异/盗墓/末世/科幻/游戏/军事/校园/言情/竞技/二次元/种田/洪荒）提供势力架构参考并注入生成上下文；只借层级与部门功能，名称原创。
 - 新建小说关键势力卡片详情、创作工作台势力详情、势力模板详情统一用等宽 `pre` 展示组织树；编辑表单可修改 `structure`；旧数据没有该字段时正常显示。
 - 验证：`pytest tests/test_faction_structures.py tests/test_creation_plans.py tests/test_new_novel_split.py tests/test_faction_alignment.py tests/test_faction_templates.py tests/test_template_links.py -q` 71 passed。
+
+章节命名去重（版本串 `faction-structure-tree-20261228b`）：
+- 章节规划（整卷 `PLAN` / 逐章 `PLAN_CHAPTER`）要求标题概括本章独有事件，不得使用泛化场景名；提示词冲突时带 `used_titles` / `used_themes` 重试。
+- `chapter_plan_usage` 读取全书已用标题与主题；`chapter_plan_uniqueness_problem` 同时拦截完全相同与高度相似的标题/主题；`save_chapter_plan`、`save_planned_chapter` 落库前再校验。
+- 已手工修复当前项目《学剑？剑神够不够你学》的 24 个重复章节标题（保留每组第一个，名称来自章节场景/事件），修复后全书标题无重复；原题备份在 `.tmp-pw/project71-chapter-titles-before.json`（不提交）。
+- 相关测试：`tests/test_chapter_title_uniqueness.py`、`tests/test_chapter_plan_structured.py`、`tests/test_chapter_plan_stepwise.py`、`tests/test_chapter_plan_numbers.py` 共 19 passed。

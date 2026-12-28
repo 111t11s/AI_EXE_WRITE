@@ -2,6 +2,7 @@
 
 import json
 import re
+from difflib import SequenceMatcher
 from fastapi import HTTPException
 from sqlalchemy import func, insert, inspect, select, update
 from collections import Counter
@@ -26,6 +27,80 @@ from api.chapter_contract import planned_contract
 
 
 CHARACTER_LABELS = {"protagonist": "主角", "important": "重要配角", "supporting": "配角"}
+
+
+def chapter_title_key(title) -> str:
+    """章节标题查重键：去空白/标点、全半角归一、忽略大小写。"""
+    return re.sub(r"[\s\W_]+", "", normalize("NFKC", str(title or "")).casefold())
+
+
+def chapter_theme_key(theme) -> str:
+    return re.sub(r"\s+", "", normalize("NFKC", str(theme or "")).casefold())
+
+
+def _similar_chapter_text(left: str, right: str, threshold: float) -> bool:
+    if not left or not right:
+        return False
+    if left == right:
+        return True
+    if len(left) >= 4 and (left in right or right in left):
+        return True
+    return SequenceMatcher(None, left, right).ratio() >= threshold
+
+
+def chapter_title_problem(title, used_titles) -> str | None:
+    key = chapter_title_key(title)
+    if not key:
+        return "章节标题为空"
+    for existing in used_titles or ():
+        other = chapter_title_key(existing)
+        if _similar_chapter_text(key, other, 0.9):
+            return f"章节标题与已有章节重复或高度相似：{existing}"
+    return None
+
+
+def chapter_plan_usage(connection, project_id: int, exclude_number: int | None = None) -> dict:
+    """读取本项目已使用的章节标题与主题；可按章号排除正在重规划的章节。"""
+    chapter = tables["novel_chapter"]
+    query = select(chapter.c.chapter_number, chapter.c.title, chapter.c.plan, chapter.c.summary).where(
+        chapter.c.project_id == project_id)
+    if exclude_number is not None:
+        query = query.where(chapter.c.chapter_number != exclude_number)
+    rows = connection.execute(query.order_by(chapter.c.chapter_number.asc())).mappings().all()
+    titles, themes = [], []
+    for row in rows:
+        title = str(row.get("title") or "").strip()
+        if title:
+            titles.append(title)
+        raw = row.get("plan")
+        if isinstance(raw, (str, bytes, bytearray)) and raw:
+            try:
+                raw = json.loads(raw)
+            except (TypeError, ValueError):
+                raw = {}
+        theme = str((raw.get("theme") if isinstance(raw, dict) else "") or row.get("summary") or "").strip()
+        if theme:
+            themes.append(theme)
+    return {"titles": titles, "themes": themes, "recent_themes": themes[-20:]}
+
+
+def chapter_plan_usage_for_project(engine, project_id: int, exclude_number: int | None = None) -> dict:
+    with engine.connect() as connection:
+        return chapter_plan_usage(connection, project_id, exclude_number)
+
+
+def chapter_plan_uniqueness_problem(title, theme, usage: dict) -> str | None:
+    problem = chapter_title_problem(title, (usage or {}).get("titles"))
+    if problem:
+        return problem
+    key = chapter_theme_key(theme)
+    if not key:
+        return None
+    for existing in (usage or {}).get("themes") or ():
+        other = chapter_theme_key(existing)
+        if key == other or SequenceMatcher(None, key, other).ratio() >= 0.9:
+            return f"章节主题与已有章节重复或高度相似：{existing[:60]}"
+    return None
 
 
 def character_name_key(name):
@@ -435,6 +510,7 @@ def save_chapter_plan(engine, project_id: int, volume_id: int, start: int,
             raise HTTPException(409, problem)
         for item in artifact.chapters:
             validate_plan_item(item, foreshadows, valid_beat_ids)
+        validate_chapter_plan_uniqueness(connection, project_id, artifact.chapters)
         taken = connection.scalar(select(tables["novel_chapter"].c.id).where(
             tables["novel_chapter"].c.project_id == project_id,
             tables["novel_chapter"].c.chapter_number.between(start, start + len(artifact.chapters) - 1),
@@ -461,10 +537,24 @@ def save_planned_chapter(engine, project_id: int, volume_id: int, number: int, i
         if problem:
             raise HTTPException(409, problem)
         validate_plan_item(item, foreshadows, valid_beat_ids)
+        validate_chapter_plan_uniqueness(connection, project_id, [item], exclude_number=number)
         linked_ids = set()
         entry = insert_plan_item(connection, project_id, volume_id, volume, number, item,
                                  valid_character_ids, foreshadows, linked_ids)
         return entry, len(linked_ids)
+
+
+def validate_chapter_plan_uniqueness(connection, project_id: int, items, exclude_number=None) -> None:
+    """保存前防重：标题/主题不得与已有或同批次其他章节重复或高度相似。"""
+    usage = chapter_plan_usage(connection, project_id, exclude_number)
+    for item in items:
+        title = str(getattr(item, "title", "") or "").strip()
+        theme = clean_chapter_summary(getattr(item, "theme", "") or "")
+        problem = chapter_plan_uniqueness_problem(title, theme, usage)
+        if problem:
+            raise HTTPException(409, f"章节命名冲突：{problem}")
+        usage["titles"].append(title)
+        usage["themes"].append(theme)
 
 
 def require_empty_plan(chapter):
