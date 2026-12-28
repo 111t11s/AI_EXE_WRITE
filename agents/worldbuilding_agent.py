@@ -497,13 +497,12 @@ class WorldbuildingAssistant:
             "人物、力量规则、势力目标与金手指代价必须互相一致。"
             "势力按题材需要安排：有阵营冲突时写清至少两股；现实、言情或日常题材没有阵营冲突时可以为空或只保留与主角生活相关的组织，不要硬造势力。"
             "可用固定常用势力名：" + json.dumps(common_faction_names(values.get("genre")), ensure_ascii=False)
-            + "；有势力时 name 优先从该列表选取。"
-            + (("本次为历史题材，也可用经典元素加势力后缀组合（如 昆仑+盟=昆仑盟）；经典元素："
-                + json.dumps(historical_name_sources(values.get("genre")), ensure_ascii=False)
-                + "；可用后缀：" + json.dumps(historical_name_suffixes(values.get("genre")), ensure_ascii=False)
-                + "；组合名必须含义可追溯到山川湖海、神话传说或古国地域，不能照搬原著专名。")
-               if historical_name_sources(values.get("genre")) else
-               "除历史题材的经典元素组合外，不得自创、改名或加后缀。")
+            + "；有势力时 name 优先从该列表选取。所有题材势力名必须是中国古风或中国现代风，"
+            + "禁止教会、骑士、法师、魔法、女神、塔罗、克苏鲁、圣光、邪神等西方/克苏鲁/外来元素。"
+            + "也可用经典元素加势力后缀组合（如 昆仑+盟=昆仑盟）；经典元素："
+            + json.dumps(historical_name_sources(values.get("genre")), ensure_ascii=False)
+            + "；可用后缀：" + json.dumps(historical_name_suffixes(values.get("genre")), ensure_ascii=False)
+            + "；组合名必须含义可追溯到山川湖海、神话传说或古国地域，不能照搬原著专名。"
             + FACTION_ALIGNMENT_GUIDE +
             "没有超凡力量或金手指时，power_system 和 cheat 返回 null，不要硬造修炼、异能或系统。"
             "不要返回 outline、characters 等 Schema 之外的字段。"

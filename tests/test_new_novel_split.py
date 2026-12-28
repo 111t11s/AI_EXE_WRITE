@@ -1,7 +1,9 @@
 """新建小说拆分：关键势力构造 → 势力体系检查 → 关键角色构造。"""
 
 from agents import writing_agents as agents
-from agents.faction_structures import common_faction_names, is_historical_faction_name
+from agents.faction_structures import (COMMON_FACTION_NAMES, common_faction_names,
+                                       contains_forbidden_foreign_name,
+                                       is_historical_faction_name)
 from api.faction_audit import precheck_factions
 from api.writing_schemas import (CreationCharacterOnlyRoster, CreationFactionAudit,
                                  CreationFactionAuditEvidence, CreationFactionAuditFinding,
@@ -42,6 +44,9 @@ def test_common_faction_names_are_fixed_by_genre():
     assert is_historical_faction_name("玄鸟司")
     assert is_historical_faction_name("泰山盟")
     assert not is_historical_faction_name("塔罗会")
+    for genre in [*COMMON_FACTION_NAMES, "历史"]:
+        assert not any(contains_forbidden_foreign_name(name)
+                       for name in common_faction_names(genre, 16))
 
 
 def test_faction_roster_generates_only_factions(novel, monkeypatch):

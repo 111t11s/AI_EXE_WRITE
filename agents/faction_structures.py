@@ -528,10 +528,17 @@ HISTORICAL_NAME_SOURCES = {
     "神话传说": ["女娲", "伏羲", "炎帝", "黄帝", "蚩尤", "共工", "祝融", "后羿", "嫦娥", "西王母", "太一", "玄鸟", "九鼎", "河图", "洛书", "青龙", "白虎", "朱雀", "玄武"],
     "古国地域": ["朔方", "河西", "陇右", "江南", "岭南", "关中", "河北", "辽东", "西域", "中原", "云中", "雁门", "玉门", "敦煌", "楼兰", "大宛", "青丘"],
 }
-HISTORICAL_NAME_SUFFIXES = ["盟", "军", "阁", "会", "司", "堂", "书院", "商会", "帮", "世家", "宗", "殿", "楼", "观", "台", "府", "营", "社", "门"]
+HISTORICAL_NAME_SUFFIXES = ["盟", "军", "阁", "会", "司", "堂", "书院", "商会", "帮", "世家", "宗", "殿", "楼", "观", "台", "府", "营", "社", "门", "集团", "公司", "协会", "学院", "联盟", "研究所", "事务所", "工作室", "基金会", "银行", "医院", "报社"]
 HISTORICAL_FACTION_NAMES = [
     "昆仑盟", "泰山军", "东海阁", "蓬莱会", "玄鸟司", "九鼎堂", "河洛书院", "朔方军",
     "云梦商会", "青丘世家", "北溟宗", "玉门军", "雁门盟", "苍梧阁", "洞庭会", "赤水帮",
+]
+
+# 全题材势力名硬禁用词：只保留中国古风或中国现代风名称。
+FORBIDDEN_FOREIGN_TERMS = [
+    "教会", "教团", "教廷", "骑士", "法师", "魔法", "巫师", "女巫", "邪神", "克苏鲁",
+    "塔罗", "廷根", "霍格", "史莱克", "诺丁", "迦南", "王立", "冒险者", "方舟",
+    "驱魔", "冥河", "炼金", "女神", "圣职", "圣光", "圣辉", "圣树", "值夜者", "极光会", "德洛斯",
 ]
 
 
@@ -559,6 +566,10 @@ def common_faction_names(genre: str, limit: int = 16, avoid: list[str] | None = 
         names = [*names, *HISTORICAL_FACTION_NAMES]
     if not names:
         names = [*COMMON_FACTION_NAMES["通用"], *WEBNOVEL_FACTION_NAMES["通用"]]
+    names = [name for name in names if not contains_forbidden_foreign_name(name)]
+    for name in HISTORICAL_FACTION_NAMES:
+        if name not in names:
+            names.append(name)
     names = list(dict.fromkeys(names))
     if avoid:
         blocked = {str(name).strip().casefold() for name in avoid if str(name).strip()}
@@ -571,12 +582,17 @@ def common_faction_names(genre: str, limit: int = 16, avoid: list[str] | None = 
 
 
 def historical_name_sources(genre: str) -> dict[str, list[str]]:
-    """历史题材返回山川/湖海/神话/古国素材；其他题材返回空字典。"""
-    return HISTORICAL_NAME_SOURCES if _genre_key(genre) == "历史" else {}
+    """所有题材均可使用同一套山川/湖海/神话/古国经典素材。"""
+    return HISTORICAL_NAME_SOURCES
 
 
 def historical_name_suffixes(genre: str) -> list[str]:
-    return HISTORICAL_NAME_SUFFIXES if _genre_key(genre) == "历史" else []
+    return HISTORICAL_NAME_SUFFIXES
+
+
+def contains_forbidden_foreign_name(name: str) -> bool:
+    text = str(name or "")
+    return any(term in text for term in FORBIDDEN_FOREIGN_TERMS)
 
 
 def is_historical_faction_name(name: str) -> bool:
