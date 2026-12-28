@@ -1771,5 +1771,5 @@ body.task-progress-open .task-child-row.pending .task-child-meta{color:var(--mut
 .dialog.stage-detail-dialog.new-novel-content-dialog{width:min(960px,calc(100% - 32px));}
 .faction-structure-block{margin-top:10px}
 .faction-structure-block h4{margin:0 0 5px;font-size:.75rem;color:var(--green)}
-.faction-structure-tree{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fbf7ee;color:#3b352c;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:.68rem;line-height:1.55;white-space:pre;overflow:auto;max-height:280px;scrollbar-width:none}
+.faction-structure-tree{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fbf7ee;color:#3b352c;font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;font-size:.68rem;line-height:1.55;white-space:pre;overflow-x:auto;overflow-y:visible;scrollbar-width:none}
 .faction-structure-tree::-webkit-scrollbar{display:none}
