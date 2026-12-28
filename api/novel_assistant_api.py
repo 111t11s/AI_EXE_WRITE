@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from db.models import WorldTemplate
 
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
-from agents.faction_structures import faction_structure_guide
+from agents.faction_structures import common_faction_names, faction_structure_guide
 from api.database import Database, transaction
 from api.generation_stream import generation_response
 from api.character_protagonist import normalize_single_protagonist
@@ -264,6 +264,7 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "requirements": request.requirements,
         "adaptation_mode": request.adaptation_mode,
         "faction_structure_guide": faction_structure_guide(request.genre),
+        "common_faction_names": common_faction_names(request.genre),
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
         "auxiliary_world_templates": request.auxiliary_world_templates,
@@ -349,8 +350,17 @@ async def faction_roster(request: StageChatRequest, user: CurrentAccount):
         raise HTTPException(422, "关键势力最多 12 个，请减少势力模板后重试")
     context = _stage_context(request, "关键势力构造")
     context["faction_count"] = count
+
+    def validate_common_names(result, _context):
+        allowed = {str(name).strip().casefold() for name in context.get("common_faction_names") or []}
+        invalid = [faction.name for faction in result.factions
+                   if str(faction.name or "").strip().casefold() not in allowed]
+        if invalid:
+            raise ValueError("关键势力名称必须从固定常用名库中选择：" + "、".join(invalid))
+
     result = await _generate_checked(agents.CREATION_FACTION_ROSTER, context,
-                                     WritingInput(model=request.model), label="关键势力")
+                                     WritingInput(model=request.model), label="关键势力",
+                                     validator=validate_common_names)
     return result.model_dump(mode="json")
 
 

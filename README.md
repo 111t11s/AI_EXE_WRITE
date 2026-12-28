@@ -817,3 +817,9 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - 势力命名提示补充：普通官署、商铺、作坊、临时机构与部门只能作为场景/杂记，不作为核心势力名；核心势力必须有独立名号、立场和剧情目标。
 - 验证项目《更鼓旧档》已清理 5 个章节自动生成的杂势力记录，保留 4 个开书势力：更漏司、明镜司、焚档司、长明会；原记录备份在 `.tmp-pw/verify-novel-removed-factions.json`（不提交）。
 - 相关测试：`tests/test_consistency_generation.py`、`tests/test_entity_reviews.py`。
+
+创建小说势力名从固定常用名池获取（版本串 `plot-granularity-20261228`）：
+- 新增 `agents/faction_structures.py` 的 `COMMON_FACTION_NAMES` 与 `common_faction_names()`：按玄幻/仙侠/武侠/历史/西幻/都市异能/娱乐圈/悬疑/灵异/盗墓/末世/科幻/游戏/军事/竞技/校园/言情/二次元/种田/都市现实/洪荒等题材提供固定常用势力名列表，未匹配题材回退通用列表。
+- 新建小说关键势力构造 `faction-roster` 的上下文注入 `common_faction_names`；无论是否选择势力模板，生成结果的 `name` 都必须来自该列表，模板只提供功能与结构，不能自创名称或沿用模板名；模型返回名单外名称时校验失败并自动重试一次。
+- 创作工作台势力候选/草稿、世界构建蓝图提示词同步要求从常用名池取势力名；章节实体发现仍不自动新增势力。
+- 测试：`tests/test_new_novel_split.py`、`tests/test_new_novel_flow.py`、`tests/test_worldbuilding_generation.py`、`tests/test_creation_plans.py`。

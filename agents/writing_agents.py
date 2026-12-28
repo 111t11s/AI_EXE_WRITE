@@ -617,6 +617,8 @@ CREATION_WORLD_SEED_OPTIONS = WritingRole(
 CREATION_FACTIONS = WritingRole(
     "创作工作台·势力设计",
     "根据 context.world_seed 与 context.project 设计 3—5 个能互相牵制的势力，覆盖不同立场、行事方式与资源。"
+    "势力名只能从 context.common_faction_names 中选取，最多使用列表中的原名，不得自创、改名或加后缀；"
+    "优先覆盖官方、宗门/行会、民间和暗线等不同生态位。"
     "如果 context.creation_plan.stage_constructs 存在，势力必须落实其中 world/character 构造已确认的势力生态与冲突，"
     "不要引入与已确认设定矛盾的阵营。"
     "每个势力写：alignment（势力立场）、behavior（行事方式，可留空）、当前目标（具体、可被剧情推进）、"
@@ -704,8 +706,9 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "如果 context.plot_skeleton 非空，它是已经融合完成的剧情骨架：势力要服务骨架节点中的舞台组织、"
     "盟友、敌对/阻力、规则方与背景功能，并配合后续生命周期规划；不要另起一套与骨架无关的势力。"
     "先生成关键势力：如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写"
-    "对应模板名；如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、"
-    "多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
+    "对应模板名；如果为空，生成 context.faction_count 个关键势力；无论是否使用模板，name 必须从 "
+    "context.common_faction_names 中选用 context.faction_count 个名称，只能使用列表中的原名，"
+    "不得自创、改名或加后缀；不能遗漏、多生成或虚构模板。每个势力写 name、template_source、alignment、behavior、goal、resources、conflict、relation（与主角/其他"
     "势力的关系）。"
     + TEMPLATE_ORIGINALITY_RULE
     + NAME_QUALITY_GUIDE
@@ -736,7 +739,9 @@ CREATION_FACTION_ROSTER = WritingRole(
     "context.faction_count 是本次必须生成的关键势力数量；context.messages 是用户与助手的对话。"
     "必须依据世界观模板的规则、力量体系、代价、禁区与地理来设计势力。"
     "如果 context.faction_names 非空，每个势力模板恰好对应一个关键势力，template_source 写对应模板名；"
-    "如果为空，生成 context.faction_count 个原创关键势力，template_source 写“原创”；不能遗漏、多生成或虚构模板。"
+    "如果为空，生成 context.faction_count 个关键势力；无论是否使用模板，name 必须从 "
+    "context.common_faction_names 中选用 context.faction_count 个名称，只能使用列表中的原名，"
+    "不得自创、改名或加后缀；不能遗漏、多生成或虚构模板。"
     "template_source 只记录灵感来源，不得把模板名、来源作品名或模板原文设定写进生成结果；"
     "世界观模板只借鉴规则结构与冲突功能，必须把世界/地域/势力/组织/功法/物品改用新的原创名称并改写具体设定；"
     "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词。"

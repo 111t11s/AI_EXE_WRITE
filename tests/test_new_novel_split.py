@@ -1,6 +1,7 @@
 """新建小说拆分：关键势力构造 → 势力体系检查 → 关键角色构造。"""
 
 from agents import writing_agents as agents
+from agents.faction_structures import common_faction_names
 from api.faction_audit import precheck_factions
 from api.writing_schemas import (CreationCharacterOnlyRoster, CreationFactionAudit,
                                  CreationFactionAuditEvidence, CreationFactionAuditFinding,
@@ -33,6 +34,12 @@ def roster_payload():
     }
 
 
+def test_common_faction_names_are_fixed_by_genre():
+    assert common_faction_names("东方玄幻", 4) == ["青云宗", "天剑门", "万剑阁", "丹霞谷"]
+    assert "锦衣卫" in common_faction_names("历史权谋", 8)
+    assert common_faction_names("未知题材", 2) == ["青云宗", "天机阁"]
+
+
 def test_faction_roster_generates_only_factions(novel, monkeypatch):
     seen = {}
 
@@ -40,7 +47,7 @@ def test_faction_roster_generates_only_factions(novel, monkeypatch):
         seen["role"] = role
         seen.update(context)
         return CreationFactionRoster(
-            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            factions=[CreationRosterFaction(**{**FACTION_LAMP, "name": "青云宗"})],
             summary="围绕灯税与旧约的势力格局。", key_points=["灯楼掌握旧约"])
 
     monkeypatch.setattr(agents, "generate", generate)
@@ -51,7 +58,7 @@ def test_faction_roster_generates_only_factions(novel, monkeypatch):
     assert seen["role"] is agents.CREATION_FACTION_ROSTER
     assert seen["faction_count"] == 1
     assert seen["selected_templates"][0]["name"] == "剑来"
-    assert body["factions"][0]["name"] == "灯楼"
+    assert body["factions"][0]["name"] == "青云宗"
     assert body["factions"][0]["power_rank"] == "一流"
     assert body["factions"][0]["special_limit"] == "点灯需献祭一段记忆"
     assert "characters" not in body
@@ -60,6 +67,26 @@ def test_faction_roster_generates_only_factions(novel, monkeypatch):
     missing = novel["client"].post("/api/v1/novel-assistant/faction-roster",
                                    json=no_world, headers=novel["headers"]["writer"])
     assert missing.status_code == 422
+
+
+def test_faction_roster_must_use_fixed_common_names(novel, monkeypatch):
+    contexts = []
+
+    def generate(role, context, profile=None):
+        contexts.append(context)
+        return CreationFactionRoster(
+            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            summary="使用了名单外名称。", key_points=[])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    payload = roster_payload()
+    payload.update({"faction_names": [], "faction_templates": []})
+    response = novel["client"].post("/api/v1/novel-assistant/faction-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 502
+    assert "固定常用名库" in response.json()["detail"]
+    assert len(contexts) == 2
+    assert contexts[0]["common_faction_names"] == common_faction_names("东方玄幻")
 
 
 def test_faction_audit_rejects_unverifiable_quotes_and_adds_precheck(novel, monkeypatch):
@@ -444,7 +471,7 @@ def test_generation_context_marks_same_source_and_adaptation_mode(novel, monkeyp
     def generate(role, context, profile=None):
         seen.update(context)
         return CreationFactionRoster(
-            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            factions=[CreationRosterFaction(**{**FACTION_LAMP, "name": "青云宗"})],
             summary="同源模板测试。", key_points=["灯楼"])
 
     monkeypatch.setattr(agents, "generate", generate)
@@ -472,7 +499,7 @@ def test_world_fusion_auxiliary_templates_reach_generation_context(novel, monkey
     def generate(role, context, profile=None):
         seen.update(context)
         return CreationFactionRoster(
-            factions=[CreationRosterFaction(**FACTION_LAMP)],
+            factions=[CreationRosterFaction(**{**FACTION_LAMP, "name": "青云宗"})],
             summary="辅助世界观融合测试。", key_points=["灯楼"])
 
     monkeypatch.setattr(agents, "generate", generate)
@@ -493,3 +520,4 @@ def test_world_fusion_auxiliary_templates_reach_generation_context(novel, monkey
     assert seen["auxiliary_world_templates"][0]["name"] == "完美世界"
     assert seen["auxiliary_world_templates"][0]["borrow_dimensions"] == ["势力生态", "社会风俗"]
     assert "完美世界" in seen["avoid_template_names"]
+    assert "青云宗" in seen["common_faction_names"]
