@@ -10,7 +10,7 @@ from api.novel_writing_store import (
 )
 from api.writing_schemas import (
     ChapterContractDraft, ChapterPlan, ChapterPlanCast, ChapterPlanDraft, ChapterPlanScene,
-    ChapterSceneDialogue,
+    ChapterSceneBeat, ChapterSceneDialogue,
 )
 from db.chapter_characters import chapter_character
 from test_character_generation import novel  # noqa: F401 - pytest fixture
@@ -102,6 +102,31 @@ def test_plan_prefills_contract_and_character_entry_state(novel):
     filled = writing.prefill_chapter_contract(novel["engine"], project, first_id)
     assert filled["current"] == _theme()
     assert filled["next"] == second_theme
+
+
+def test_chapter_plan_saves_arc_thread_and_scene_granularity(novel):
+    project = novel["project"]
+    plan = _plan(
+        title="听证夜的法槌",
+        parent_node_id="node-1",
+        arc_id="arc-1",
+        chapter_function="公开立威",
+        thread_ids=["thread-1"],
+        scenes=[ChapterPlanScene(
+            name="听证厅", action="主角公开残证", scene_goal="当众证明样本活性",
+            opposing_force="顾执礼", information_gap="测仪读数其实是追踪信标",
+            scene_turn="数据反转", scene_exit="裁判同意复核",
+            beats=[ChapterSceneBeat(beat_type="揭秘", who="叶小满",
+                                    information="读数里藏着星纹", result="局势反转")])])
+    receipt = writing.save_chapter_plan(
+        novel["engine"], project, novel["volume"], 1, ChapterPlanDraft(chapters=[plan]))
+    saved = load_chapter_plan(novel["engine"], receipt.chapters[0].chapter_id)
+    assert saved["parent_node_id"] == "node-1"
+    assert saved["arc_id"] == "arc-1"
+    assert saved["chapter_function"] == "公开立威"
+    assert saved["thread_ids"] == ["thread-1"]
+    assert saved["scenes"][0]["scene_goal"] == "当众证明样本活性"
+    assert saved["scenes"][0]["beats"][0]["information"] == "读数里藏着星纹"
 
 
 def test_contract_agent_is_a_separate_call(novel, monkeypatch):

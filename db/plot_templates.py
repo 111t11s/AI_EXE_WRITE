@@ -43,6 +43,9 @@ plot_template = Table(
     Column("usage_advice", Text, nullable=False, default=""),
     Column("analysis", Text, nullable=False, default=""),
     Column("nodes", Text, nullable=False, default="[]"),
+    Column("story_threads", Text, nullable=False, default="[]"),
+    Column("arcs", Text, nullable=False, default="[]"),
+    Column("promise", Text, nullable=False, default="{}"),
     Column("created_at", DateTime, nullable=False, default=lambda: datetime.now(timezone.utc)),
     UniqueConstraint("account_id", "name", "source", name="uk_plot_template"),
 )
@@ -78,6 +81,9 @@ def _row(row) -> dict:
         "template_type": row["template_type"], "summary": row["summary"],
         "initiation": row["initiation"], "progression": row["progression"],
         "ending": row["ending"], "analysis": row["analysis"], "nodes": _load_nodes(row["nodes"]),
+        "story_threads": _load_structured(row["story_threads"], []),
+        "arcs": _load_structured(row["arcs"], []),
+        "promise": _load_structured(row["promise"], {}) or None,
         "foreshadowing": row["foreshadowing"], "connections": row["connections"],
         "conflict_construction": row["conflict_construction"],
         "faction_analysis": _load_structured(row["faction_analysis"], []),
@@ -145,6 +151,9 @@ def save_templates(engine, account_id: int, templates: list[dict]) -> tuple[list
                 "usage_advice": str(item.get("usage_advice") or "").strip(),
                 "analysis": str(item.get("analysis") or "").strip(),
                 "nodes": json.dumps(item.get("nodes") or [], ensure_ascii=False),
+                "story_threads": json.dumps(item.get("story_threads") or [], ensure_ascii=False),
+                "arcs": json.dumps(item.get("arcs") or [], ensure_ascii=False),
+                "promise": json.dumps(item.get("promise") or {}, ensure_ascii=False),
             }
             existing = by_key.get(key)
             if existing is None:

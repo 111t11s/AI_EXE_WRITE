@@ -805,3 +805,8 @@ Claude/Grok 模型注册与账号主模型弹窗：
 - `chapter_plan_usage` 读取全书已用标题与主题；`chapter_plan_uniqueness_problem` 同时拦截完全相同与高度相似的标题/主题；`save_chapter_plan`、`save_planned_chapter` 落库前再校验。
 - 已手工修复当前项目《学剑？剑神够不够你学》的 24 个重复章节标题（保留每组第一个，名称来自章节场景/事件），修复后全书标题无重复；原题备份在 `.tmp-pw/project71-chapter-titles-before.json`（不提交）。
 - 相关测试：`tests/test_chapter_title_uniqueness.py`、`tests/test_chapter_plan_structured.py`、`tests/test_chapter_plan_stepwise.py`、`tests/test_chapter_plan_numbers.py` 共 19 passed。
+
+剧情设计粒度升级（版本串 `plot-granularity-20261228`）：
+- 剧情模板、新建小说剧情骨架、大纲流程图与章节规划统一补 L0 读者承诺、Arc 篇章、StoryThread 线程与节点字段；章节规划补 `parent_node_id`/`arc_id`/`chapter_function`/`thread_ids`，场景补目标/对抗/信息差/转折/退出与可选节拍。
+- 剧情模板库新增 `promise`/`story_threads`/`arcs` 存储列（`deployment/plot-granularity.sql` + `db/migrate_plot_granularity.py`），节点展示线程/篇章/节点层级；新建小说骨架展示读者承诺、线程与篇章。
+- 校验：剧情骨架检查节点/篇章/线程引用闭合；相关测试 `tests/test_plot_granularity.py tests/test_plot_templates.py tests/test_plot_skeleton.py tests/test_new_novel_flow.py tests/test_new_novel_split.py tests/test_chapter_plan_structured.py tests/test_chapter_plan_stepwise.py tests/test_chapter_plan_numbers.py` 共 51 passed。

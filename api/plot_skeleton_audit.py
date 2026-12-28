@@ -23,6 +23,30 @@ def validate_plot_skeleton_shape(skeleton, context=None) -> None:
             raise ValueError(f"{phase.phase}阶段至少需要一个「小」节点和一个「大」节点")
         if not phase.nodes:
             raise ValueError(f"{phase.phase}阶段不能没有剧情节点")
+    all_node_ids = [node.id for phase in skeleton.phases for node in phase.nodes if node.id]
+    if len(all_node_ids) != len(set(all_node_ids)):
+        raise ValueError("剧情骨架的节点 id 必须全骨架唯一")
+    node_ids = set(all_node_ids)
+    thread_ids = {thread.id for thread in skeleton.story_threads if thread.id}
+    for phase in skeleton.phases:
+        arc_ids = {arc.id for arc in phase.arcs if arc.id}
+        for arc in phase.arcs:
+            missing = [node_id for node_id in arc.node_ids if node_id and node_id not in node_ids]
+            if missing:
+                raise ValueError(f"{phase.phase}阶段篇章 {arc.title} 引用了不存在的节点：{'、'.join(missing[:5])}")
+            bad_threads = [thread_id for thread_id in arc.thread_ids if thread_id not in thread_ids]
+            if bad_threads:
+                raise ValueError(f"{phase.phase}阶段篇章 {arc.title} 引用了不存在的线程：{'、'.join(bad_threads[:5])}")
+        for node in phase.nodes:
+            if node.arc_id and node.arc_id not in arc_ids:
+                raise ValueError(f"{phase.phase}阶段节点 {node.title} 引用了不存在的篇章：{node.arc_id}")
+            bad_threads = [thread_id for thread_id in node.thread_ids if thread_id not in thread_ids]
+            if bad_threads:
+                raise ValueError(f"{phase.phase}阶段节点 {node.title} 引用了不存在的线程：{'、'.join(bad_threads[:5])}")
+    for thread in skeleton.story_threads:
+        missing = [node_id for node_id in thread.active_nodes if node_id and node_id not in node_ids]
+        if missing:
+            raise ValueError(f"剧情线程 {thread.name} 引用了不存在的节点：{'、'.join(missing[:5])}")
 
 
 def validate_plot_skeleton_audit(report, request_data: dict, skeleton) -> dict:

@@ -411,12 +411,18 @@ def insert_plan_item(connection, project_id: int, volume_id: int, volume, number
         "contract": planned_contract(theme, plan_theme(previous_row), plan_theme(next_row)),
         "cast": [entry.model_dump() for entry in getattr(item, "cast", [])],
         "scenes": [entry.model_dump() for entry in getattr(item, "scenes", [])],
+        "parent_node_id": (getattr(item, "parent_node_id", "")
+                           or (str(item.plot_beat_id) if getattr(item, "plot_beat_id", None) else "")),
+        "arc_id": getattr(item, "arc_id", ""),
+        "chapter_function": getattr(item, "chapter_function", ""),
+        "thread_ids": list(getattr(item, "thread_ids", []) or []),
     }
     chapter_id = insert_row(
         connection, chapter, project_id=project_id, volume_id=volume_id,
         chapter_number=number, status="planned", content="", word_count=0,
         **{**item.model_dump(exclude={"foreshadow_ids", "consume_foreshadow_ids", "new_foreshadows",
-                                      "character_ids", "theme", "cast", "scenes"}),
+                                      "character_ids", "theme", "cast", "scenes", "parent_node_id",
+                                      "arc_id", "chapter_function", "thread_ids"}),
            "summary": chapter_summary, "plan": plan_payload})
     entry = {"chapter_id": chapter_id, "chapter_number": number, "title": item.title}
     cast_ids = [entry.character_id for entry in getattr(item, "cast", [])

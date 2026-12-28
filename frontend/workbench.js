@@ -5542,9 +5542,49 @@ function plotTemplateNodeView(node) {
   return element('div', {class: 'plot-node'},
     element('div', {class: 'plot-node-head'},
       element('span', {class: 'plot-phase'}, node.phase || '推进'),
-      element('strong', {}, node.title || '未命名节点')),
+      element('strong', {}, node.title || '未命名节点'),
+      node.node_level ? pill(node.node_level) : null,
+      node.node_function ? pill(node.node_function) : null,
+      node.importance ? pill(`节点·${node.importance}`) : null),
     node.summary ? prose(node.summary) : null,
-    node.character_motives ? muted(`角色动机：${node.character_motives}`) : null);
+    node.character_motives ? muted(`角色动机：${node.character_motives}`) : null,
+    node.goal ? muted(`目标：${node.goal}`) : null,
+    node.obstacle ? muted(`阻力：${node.obstacle}`) : null,
+    node.cost ? muted(`代价：${node.cost}`) : null,
+    node.turn ? muted(`转折：${node.turn}`) : null,
+    node.result ? muted(`结果：${node.result}`) : null,
+    node.chapter_span ? muted(`章节跨度：${node.chapter_span}`) : null,
+    (node.thread_ids || []).length ? muted(`线程：${node.thread_ids.join('、')}`) : null);
+}
+
+function plotTemplateThreadList(threads) {
+  const items = Array.isArray(threads) ? threads : [];
+  if (!items.length) return null;
+  return element('div', {class: 'plot-layout-list'}, ...items.map(thread =>
+    element('div', {class: 'plot-layout-item'},
+      element('div', {class: 'plot-layout-head'},
+        element('strong', {}, thread.name || thread.id || '未命名线程'),
+        thread.type ? pill(thread.type) : null),
+      thread.goal ? muted(`目标：${thread.goal}`) : null,
+      thread.current_state ? muted(`当前状态：${thread.current_state}`) : null,
+      (thread.active_nodes || []).length ? muted(`活跃节点：${thread.active_nodes.join('、')}`) : null)));
+}
+
+function plotTemplateArcList(arcs) {
+  const items = Array.isArray(arcs) ? arcs : [];
+  if (!items.length) return null;
+  return element('div', {class: 'plot-layout-list'}, ...items.map(arc =>
+    element('div', {class: 'plot-layout-item'},
+      element('div', {class: 'plot-layout-head'},
+        element('strong', {}, arc.title || arc.id || '未命名篇章'),
+        arc.goal ? muted(`目标：${arc.goal}`) : null),
+      arc.entry_state ? muted(`进入状态：${arc.entry_state}`) : null,
+      arc.exit_state ? muted(`退出状态：${arc.exit_state}`) : null,
+      arc.main_obstacle ? muted(`主要阻力：${arc.main_obstacle}`) : null,
+      arc.turning_point ? muted(`转折：${arc.turning_point}`) : null,
+      arc.reward ? muted(`回报：${arc.reward}`) : null,
+      arc.cost ? muted(`代价：${arc.cost}`) : null,
+      (arc.node_ids || []).length ? muted(`节点：${arc.node_ids.join('、')}`) : null)));
 }
 
 function plotTemplateFactionList(factions) {
@@ -5633,9 +5673,14 @@ function plotKitDetail(item) {
   if (!item) return muted('模板不存在。');
   const type = item.template_type || '完整剧情';
   const nodes = Array.isArray(item.nodes) ? item.nodes : [];
+  const promise = item.promise && typeof item.promise === 'object' ? item.promise : {};
   const tone = {'完整剧情': 'sage', '开头模板': 'rose', '过渡模板': 'sky', '副本探索模板': 'sand'}[type] || 'plain';
   const main = [
     templateDetailSection('剧情概括', item.summary || '暂无简介', true),
+    templateDetailSection('读者承诺', promise.text || promise.core_question
+      ? [`类型：${promise.type || '未标注'}`, `承诺：${promise.text || '未填写'}`,
+        `核心疑问：${promise.core_question || '未填写'}`, `兑现节奏：${promise.payoff_rhythm || '未填写'}`].join('；')
+      : null),
     templateDetailSection('剧情分类', [
       `剧情范围：${item.plot_scope || '未标注'}`,
       `剧情作用：${(item.plot_functions || []).join('、') || '未标注'}`,
@@ -5654,6 +5699,8 @@ function plotKitDetail(item) {
     templateDetailSection('预计正文字数', plotTemplateWordCountText(item)),
     templateDetailSection('字数估算依据', item.expected_words_basis),
     templateDetailSection('结构分析', item.analysis, true),
+    templateDetailSection('剧情线程', plotTemplateThreadList(item.story_threads)),
+    templateDetailSection('剧情篇章', plotTemplateArcList(item.arcs)),
     templateDetailSection('节点分布', nodes.length
       ? element('div', {class: 'plot-node-list'}, ...nodes.map(plotTemplateNodeView))
       : muted('暂无节点分布'), true),
@@ -8099,8 +8146,17 @@ function chapterPlanView(plan, chapter) {
     (contract.must_not_repeat || []).length ? ['不得重复', contract.must_not_repeat.join('；')] : null,
     contract.emotion_target ? ['情绪落点', contract.emotion_target] : null,
   ].filter(Boolean);
+  const positionLines = [
+    value.chapter_function ? ['本章功能', value.chapter_function] : null,
+    value.parent_node_id ? ['父节点', value.parent_node_id] : null,
+    value.arc_id ? ['所属篇章', value.arc_id] : null,
+    (value.thread_ids || []).length ? ['剧情线程', value.thread_ids.join('、')] : null,
+  ].filter(Boolean);
   return stack(
     block('一句话大纲', prose(theme || '未填写')),
+    positionLines.length
+      ? block('章节定位', stack(...positionLines.map(([label, text]) => muted(`${label}：${text}`))))
+      : null,
     block('章节契约', contractLines.length
       ? stack(...contractLines.map(([label, value]) => muted(`${label}：${value}`)))
       : muted('章节契约尚未生成。')),
@@ -8118,6 +8174,13 @@ function chapterPlanView(plan, chapter) {
         element('div', {class: 'hero-meta'}, pill(`场景 ${index + 1}`),
           element('strong', {}, scene.name || '未命名场景')),
         scene.action ? prose(scene.action) : null,
+        scene.scene_goal ? muted(`场景目标：${scene.scene_goal}`) : null,
+        scene.opposing_force ? muted(`对抗力量：${scene.opposing_force}`) : null,
+        scene.information_gap ? muted(`信息差：${scene.information_gap}`) : null,
+        scene.scene_turn ? muted(`场景转折：${scene.scene_turn}`) : null,
+        scene.scene_exit ? muted(`场景退出：${scene.scene_exit}`) : null,
+        ...(scene.beats || []).map(beat => muted(
+          `节拍${beat.beat_type ? `·${beat.beat_type}` : ''}：${beat.who || ''}${beat.action || ''}；${beat.result || ''}`)),
         ...(scene.dialogue || []).map(line => muted(`${line.speaker || '角色'}：${line.line || ''}`)))))
       : muted('未列出场景。')));
 }
@@ -13253,6 +13316,10 @@ function newNovelPlotSkeletonBlock() {
         newNovelPlotSkeletonPhaseLabel(phase.phase)),
       actions(button('返工本阶段', () => openNewNovelPlotSkeletonRework(phase.phase), 'secondary',
         newNovelPlotSkeletonBusy || newNovelPlotSkeletonAuditBusy))),
+    (phase.arcs || []).length
+      ? element('div', {class: 'new-novel-skeleton-template-note'},
+        `篇章：${phase.arcs.map(arc => arc.title || arc.id || '未命名').join('、')}`)
+      : null,
     element('div', {class: 'new-novel-skeleton-nodes'},
       ...(phase.nodes || []).map((node, nodeIndex) => element('button', {
         type: 'button',
@@ -13261,8 +13328,10 @@ function newNovelPlotSkeletonBlock() {
       },
         element('div', {class: 'new-novel-skeleton-node-head'},
           element('span', {class: `pill${node.size === '大' ? ' warm' : ''}`}, node.size === '大' ? '大篇幅' : '小篇幅'),
-          element('strong', {}, node.title || '未命名节点')),
-        node.summary ? element('p', {class: 'new-novel-skeleton-node-summary'}, node.summary) : null))),
+          element('strong', {}, node.title || '未命名节点'),
+          node.node_function ? pill(node.node_function) : null),
+        node.summary ? element('p', {class: 'new-novel-skeleton-node-summary'}, node.summary) : null,
+        node.chapter_span ? element('p', {class: 'new-novel-skeleton-node-summary'}, `章节跨度：${node.chapter_span}`) : null))),
     newNovelPlotSkeletonFindingsCard(newNovelPlotSkeletonPhaseFindings(phase.phase))));
   const ending = skeleton?.ending;
   const hasProcess = Boolean(newNovelPlotSkeletonProcess.text || newNovelPlotSkeletonProcess.thinking);
@@ -13291,6 +13360,14 @@ function newNovelPlotSkeletonBlock() {
       plotNames.length > 1
         ? `已选 ${plotNames.length} 个剧情模板，骨架会综合全部模板`
         : `已选 ${plotNames.length} 个剧情模板`),
+    (skeleton?.story_threads || []).length
+      ? element('div', {class: 'new-novel-skeleton-template-note'},
+        `剧情线程：${skeleton.story_threads.map(thread => thread.name || thread.id || '未命名').join('、')}`)
+      : null,
+    skeleton?.promise?.text || skeleton?.promise?.core_question
+      ? element('div', {class: 'new-novel-skeleton-template-note'},
+        `读者承诺：${skeleton.promise.type || '未标注'} · ${skeleton.promise.text || ''}${skeleton.promise.core_question ? `（核心疑问：${skeleton.promise.core_question}）` : ''}`)
+      : null,
     !skeleton ? element('div', {class: 'new-novel-flow-empty'}, muted('等待生成宏观剧情骨架…')) : null,
     ...phaseSections,
     ending ? element('section', {class: 'new-novel-skeleton-ending'},
@@ -14102,6 +14179,8 @@ function newNovelOutlineFlowBlock() {
     element('div', {class: 'new-novel-flow-scroll'},
       ...(flow ? [
         newNovelOutlineAuditSection(),
+        (flow.story_threads || []).length ? element('p', {class: 'new-novel-flow-summary'},
+          `剧情线程：${flow.story_threads.map(thread => thread.name || thread.id || '未命名').join('、')}`) : null,
         newNovelFlowNodeCard(flow.start, 'start', true),
         element('div', {class: 'new-novel-flow-arrow'}, '↓'),
         ...volumes.map((volume, index) => element('details', {class: 'new-novel-flow-volume', open: index === 0},
@@ -14111,6 +14190,8 @@ function newNovelOutlineFlowBlock() {
             volume.phase ? element('span', {class: 'pill'}, volume.phase) : null),
           element('div', {class: 'new-novel-flow-volume-body'},
             volume.summary ? element('p', {class: 'new-novel-flow-summary'}, volume.summary) : null,
+            (volume.arcs || []).length ? element('p', {class: 'new-novel-flow-summary'},
+              `篇章：${volume.arcs.map(arc => arc.title || arc.id || '未命名').join('、')}`) : null,
             volume.characters?.length ? element('div', {class: 'new-novel-flow-chars'},
               ...newNovelFlowCharacters(volume.characters)) : null,
             volume.factions?.length ? element('div', {class: 'new-novel-flow-chars'},

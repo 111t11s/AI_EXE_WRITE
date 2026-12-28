@@ -409,6 +409,27 @@ class ChapterPlanScene(Generated):
     name: str = Field(min_length=1, max_length=160)
     action: str = Field(default="", max_length=1000)
     dialogue: list[ChapterSceneDialogue] = Field(default_factory=list, max_length=3)
+    scene_goal: str = Field(default="", max_length=600)
+    opposing_force: str = Field(default="", max_length=600)
+    information_gap: str = Field(default="", max_length=600)
+    scene_turn: str = Field(default="", max_length=600)
+    scene_exit: str = Field(default="", max_length=600)
+    beats: list["ChapterSceneBeat"] = Field(default_factory=list, max_length=8)
+
+
+class ChapterSceneBeat(Generated):
+    beat_type: str = Field(default="", max_length=30)
+    who: str = Field(default="", max_length=160)
+    want: str = Field(default="", max_length=300)
+    obstacle: str = Field(default="", max_length=300)
+    action: str = Field(default="", max_length=400)
+    reaction: str = Field(default="", max_length=400)
+    information: str = Field(default="", max_length=400)
+    emotion: str = Field(default="", max_length=120)
+    result: str = Field(default="", max_length=300)
+
+
+ChapterPlanScene.model_rebuild()
 
 
 class ChapterPlan(Generated):
@@ -418,6 +439,10 @@ class ChapterPlan(Generated):
     cast: list[ChapterPlanCast] = Field(default_factory=list, max_length=30)
     scenes: list[ChapterPlanScene] = Field(default_factory=list, max_length=10)
     plot_beat_id: int | None = Field(default=None, ge=1)
+    parent_node_id: str = Field(default="", max_length=80)
+    arc_id: str = Field(default="", max_length=80)
+    chapter_function: str = Field(default="", max_length=80)
+    thread_ids: list[str] = Field(default_factory=list, max_length=20)
     # 规划阶段定下的开篇与钩子形态：写作照着写，符合度核对与体检按它检查。
     opening_type: str = Field(default="scene", max_length=32)
     hook_type: str = Field(default="unfinished", max_length=32)
@@ -1490,6 +1515,45 @@ class CreationFlowCharacterPath(Generated):
     note: str = Field(default="", max_length=400)
 
 
+class StoryPromise(Generated):
+    """L0 读者承诺：这本书持续卖什么、核心悬念是什么。"""
+
+    type: Literal["升级", "复仇", "打脸", "探案", "恋爱", "权谋", "生存", "解谜", "事业", "群像"] = "升级"
+    text: str = Field(default="", max_length=800)
+    core_question: str = Field(default="", max_length=800)
+    payoff_rhythm: str = Field(default="", max_length=800)
+
+
+class StoryThread(Generated):
+    """贯穿多个剧情节点的线程；节点/章节通过 thread_ids 引用。"""
+
+    id: str = Field(default="", max_length=80)
+    type: Literal["主线", "成长", "关系", "感情", "势力", "悬疑", "伏笔", "日常"] = "主线"
+    name: str = Field(min_length=1, max_length=120)
+    goal: str = Field(default="", max_length=800)
+    start_node: str = Field(default="", max_length=120)
+    active_nodes: list[str] = Field(default_factory=list, max_length=80)
+    current_state: str = Field(default="", max_length=800)
+    payoff_node: str = Field(default="", max_length=120)
+
+
+class StoryArc(Generated):
+    """卷/阶段内的篇章单元；node_ids 指向同层或下层剧情节点。"""
+
+    id: str = Field(default="", max_length=80)
+    title: str = Field(min_length=1, max_length=120)
+    goal: str = Field(default="", max_length=800)
+    entry_state: str = Field(default="", max_length=800)
+    exit_state: str = Field(default="", max_length=800)
+    main_obstacle: str = Field(default="", max_length=800)
+    escalation: str = Field(default="", max_length=800)
+    turning_point: str = Field(default="", max_length=800)
+    reward: str = Field(default="", max_length=800)
+    cost: str = Field(default="", max_length=800)
+    thread_ids: list[str] = Field(default_factory=list, max_length=20)
+    node_ids: list[str] = Field(default_factory=list, max_length=40)
+
+
 class CreationFlowNode(Generated):
     id: str = Field(default="", max_length=80)
     title: str = Field(min_length=1, max_length=120)
@@ -1502,6 +1566,23 @@ class CreationFlowNode(Generated):
     effect: str = Field(default="", max_length=600)
     foreshadowing: str = Field(default="", max_length=600)
     children: list["CreationFlowNode"] = Field(default_factory=list, max_length=10)
+    node_level: Literal["全书", "卷", "篇章", "节点", "支线", "章节"] = "节点"
+    node_function: str = Field(default="", max_length=80)
+    arc_id: str = Field(default="", max_length=80)
+    importance: Literal["小", "大", "转折"] = "小"
+    goal: str = Field(default="", max_length=800)
+    obstacle: str = Field(default="", max_length=800)
+    cost: str = Field(default="", max_length=800)
+    turn: str = Field(default="", max_length=800)
+    result: str = Field(default="", max_length=800)
+    information_change: str = Field(default="", max_length=800)
+    relationship_change: str = Field(default="", max_length=800)
+    foreshadow_plant: str = Field(default="", max_length=800)
+    foreshadow_payoff: str = Field(default="", max_length=800)
+    chapter_span: str = Field(default="", max_length=80)
+    thread_ids: list[str] = Field(default_factory=list, max_length=20)
+    next_hook: str = Field(default="", max_length=600)
+    arcs: list[StoryArc] = Field(default_factory=list, max_length=6)
 
 
 class CreationOutlineFlow(Generated):
@@ -1511,6 +1592,7 @@ class CreationOutlineFlow(Generated):
     paths: list[CreationFlowCharacterPath] = Field(default_factory=list, max_length=30)
     summary: str = Field(default="", max_length=2500)
     key_points: list[str] = Field(default_factory=list, max_length=10)
+    story_threads: list[StoryThread] = Field(default_factory=list, max_length=20)
 
 
 class CreationOutlineAuditEvidence(Generated):
@@ -1549,6 +1631,7 @@ class CreationPlotSkeletonNode(Generated):
 
     id: str = Field(default="", max_length=80)
     size: Literal["小", "大"] = "小"
+    importance: Literal["小", "大", "转折"] = "小"
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=1, max_length=1200)
     goal: str = Field(min_length=2, max_length=800)
@@ -1558,12 +1641,24 @@ class CreationPlotSkeletonNode(Generated):
     foreshadowing: str = Field(min_length=2, max_length=800)
     characters: list[str] = Field(default_factory=list, max_length=20)
     factions: list[str] = Field(default_factory=list, max_length=12)
+    node_level: Literal["全书", "卷", "篇章", "节点", "支线"] = "节点"
+    node_function: str = Field(default="", max_length=80)
+    arc_id: str = Field(default="", max_length=80)
+    turn: str = Field(default="", max_length=800)
+    result: str = Field(default="", max_length=800)
+    information_change: str = Field(default="", max_length=800)
+    foreshadow_plant: str = Field(default="", max_length=800)
+    foreshadow_payoff: str = Field(default="", max_length=800)
+    chapter_span: str = Field(default="", max_length=80)
+    thread_ids: list[str] = Field(default_factory=list, max_length=20)
+    next_hook: str = Field(default="", max_length=600)
 
 
 class CreationPlotSkeletonPhase(Generated):
     phase: Literal["前期", "中期", "后期"]
     goal: str = Field(min_length=2, max_length=1000)
     nodes: list[CreationPlotSkeletonNode] = Field(min_length=2, max_length=8)
+    arcs: list[StoryArc] = Field(default_factory=list, max_length=4)
 
 
 class CreationPlotSkeletonEnding(Generated):
@@ -1579,6 +1674,8 @@ class CreationPlotSkeleton(Generated):
     ending: CreationPlotSkeletonEnding
     summary: str = Field(default="", max_length=2500)
     key_points: list[str] = Field(default_factory=list, max_length=10)
+    story_threads: list[StoryThread] = Field(default_factory=list, max_length=20)
+    promise: StoryPromise | None = None
 
 
 class CreationPlotSkeletonAuditFinding(Generated):
@@ -1778,10 +1875,27 @@ class CreationContinuationOptionList(Generated):
 
 
 class PlotTemplateNode(Generated):
+    id: str = Field(default="", max_length=80)
+    node_level: Literal["卷", "篇章", "节点", "支线", "章节"] = "节点"
+    node_function: str = Field(default="", max_length=80)
+    arc_id: str = Field(default="", max_length=80)
+    importance: Literal["小", "大", "转折"] = "小"
     phase: Literal["发起", "推进", "转折", "高潮", "结局"]
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=2, max_length=1000)
     character_motives: str = Field(default="", max_length=600)
+    goal: str = Field(default="", max_length=800)
+    obstacle: str = Field(default="", max_length=800)
+    cost: str = Field(default="", max_length=800)
+    turn: str = Field(default="", max_length=800)
+    result: str = Field(default="", max_length=800)
+    information_change: str = Field(default="", max_length=800)
+    relationship_change: str = Field(default="", max_length=800)
+    foreshadow_plant: str = Field(default="", max_length=800)
+    foreshadow_payoff: str = Field(default="", max_length=800)
+    chapter_span: str = Field(default="", max_length=80)
+    thread_ids: list[str] = Field(default_factory=list, max_length=20)
+    next_hook: str = Field(default="", max_length=600)
 
 
 class PlotTemplateFaction(Generated):
@@ -1830,6 +1944,9 @@ class PlotTemplateDraft(Generated):
     usage_advice: str = Field(default="", max_length=2000)
     analysis: str = Field(default="", max_length=2000)
     nodes: list[PlotTemplateNode] = Field(min_length=4, max_length=12)
+    story_threads: list[StoryThread] = Field(default_factory=list, max_length=20)
+    arcs: list[StoryArc] = Field(default_factory=list, max_length=12)
+    promise: StoryPromise | None = None
 
     @model_validator(mode="after")
     def _validate_expected_words(self):

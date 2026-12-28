@@ -4,7 +4,8 @@ import pytest
 from pydantic import ValidationError
 
 from agents import writing_agents as agents
-from api.writing_schemas import PlotTemplateDraft, PlotTemplateList, PlotTemplateNode
+from api.writing_schemas import (PlotTemplateDraft, PlotTemplateList, PlotTemplateNode,
+                                 StoryArc, StoryPromise, StoryThread)
 from test_character_generation import novel  # noqa: F401 - pytest fixture
 
 
@@ -30,12 +31,23 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
         usage_advice="适合放在前期建立退婚冲突，中期承接宗门对抗；不要照搬异火收集顺序。",
         analysis="冲突从个人尊严升级到大陆存亡，代价从名声变成生死。",
         nodes=[
-            PlotTemplateNode(phase="发起", title="退婚", summary="纳兰嫣然上门退婚。", character_motives="萧炎要保住尊严。"),
-            PlotTemplateNode(phase="推进", title="药老苏醒", summary="戒指中的药老开始指导修炼。", character_motives="药老要恢复灵魂，萧炎要变强。"),
-            PlotTemplateNode(phase="转折", title="三年之约", summary="萧炎在约战中证明自己。", character_motives="萧炎要兑现承诺。"),
-            PlotTemplateNode(phase="高潮", title="魂殿决战", summary="正邪双方围绕异火决战。", character_motives="萧炎要保护亲友与大陆。"),
-            PlotTemplateNode(phase="结局", title="炎帝", summary="萧炎登临斗帝。", character_motives="萧炎要结束旧秩序。"),
-        ])
+            PlotTemplateNode(id="n1", phase="发起", title="退婚", summary="纳兰嫣然上门退婚。", character_motives="萧炎要保住尊严。",
+                             node_function="开局建置", goal="保住尊严", chapter_span="1-3", thread_ids=["t1"]),
+            PlotTemplateNode(id="n2", phase="推进", title="药老苏醒", summary="戒指中的药老开始指导修炼。", character_motives="药老要恢复灵魂，萧炎要变强。",
+                             node_function="试炼成长", goal="变强", thread_ids=["t1"]),
+            PlotTemplateNode(id="n3", phase="转折", title="三年之约", summary="萧炎在约战中证明自己。", character_motives="萧炎要兑现承诺。",
+                             node_function="公开立威", goal="兑现承诺", thread_ids=["t1"]),
+            PlotTemplateNode(id="n4", phase="高潮", title="魂殿决战", summary="正邪双方围绕异火决战。", character_motives="萧炎要保护亲友与大陆。",
+                             node_function="高潮决战", goal="保护亲友", thread_ids=["t1"]),
+            PlotTemplateNode(id="n5", phase="结局", title="炎帝", summary="萧炎登临斗帝。", character_motives="萧炎要结束旧秩序。",
+                             node_function="收束余波", goal="结束旧秩序", thread_ids=["t1"]),
+        ],
+        story_threads=[StoryThread(id="t1", type="主线", name="三年之约",
+                                   goal="证明自己并保护家族")],
+        arcs=[StoryArc(id="a1", title="退婚与三年之约", goal="洗刷退婚之辱",
+                       node_ids=["n1", "n2", "n3"])],
+        promise=StoryPromise(type="升级", text="少年从废柴到炎帝",
+                             core_question="异火与魂殿的真相", payoff_rhythm="三年之约与宗门大战"))
     monkeypatch.setattr(agents, "generate", lambda *args, **kwargs: PlotTemplateList(templates=[template]))
     response = novel["client"].post(
         "/api/v1/plot-templates/analyze",
@@ -51,6 +63,10 @@ def test_plot_template_analyze_save_list_delete(novel, monkeypatch):
     assert saved.status_code == 200, saved.text
     item = saved.json()["items"][0]
     assert item["nodes"][-1]["phase"] == "结局"
+    assert item["nodes"][0]["node_function"] == "开局建置"
+    assert item["story_threads"][0]["id"] == "t1"
+    assert item["arcs"][0]["node_ids"] == ["n1", "n2", "n3"]
+    assert item["promise"]["type"] == "升级"
     assert item["foreshadowing"].startswith("药老残魂")
     assert item["connections"].startswith("退婚")
     assert item["conflict_construction"].startswith("个人退婚")
