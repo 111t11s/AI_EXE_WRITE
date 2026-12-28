@@ -1,7 +1,7 @@
 """新建小说拆分：关键势力构造 → 势力体系检查 → 关键角色构造。"""
 
 from agents import writing_agents as agents
-from agents.faction_structures import common_faction_names
+from agents.faction_structures import common_faction_names, is_historical_faction_name
 from api.faction_audit import precheck_factions
 from api.writing_schemas import (CreationCharacterOnlyRoster, CreationFactionAudit,
                                  CreationFactionAuditEvidence, CreationFactionAuditFinding,
@@ -36,8 +36,12 @@ def roster_payload():
 
 def test_common_faction_names_are_fixed_by_genre():
     assert common_faction_names("东方玄幻", 4) == ["青云宗", "天剑门", "万剑阁", "丹霞谷"]
-    assert common_faction_names("历史权谋", 2) == ["青云宗", "天机阁"]
+    assert common_faction_names("历史权谋", 4) == ["昆仑盟", "泰山军", "东海阁", "蓬莱会"]
     assert common_faction_names("未知题材", 2) == ["青云宗", "天机阁"]
+    assert is_historical_faction_name("昆仑盟")
+    assert is_historical_faction_name("玄鸟司")
+    assert is_historical_faction_name("泰山盟")
+    assert not is_historical_faction_name("塔罗会")
 
 
 def test_faction_roster_generates_only_factions(novel, monkeypatch):
@@ -87,6 +91,22 @@ def test_faction_roster_must_use_fixed_common_names(novel, monkeypatch):
     assert "固定常用名库" in response.json()["detail"]
     assert len(contexts) == 2
     assert contexts[0]["common_faction_names"] == common_faction_names("东方玄幻")
+
+
+def test_faction_roster_accepts_historical_classic_composition(novel, monkeypatch):
+    def generate(role, context, profile=None):
+        assert context["historical_name_sources"]["山岳"]
+        return CreationFactionRoster(
+            factions=[CreationRosterFaction(**{**FACTION_LAMP, "name": "泰山盟"})],
+            summary="历史题材用山川元素加势力后缀组合。", key_points=[])
+
+    monkeypatch.setattr(agents, "generate", generate)
+    payload = roster_payload()
+    payload.update({"genre": "历史/权谋", "faction_names": [], "faction_templates": []})
+    response = novel["client"].post("/api/v1/novel-assistant/faction-roster",
+                                    json=payload, headers=novel["headers"]["writer"])
+    assert response.status_code == 200, response.text
+    assert response.json()["factions"][0]["name"] == "泰山盟"
 
 
 def test_faction_audit_rejects_unverifiable_quotes_and_adds_precheck(novel, monkeypatch):

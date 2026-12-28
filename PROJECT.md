@@ -279,7 +279,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 | `POST /novel-assistant/plot-skeleton/rework` | 只重写指定阶段，其余阶段保持不变 |
 | `POST /novel-assistant/cast-plan` | AI 根据融合骨架、模板库候选分析需要的势力/角色模板，输出顶层选中的模板与每个节点需要的势力/角色数量及预期模板；校验模板名、节点覆盖、数量一致与主角候选 |
 | `POST /novel-assistant/lifecycle-plan` | 根据骨架、势力清单和角色清单生成生命周期规划；每个势力/角色只能归入前期/前中期/中后期/贯穿全文，名称必须与输入一一对应 |
-| `POST /novel-assistant/faction-roster` / `faction-audit` | 基于主世界观、骨架上下文与势力模板生成关键势力并做体系检查；关键势力含 `structure` 树形组织架构，题材参考由 `agents/faction_structures.py` 注入；关键势力名默认从该题材固定常用名池 `COMMON_FACTION_NAMES` + 热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 选取（除历史外每题材 16 个；历史分组暂清空并回退通用池），模板只提供功能/结构，不得用模型自创名或模板原名 |
+| `POST /novel-assistant/faction-roster` / `faction-audit` | 基于主世界观、骨架上下文与势力模板生成关键势力并做体系检查；关键势力含 `structure` 树形组织架构，题材参考由 `agents/faction_structures.py` 注入；关键势力名默认从该题材固定常用名池 `COMMON_FACTION_NAMES` + 热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 选取（每题材 16 个；历史题材另注入山川湖海、神话传说、古国地域元素池，支持经典元素+势力后缀组合），模板只提供功能/结构，不得用模型自创名或模板原名 |
 | `POST /novel-assistant/character-roster` | `roster_mode=characters_only` 时基于骨架、关键势力和角色模板生成角色；至少 1 个 `lead_candidate=true` 角色模板 |
 | `POST /novel-assistant/outline-flow` / `outline-audit` | 旧客户端保留的大纲生成与结构原创性审查接口 |
 | `POST /novel-assistant/drafts` / `GET/PUT/DELETE /novel-assistant/drafts/{id}` | 创建/读取/更新/删除新建小说草稿 |
@@ -480,7 +480,7 @@ CRUD 路径（`/api/v1` 之后）：`/projects`、`/design-sessions`、`/design-
 **单章结束（正文生成后的即时阶段）**
 
 - 初稿（含批量逐章）、重写、润色、续写保存成功后，先运行 `CHAPTER_SELF_CHECK`，再运行 `discover_chapter_entities()`。
-- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色写入 `app_entity_review` 并自动写入档案；不再自动新增势力，也不处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。势力名单在开书/关键势力构造阶段一次确定，初始名称从 `agents/faction_structures.py` 的题材常用名池 `COMMON_FACTION_NAMES` 与热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 中选取（除历史外每题材 16 个；历史分组暂清空，读取时回退通用池），后续正文、卷纲、生命周期规划和实体发现只能引用已有势力；正文中的官署、商铺、作坊、临时机构、部门只作为场景或杂记，不进入势力树。手工新增/维护势力仍通过势力档案接口进行。
+- `discover_chapter_entities()` 只读当前章，运行 `ENTITY_DISCOVERY`，把证据逐字校验通过的新角色写入 `app_entity_review` 并自动写入档案；不再自动新增势力，也不处理杂记（杂记由 `CHAPTER_SELF_CHECK` 负责，避免重复写入）。势力名单在开书/关键势力构造阶段一次确定，初始名称从 `agents/faction_structures.py` 的题材常用名池 `COMMON_FACTION_NAMES` 与热门网络小说补充池 `WEBNOVEL_FACTION_NAMES` 中选取（每题材 16 个；历史题材另注入山川湖海、神话传说、古国地域元素池，支持经典元素+势力后缀组合），后续正文、卷纲、生命周期规划和实体发现只能引用已有势力；正文中的官署、商铺、作坊、临时机构、部门只作为场景或杂记，不进入势力树。手工新增/维护势力仍通过势力档案接口进行。
 - 这两个步骤都不发起大纲完整核对；失败只记 warning/日志，不影响正文。
 
 **大纲完整核对的自动触发**
@@ -802,8 +802,8 @@ description: <中文一句话>
 
 ### 14.1 布局
 
-- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 952 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
-- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 961 例）。
+- `tests/` 87 个 `test_*.py`，`pytest tests --collect-only` 当前收集 953 例；按域分组：账号/偏好/权限（accounts、account_default_model、account_preferences、project_trash、public_library、import_guard）、任务（background_jobs、generation_job_persistence、generation_stream、llm_streaming、batch_draft_isolation、job_list_filters）、生成（writing_generation、plain_body_generation、chapter_*、chapter_word_range、chapter_plan_stepwise、world_*、character_*、outline_single_volume、rewriting、txt_import、style_baseline、thinking_switch）、一致性（consistency_generation、consistency_issues、consistency_outline_match、consistency_payoff、consistency_repair_stale、consistency_scope_budget、canon_ledger、story_notes、setting_expansion）、模板与工作台（faction_alignment、character/plot/world/faction_templates、template_links、creation_plans、new_novel_flow、new_novel_split）、选题（document_topics、trends*、novel_preview）、技能（prose/opening/webnovel/outline）、大纲规划（outline_plan、outline_plan_api、outline_volume_budget、volume_budget）、体检与修复（novel_health、health_consistency_bridge、health_fix、health_snapshots、ai_tells、humanize、chapter_health、chapter_shape、chapter_self_check、chapter_summary、fact_conflicts、novel_facts）、数据与运维（project_stats、novel_export、model_profiles、logging、linux_installer）。
+- 根目录 `test_writing_workflow.py` **不是**遗留脚本：提供 `create_test_db()`（把 `db/schema.sql` 的 MySQL DDL 正则翻译成 sqlite）和 `outline` 夹具，被 29 个测试文件 import；裸跑 `pytest` 会连它和 `test_deployment.py` 一起收集（共 962 例）。
 - `tests/scripts/` 被 `.gitignore` 忽略，`test_ssh_shell.py` 本机存在但没入库。
 - **测试生成账号约定**：端到端、全流程、批量生成测试统一使用已有账号名为 `admin` 的账号及其自己的项目，不再注册临时普通账号；`is_admin` 权限是否启用由环境决定。若启用管理员权限，它也只能只读查看其他账号的小说，不能用 admin 修改他人作品来跑生成。admin 密码不写入仓库/脚本/日志，由用户提供或复用已授权会话。
 
@@ -817,7 +817,7 @@ description: <中文一句话>
 
 ### 14.3 当前状态（重要：别把"跑不过"当成自己改坏了）
 
-- **收集阶段干净**：`pytest tests` 收集 952 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
+- **收集阶段干净**：`pytest tests` 收集 953 例、0 错误。2026-12-03 之前有 3 个文件导入即失败（引用早已删除的 `agent.skill`、`api.novel_chapter_api`、`api.novel_story_memory_api`、`db.sql`），已作为废弃用例删除。
 - **但整套仍不是全绿**，分三类（均为存量问题，与近期改动无关）：
   1. **沙箱/环境型**：`tests/test_logging.py` 9 例在受限沙箱里因 `tmp_path` 不可写而 `PermissionError`；`.pytest_cache` 也可能无写权限（仅告警）。在普通 shell、可写临时目录下不出现。
   2. **挂起型**：`tests/test_llm_streaming.py::test_crewai_native_provider_consumes_sse` 会一直阻塞；含 MCP stdio 会话的批次（`writing_stream_api`、`consistency_generation` 等）常超时。根因未确认，疑似子进程/原生 provider 在本机环境下不返回。

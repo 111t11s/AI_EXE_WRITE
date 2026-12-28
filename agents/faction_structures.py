@@ -520,6 +520,20 @@ WEBNOVEL_FACTION_NAMES = {
     "通用": ["塔罗会", "鉴查院", "北凉王府", "史莱克学院", "兴欣战队", "九门", "云岚宗", "武魂殿"],
 }
 
+# 历史题材的山川湖海、神话传说与古国地域词。它们不是成品势力名，
+# 而是供“经典元素 + 势力后缀”组合命名使用的语义素材。
+HISTORICAL_NAME_SOURCES = {
+    "山岳": ["昆仑", "泰山", "嵩山", "华山", "衡山", "恒山", "太行", "秦岭", "峨眉", "武当", "青城", "终南", "祁连", "阴山", "燕山", "蜀山", "苍梧"],
+    "江河湖海": ["黄河", "长江", "洞庭", "鄱阳", "太湖", "东海", "北海", "南海", "西海", "洛水", "渭水", "汉水", "湘江", "云梦", "云梦泽", "河洛", "赤水", "蓬莱", "方丈", "瀛洲", "北溟"],
+    "神话传说": ["女娲", "伏羲", "炎帝", "黄帝", "蚩尤", "共工", "祝融", "后羿", "嫦娥", "西王母", "太一", "玄鸟", "九鼎", "河图", "洛书", "青龙", "白虎", "朱雀", "玄武"],
+    "古国地域": ["朔方", "河西", "陇右", "江南", "岭南", "关中", "河北", "辽东", "西域", "中原", "云中", "雁门", "玉门", "敦煌", "楼兰", "大宛", "青丘"],
+}
+HISTORICAL_NAME_SUFFIXES = ["盟", "军", "阁", "会", "司", "堂", "书院", "商会", "帮", "世家", "宗", "殿", "楼", "观", "台", "府", "营", "社", "门"]
+HISTORICAL_FACTION_NAMES = [
+    "昆仑盟", "泰山军", "东海阁", "蓬莱会", "玄鸟司", "九鼎堂", "河洛书院", "朔方军",
+    "云梦商会", "青丘世家", "北溟宗", "玉门军", "雁门盟", "苍梧阁", "洞庭会", "赤水帮",
+]
+
 
 def faction_structure_guide(genre: str) -> str:
     text = str(genre or "")
@@ -529,15 +543,20 @@ def faction_structure_guide(genre: str) -> str:
     return GENERAL_GUIDE
 
 
-def common_faction_names(genre: str, limit: int = 16, avoid: list[str] | None = None) -> list[str]:
-    """返回当前题材可用的固定常用势力名；模型只能从这些名称中选择。"""
+def _genre_key(genre: str) -> str:
     text = str(genre or "")
-    key = "通用"
     for candidate, words in GENRE_KEYWORDS:
         if any(word in text for word in words):
-            key = candidate
-            break
+            return candidate
+    return "通用"
+
+
+def common_faction_names(genre: str, limit: int = 16, avoid: list[str] | None = None) -> list[str]:
+    """返回当前题材可用的固定常用势力名；模型只能从这些名称中选择。"""
+    key = _genre_key(genre)
     names = [*COMMON_FACTION_NAMES.get(key, []), *WEBNOVEL_FACTION_NAMES.get(key, [])]
+    if key == "历史":
+        names = [*names, *HISTORICAL_FACTION_NAMES]
     if not names:
         names = [*COMMON_FACTION_NAMES["通用"], *WEBNOVEL_FACTION_NAMES["通用"]]
     names = list(dict.fromkeys(names))
@@ -549,3 +568,22 @@ def common_faction_names(genre: str, limit: int = 16, avoid: list[str] | None = 
     except (TypeError, ValueError):
         size = 16
     return names[:min(size, len(names))]
+
+
+def historical_name_sources(genre: str) -> dict[str, list[str]]:
+    """历史题材返回山川/湖海/神话/古国素材；其他题材返回空字典。"""
+    return HISTORICAL_NAME_SOURCES if _genre_key(genre) == "历史" else {}
+
+
+def historical_name_suffixes(genre: str) -> list[str]:
+    return HISTORICAL_NAME_SUFFIXES if _genre_key(genre) == "历史" else []
+
+
+def is_historical_faction_name(name: str) -> bool:
+    """校验“经典元素 + 势力后缀”的历史题材组合名。"""
+    text = str(name or "").strip()
+    if not (2 <= len(text) <= 12):
+        return False
+    if not any(text.endswith(suffix) for suffix in HISTORICAL_NAME_SUFFIXES):
+        return False
+    return any(element in text for values in HISTORICAL_NAME_SOURCES.values() for element in values)

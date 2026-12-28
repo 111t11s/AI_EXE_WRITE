@@ -13,7 +13,9 @@ from starlette.concurrency import run_in_threadpool
 from db.models import WorldTemplate
 
 from agents.worldbuilding_agent import SLOT_LABELS, ConversationState, WorldbuildingAssistant, WorldbuildingGenerationError
-from agents.faction_structures import common_faction_names, faction_structure_guide
+from agents.faction_structures import (common_faction_names, faction_structure_guide,
+                                       historical_name_sources, historical_name_suffixes,
+                                       is_historical_faction_name)
 from api.database import Database, transaction
 from api.generation_stream import generation_response
 from api.character_protagonist import normalize_single_protagonist
@@ -266,6 +268,8 @@ def _stage_context(request: NovelWorkRequest, label: str) -> dict:
         "adaptation_mode": request.adaptation_mode,
         "faction_structure_guide": faction_structure_guide(request.genre),
         "common_faction_names": common_faction_names(request.genre, avoid=avoid_names),
+        "historical_name_sources": historical_name_sources(request.genre),
+        "historical_name_suffixes": historical_name_suffixes(request.genre),
         "selected_names": request.selected_names,
         "selected_templates": request.selected_templates,
         "auxiliary_world_templates": request.auxiliary_world_templates,
@@ -354,10 +358,19 @@ async def faction_roster(request: StageChatRequest, user: CurrentAccount):
 
     def validate_common_names(result, _context):
         allowed = {str(name).strip().casefold() for name in context.get("common_faction_names") or []}
-        invalid = [faction.name for faction in result.factions
-                   if str(faction.name or "").strip().casefold() not in allowed]
+        historical = bool(context.get("historical_name_sources"))
+        invalid = []
+        for faction in result.factions:
+            name = str(faction.name or "").strip()
+            if name.casefold() in allowed:
+                continue
+            if historical and is_historical_faction_name(name):
+                continue
+            invalid.append(name)
         if invalid:
-            raise ValueError("关键势力名称必须从固定常用名库中选择：" + "、".join(invalid))
+            raise ValueError(
+                "关键势力名称必须来自固定常用名库；历史题材可使用经典元素+势力后缀组合："
+                + "、".join(invalid))
 
     result = await _generate_checked(agents.CREATION_FACTION_ROSTER, context,
                                      WritingInput(model=request.model), label="关键势力",

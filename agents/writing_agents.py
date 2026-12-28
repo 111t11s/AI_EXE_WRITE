@@ -71,6 +71,13 @@ FACTION_NAMES_LOCKED_GUIDE = (
     "常规卷纲不得创建新势力；如确实需要新组织，只能作为已有势力的下属部门/地方分支来写。"
     "只有用户主动在势力档案中手动新增时，才允许新建势力。"
 )
+HISTORICAL_NAME_GUIDE = (
+    "历史题材命名补充：如果 context.historical_name_sources 非空，name 除了使用 context.common_faction_names，"
+    "还可以由一个经典元素加一个势力后缀组合；经典元素来自 context.historical_name_sources 的山岳、江河湖海、"
+    "神话传说、古国地域，势力后缀来自 context.historical_name_suffixes。示例：昆仑+盟=昆仑盟、玄鸟+司=玄鸟司、"
+    "九鼎+堂=九鼎堂、河洛+书院=河洛书院。组合名必须让读者一眼看出是势力名，含义能对应真实山川、神话或古国，"
+    "不能照搬原著作品中的专名，也不能组合出拗口、生僻或语义不通的名字。"
+)
 POWER_SYSTEM_ARCHETYPES = (
     "常用力量体系原型：灵气修仙（炼气/筑基/金丹/元婴）、斗气玄幻、西幻魔法、武道炼体、"
     "异能/基因、魂力魂环、信仰神职、诡秘序列、御兽、炼器/炼丹/阵法、科技/机甲、系统/数据。"
@@ -630,7 +637,7 @@ CREATION_FACTIONS = WritingRole(
     "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
     "各势力的立场要有差异，不要全部写成中立或同一立场。"
     "势力历史只写与当前目标有关的部分，不要写编年史；不要写角色姓名或具体剧情大纲。"
-    + FACTION_NAMES_LOCKED_GUIDE +
+    + FACTION_NAMES_LOCKED_GUIDE + HISTORICAL_NAME_GUIDE +
     "输出 CreationFactionDraftList JSON。",
     CreationFactionDraftList, (),
 )
@@ -724,7 +731,7 @@ CREATION_CHARACTER_ROSTER = WritingRole(
     "traits（2—5 个）、faction（只能填刚生成的关键势力名，或“散人”）；尽量让角色分布在多个势力中。"
     "主角由系统直接采用，不需要用户选择；对话要求调整时同步更新对应势力与角色。"
     "不要写大纲、分卷、章节或提问。summary 概括关键势力与角色的整体功能与搭配，key_points 写 4—8 条。"
-    + FACTION_NAMES_LOCKED_GUIDE +
+    + FACTION_NAMES_LOCKED_GUIDE + HISTORICAL_NAME_GUIDE +
     "输出 CreationCharacterRoster JSON。",
     CreationCharacterRoster, (),
     )
@@ -747,7 +754,7 @@ CREATION_FACTION_ROSTER = WritingRole(
     "力量体系、境界名与资源术语优先沿用通用名称，不要改成生造词。"
     "context.faction_structure_guide 是本题材的势力架构参考；只学习层级与部门功能，名称和设定必须原创，不要照抄示例。"
     + TEMPLATE_ORIGINALITY_RULE + ADAPTATION_MODE_GUIDE + WORLD_FUSION_GUIDE + NAME_QUALITY_GUIDE
-    + FACTION_NAMES_LOCKED_GUIDE + POWER_SYSTEM_TERM_GUIDE +
+    + FACTION_NAMES_LOCKED_GUIDE + HISTORICAL_NAME_GUIDE + POWER_SYSTEM_TERM_GUIDE +
     "每个势力必须写 name、template_source、alignment、behavior、power_rank、base_power、special_power、"
     "special_limit、goal、resources、conflict、relation（与主角/其他势力的关系）。"
     "还必须写 structure：用 2—3 层树形文本写决策层、核心机构、执行岗位及职能，├─/└─ 缩进；"
